@@ -34,6 +34,8 @@ export const PROVIDER_NAMES: Record<Provider, string> = { email: 'Почта', t
 export interface OnboardingOptions {
   /** С какого шага открыть (после возврата от провайдера — 2). */
   step?: 1 | 2;
+  /** Вход из окна тарифов, без заставки и шага проекта. */
+  subscriptionLogin?: boolean;
   /** Что было выбрано до перехода к провайдеру. */
   resume?: AuthResume | null;
   /** Ошибка входа после возврата — показывается на шаге 1. */
@@ -217,6 +219,7 @@ export async function chooseProvider(p: Provider, mode: AuthMode, resume: () => 
 export function openOnboarding(opts: OnboardingOptions = {}): void {
   if (current) return;
   const resume = opts.resume ?? null;
+  const subscriptionLogin = opts.subscriptionLogin ?? resume?.subscriptionLogin ?? false;
   const placeholder = resume?.placeholder || randomFunnyName();
   const entitled = cursorEntitled();
   let choice: CursorChoice = initialChoice(resume?.cursorId ?? getProfile().cursorId ?? DEFAULT_CURSOR_ID, entitled);
@@ -226,12 +229,13 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   let finished = false;
   let finishIntro: (() => void) | undefined;
   /** Что запомнить перед переходом к провайдеру входа. */
-  const resumeNow = (): AuthResume => ({ where: 'onboarding', name: nameInput.value, cursorId: choice.saved, placeholder, avatar: avatarValue });
+  const resumeNow = (): AuthResume => ({ where: 'onboarding', subscriptionLogin, name: nameInput.value, cursorId: choice.saved, placeholder, avatar: avatarValue });
   let step: Step = 1;
 
   const root = el('div');
   root.id = 'onboarding';
   if (reduceMotion() || !motionEnabled()) root.classList.add('ob-instant');
+  if (subscriptionLogin) root.classList.add('ob-no-entry');
   const win = el('div', 'ob-window');
   win.setAttribute('role', 'dialog');
   win.setAttribute('aria-modal', 'true');
@@ -309,7 +313,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   nameInput.setAttribute('autocomplete', 'nickname');
   nameInput.placeholder = placeholder;
   const nameField = createLetterLimit({ input: nameInput, limit: NAME_LIMIT, near: NAME_NEAR, pileHost: () => root, floorEl: () => win });
-  nameField.set(resume?.name ?? '', false);
+  nameField.set(resume?.name ?? (subscriptionLogin ? getProfile().name : ''), false);
   nameLabel.append(nameCaption, nameRowWithDice(nameInput, nameField.el), nameHint);
   // аватар слева от имени: по умолчанию буквы, смайл — кнопкой в углу круга, фото — «Установить фото»
   const avatarEditor = createAvatarEditor({
@@ -441,7 +445,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
 
   /** «Продолжить» на шаге 2: к проекту, если шаг есть, иначе — готово. */
   function next2(): void {
-    projectStep = opts.project?.() ?? null;
+    projectStep = subscriptionLogin ? null : opts.project?.() ?? null;
     if (projectStep) go(3);
     else finish();
   }
@@ -513,6 +517,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   }
 
   function finish(): void {
+    if (subscriptionLogin && step === 1) { close(); return; }
     finished = true;
     const name = resolveName(nameInput.value, placeholder);
     setProfile({ name, cursorId: choice.saved, avatar: avatarValue, onboarded: true });
@@ -592,7 +597,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     fitHeight();
     // фокус на само окно, а не на кнопку «Почта»: без синей рамки на старте; Tab — по кнопкам как обычно
     const focusWin = () => win.focus({ preventScroll: true });
-    if (introEnabled() && win.scrollHeight <= win.clientHeight) {
+    if (!subscriptionLogin && introEnabled() && win.scrollHeight <= win.clientHeight) {
       // Заставка рассчитана на окно без прокрутки. В низком окне сразу показываем форму.
       const rest = [closeBtn, sub, providers, msg1, or, skip, note];
       for (const e of rest) e.classList.add('ob-rest');

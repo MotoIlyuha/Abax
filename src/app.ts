@@ -1,3 +1,4 @@
+import { openOnboarding } from './onboarding';
 import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
@@ -6297,7 +6298,7 @@ function syncSelectionToCollab(): void {
 function initSubscriptionUi(): void {
   setUpgradeHandler(f => openPlansDialog(f));
   setPlansDialogHooks({
-    openLogin: () => openAllSettings('profile'),
+    openLogin: () => openOnboarding({ subscriptionLogin: true }),
     openPromo: () => { promoFocusNext = true; openAllSettings('subscription'); },
   });
   startProBadges();

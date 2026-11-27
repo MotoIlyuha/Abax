@@ -19,6 +19,8 @@ export interface Providers {
 /** Что восстановить после возврата от провайдера: где был пользователь и что успел выбрать. */
 export interface AuthResume {
   where: 'onboarding' | 'settings' | 'tutor-profile';
+  /** Вход из окна тарифов: не показывать заставку и создание проекта. */
+  subscriptionLogin?: boolean;
   name?: string;
   cursorId?: string;
   placeholder?: string;

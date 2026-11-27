@@ -129,6 +129,28 @@ describe('окно первого входа', () => {
     expect(done).toHaveBeenCalledOnce();
   });
 
+  it('вход из тарифов пропускает заставку и создание проекта, в том числе после возврата провайдера', () => {
+    const project = vi.fn(() => ({ namePlaceholder: 'Проект', pagePlaceholder: 'Страница', icon: null, planNote: null, apply: vi.fn() }));
+    openOnboarding({ subscriptionLogin: true, project });
+    expect($('#onboarding').classList.contains('ob-intro')).toBe(false);
+    $('.ob-skip').click();
+    $('.ob-continue').click();
+    expect(project).not.toHaveBeenCalled();
+    expect(onboardingOpen()).toBe(false);
+
+    openOnboarding({ step: 2, resume: { where: 'onboarding', subscriptionLogin: true, name: 'Лемур' }, project });
+    $('.ob-continue').click();
+    expect(project).not.toHaveBeenCalled();
+    expect(onboardingOpen()).toBe(false);
+  });
+
+  it('закрытие входа из тарифов не меняет профиль', () => {
+    const before = getProfile();
+    openOnboarding({ subscriptionLogin: true });
+    $('.ob-close').click();
+    expect(getProfile()).toEqual(before);
+  });
+
   it('шаг 3 «Создайте свой первый проект!»: плашка о страницах, «Создать» отдаёт введённое, пустые поля - подсказки', () => {
     const apply = vi.fn();
     const done = vi.fn();
