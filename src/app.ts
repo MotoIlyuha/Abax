@@ -5561,6 +5561,13 @@ function wireTopbar(): void {
   document.body.append(menu);
   const presentMenuItem = menu.querySelector<HTMLElement>('[data-action="present"]');
   if (presentMenuItem) presentMenuItem.hidden = !state.settings.showPresentInMenu;
+  const syncLastMenuDivider = () => {
+    const divider = [...menu.querySelectorAll('hr')].at(-1);
+    if (divider) divider.hidden = ![...divider.parentElement!.children]
+      .slice([...divider.parentElement!.children].indexOf(divider) + 1)
+      .some(child => child instanceof HTMLElement && !child.hidden);
+  };
+  syncLastMenuDivider();
   // «Скрыть»: переключатели на пружинах (src/toggle-switch.ts), меню при щелчке не закрывается
   const { undo: hideUndoSwitch, imports: hideImportsSwitch, exportButton: hideExportSwitch, tier: hideTierSwitch, tasks: hideTasksSwitch } = hideSwitches('main-switch');
   // data-action — на самом переключателе: по нему пункт находят тесты и проверяют доступность
