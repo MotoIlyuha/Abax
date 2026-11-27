@@ -5325,15 +5325,15 @@ body:not(.collab-guest, .link-view) #toolbar[data-pos="left"]:not(.floating) {
   left: calc(12px + var(--left-panel-shift));
 }
 body:not(.hide-tasks-button, .collab-guest, .link-view) #toolbar[data-pos="left"]:not(.floating) { top: 126px; }
-#tasks-offer {
+#tasks-offer, #tutor-offer {
   margin: auto; width: min(450px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
   border: 1px solid #ffe8cc; border-radius: 18px; box-shadow: var(--shadow-dialog);
   background: linear-gradient(165deg, var(--tutor-soft), var(--panel) 52%); color: var(--fg);
 }
-#tasks-offer::backdrop { background: rgb(20 22 26 / 38%); }
-#tasks-offer form { padding: 24px; }
-#tasks-offer h2 { margin-right: 30px; font-size: 22px; }
-#tasks-offer p { margin-top: 12px; font-size: 15px; line-height: 1.5; }
+#tasks-offer::backdrop, #tutor-offer::backdrop { background: rgb(20 22 26 / 38%); }
+#tasks-offer form, #tutor-offer form { padding: 24px; }
+#tasks-offer h2, #tutor-offer h2 { margin-right: 30px; font-size: 22px; }
+#tasks-offer p, #tutor-offer p { margin-top: 12px; font-size: 15px; line-height: 1.5; }
 .tasks-offer-trial { font-weight: 600; }
 .tasks-offer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .tasks-offer-actions button { flex: auto; }

@@ -80,6 +80,7 @@ import { canCreateProject, isOverPageLimit, isOverProjectLimit, PLAN_LIMITS } fr
 import { devModeEnabled, limitsEnforced, onPlanChange, userPlan } from './plan';
 import { proBadge, refreshProBadges, requestUpgrade, setProBadgeNeeded, setUpgradeHandler, startProBadges } from './pro-badge';
 import { openPlansDialog, setPlansDialogHooks } from './plans-dialog';
+import { appHref } from './tutor-launch';
 import { renderSubscriptionSettings } from './subscription-settings';
 import { mountTierButton, onTierHiddenChange, setTierHidden, tierHidden } from './tier-button';
 import { refreshBilling } from './subscription';
@@ -5450,6 +5451,46 @@ function syncHideSwitchFit(imports: HTMLLabelElement, exportButton: HTMLLabelEle
   }
 }
 
+function openTutorOffer(): void {
+  let dialog = document.getElementById('tutor-offer') as HTMLDialogElement | null;
+  if (!dialog) {
+    dialog = document.createElement('dialog');
+    dialog.id = 'tutor-offer';
+    dialog.setAttribute('aria-labelledby', 'tutor-offer-title');
+    dialog.setAttribute('aria-describedby', 'tutor-offer-description');
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const close = document.createElement('button');
+    close.type = 'submit';
+    close.className = 'ob-close';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.textContent = '×';
+    const title = document.createElement('h2');
+    title.id = 'tutor-offer-title';
+    title.textContent = 'Abax Tutor';
+    const description = document.createElement('p');
+    description.id = 'tutor-offer-description';
+    description.textContent = 'Планируйте занятия, ведите список учеников и используйте задания ОГЭ и ЕГЭ на доске.';
+    const actions = document.createElement('div');
+    actions.className = 'tasks-offer-actions';
+    const subscribe = document.createElement('button');
+    subscribe.type = 'button';
+    subscribe.className = 'ob-btn';
+    subscribe.dataset.action = 'subscribe';
+    subscribe.textContent = 'Подписка Tutor';
+    subscribe.addEventListener('click', () => {
+      dialog!.close();
+      openPlansDialog(null, 'tutor');
+    });
+    actions.append(subscribe);
+    form.append(close, title, description, actions);
+    dialog.append(form);
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog!.close(); });
+    document.body.append(dialog);
+  }
+  dialog.showModal();
+}
+
 function wireTopbar(): void {
   // подсказки шапки из index.html: на macOS — Cmd вместо Ctrl
   for (const b of document.querySelectorAll<HTMLElement>('#topbar [title], #bottombar [title]')) b.title = macKeys(b.title);
@@ -5503,7 +5544,8 @@ function wireTopbar(): void {
     `<button data-action="${action}">${menuIcon(icon)}<span class="main-menu-text">${label}</span>${extra}</button>`;
   const section = (id: string, label: string, icon: string, content: string) =>
     `<button class="main-menu-section" data-section="${id}" aria-expanded="false" aria-controls="menu-${id}">${menuIcon(icon)}<span class="main-menu-text">${label}</span><span class="main-menu-chevron" aria-hidden="true">›</span></button><div class="main-submenu popup-menu menu-list" id="menu-${id}" hidden>${content}</div>`;
-  menu.innerHTML = `${menuItem('home', 'Домой', ICONS.home)}<hr>
+  menu.innerHTML = `${menuItem('home', 'Домой', ICONS.home)}
+    ${menuItem('tutor', 'Abax Tutor', ICONS.bookOpen, '<span class="main-menu-chevron" aria-hidden="true">›</span>')}<hr>
     ${section('import', 'Импорт', ICONS.pdf,
       menuItem('import', 'Импорт документа', ICONS.pdf) + menuItem('image', 'Вставить изображение', ICONS.image, `<kbd>${macKeys('Ctrl+V')}</kbd>`))}
     ${section('export', 'Экспорт', ICONS.export,
@@ -5583,6 +5625,10 @@ function wireTopbar(): void {
     if (!action) return;
     setMenuOpen(false);
     if (action === 'home') void (async () => { await saveNow(); setView('home'); })();
+    if (action === 'tutor') {
+      if (userPlan() === 'tutor') location.assign(appHref('tutor'));
+      else openTutorOffer();
+    }
     if (action === 'import') void importDocument();
     if (action === 'image') void insertImage();
     if (action === 'png') void exportPng();
