@@ -99,6 +99,7 @@ type Action = { pid: number } & (
     box: AABB | null; others: AABB[] | null;
     /** Нажали на страницу на холсте: отпустили не сдвинув — переход на неё. */
     link: ImageEl | null;
+    editText?: string;
   }
   | { kind: 'shape' }
   | { kind: 'solid' }
@@ -306,7 +307,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     return { box, handles: boxHandles(box, state.camera.zoom) };
   }
 
-  function startMove(e: PointerEvent, start: Pt, deselectOnUp: boolean, link: ImageEl | null): void {
+  function startMove(e: PointerEvent, start: Pt, deselectOnUp: boolean, link: ImageEl | null, editText?: string): void {
     const orig = new Map<string, Element>();
     for (const id of withAttached(state.selection, state.board.elements)) {
       const el = state.board.elements.find(x => x.id === id);
@@ -316,7 +317,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     const box = others && orig.size > 0 ? [...orig.values()].map(elementAABB).reduce(aabbUnion) : null;
     action = {
       pid: e.pointerId, kind: 'move', pre: state.board.elements, start, orig, moved: false,
-      deselectOnUp, box, others, link, duplicate: e.altKey && canCopyCurrentBoard(), source: [...orig.values()],
+      deselectOnUp: editText ? false : deselectOnUp, box, others, link, editText, duplicate: e.altKey && canCopyCurrentBoard(), source: [...orig.values()],
     };
     // При невыделенных прикреплённых элементах нужен полный рендер всех слоёв.
     state.liveEdit = orig.size === state.selection.size;
@@ -883,7 +884,8 @@ export function initController(canvas: HTMLCanvasElement): void {
           }
           // страница на холсте: клик переходит на неё, перетаскивание двигает (и выделяет — для ручек)
           const link = !e.shiftKey && hit.type === 'image' && hit.page ? hit : null;
-          startMove(e, s, wasSelected && !link, link);
+          const editText = !e.shiftKey && !e.altKey && hit.type === 'text' && groupIds.length === 1 && state.selection.size === 1 ? hit.id : undefined;
+          startMove(e, s, wasSelected && !link, link, editText);
         } else {
           // У нескольких выделенных перенос начинается и с пустого места внутри общей рамки
           // (в т. ч. между объектами): рамку берём как на экране — с тем же отступом в 4 px.
@@ -1327,6 +1329,10 @@ export function initController(canvas: HTMLCanvasElement): void {
     }
     finishAction();
     if (a?.kind === 'move' && !a.moved && a.link) openPageLink(a.link);
+    if (e.type === 'pointerup' && a?.kind === 'move' && !a.moved && a.editText) {
+      const text = state.board.elements.find(el => el.id === a.editText);
+      if (text?.type === 'text' && canEditBoard()) beginTextEdit({ el: text });
+    }
   }
 
   function onPointerLeave(): void {

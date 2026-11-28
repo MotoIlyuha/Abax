@@ -383,6 +383,19 @@ test.describe('текст и липкие стикеры', () => {
     expect(await board.count()).toBe(0);
   });
 
+  test('один клик по тексту открывает редактор и позволяет сразу писать', async ({ board, page }) => {
+    await board.tool('t');
+    await board.click({ x: 400, y: 300 });
+    await page.keyboard.type('abc');
+    await page.keyboard.press('Enter');
+    await board.click({ x: 410, y: 297 });
+    const editor = page.locator('[contenteditable].inplace-edit');
+    await expect(editor).toBeFocused();
+    await page.keyboard.type('def');
+    await page.keyboard.press('Enter');
+    expect((await board.elements())[0].text).toBe('abcdef');
+  });
+
   test('двойной клик редактирует текст, очистка - удаляет', async ({ board, page }) => {
     await board.tool('t');
     await board.click({ x: 400, y: 300 });

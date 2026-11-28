@@ -2554,6 +2554,7 @@ body.tbe-grabbing, body.tbe-grabbing * { cursor: grabbing !important; }
 }
 #overlay [contenteditable].inplace-edit { display: block; min-width: 60px; touch-action: auto; user-select: text; }
 #overlay :is(textarea, [contenteditable]).inplace-edit { border: none; padding: 0; }
+#overlay [contenteditable].inplace-edit:not(.shape):not(.stikyNote) { background: transparent; }
 /* надпись фигуры: по центру, с переносом строк — как её рисует холст */
 #overlay [contenteditable].inplace-edit.shape {
   min-width: 0;
@@ -2621,7 +2622,6 @@ body.comment-tool #task-overlay .task-foot { pointer-events: none; }
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
-#overlay .inplace-edit:not(.stikyNote, .shape) { background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1.5px rgba(50, 115, 245, 0.35); border-radius: 3px; }
 
 /* ----- Подсказки (tooltip) ----- */
 #tooltip {

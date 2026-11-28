@@ -1195,12 +1195,6 @@ export function renderNow(): void {
   draw();
 }
 
-/** Ручки редактирования единственного выделенного элемента (экранные координаты). */
-function drawHandles(ctx: CanvasRenderingContext2D, cam: Camera): void {
-  const el = state.board.elements.find(e => state.selection.has(e.id));
-  if (el) drawElHandles(ctx, cam, el);
-}
-
 /**
  * Выделение одного элемента вне доски (превью в выборе курсора): пунктирная рамка и ручки
  * ровно как у выделенного элемента на холсте, цветом color. ctx — в экранных координатах (dpr учтён).
@@ -1523,7 +1517,7 @@ function strokeSelectionBox(ctx: CanvasRenderingContext2D, cam: Camera, box: AAB
 
 function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: number): void {
   const selected = state.selection.size
-    ? state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId)
+    ? state.board.elements.filter(el => state.selection.has(el.id))
     : [];
   const grouped = selected.length > 1;
   const target: SelectionOutline | null = selected.length
@@ -1543,7 +1537,7 @@ function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: num
   selectionTargetBox = box;
   const mode = state.settings.animationMode;
   const reduced = (changed || selectionTransition) && reduceMotion();
-  if (!samePage || !page || mode === 'off' || moving || state.hideElId || reduced) {
+  if (!samePage || !page || mode === 'off' || moving || reduced) {
     selectionTransition = null;
   } else if (changed) {
     const from = selectionOutline ?? (target && { ...target, box: contractSelection(target.box), opacity: 0 });
@@ -1581,10 +1575,7 @@ function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: num
     }
   } else selectionOutline = target;
 
-  if (!selectionOutline) {
-    if (state.hideElId && state.selection.size === 1 && !state.linkMode && !readOnly()) drawHandles(ctx, cam);
-    return;
-  }
+  if (!selectionOutline) return;
   ctx.save();
   ctx.strokeStyle = selColor;
   ctx.lineWidth = 1.5;
