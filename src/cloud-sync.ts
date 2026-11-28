@@ -1,5 +1,5 @@
 import type { Project, ProjectMeta } from './types';
-import { ApiError, getApi, type ApiClient } from './api-client';
+import { ApiError, currentSession, getApi, type ApiClient } from './api-client';
 import { AssetStore, forgetUploadedAssets, uploadMissingAssets } from './asset-store';
 import { assetStore, hydrateFromCloud } from './cloud-assets';
 import { showToast } from './about';
@@ -17,6 +17,18 @@ import { clearConflictDraft, getConflictDraft, hasConflictDraft, setConflictDraf
 // с задержкой после сохранения, картинки — отдельно, по хэшу, в проекте остаются ссылки asset://….
 
 export const LIMIT_SYNC_TEXT = 'Лимит бесплатного тарифа: проект остаётся только на этом устройстве';
+
+export interface ProjectQuotaEntry {
+  meta: ProjectMeta;
+  local: boolean;
+  cloud: boolean;
+}
+
+export interface ProjectQuotaSnapshot {
+  ownerId: string;
+  limit: number;
+  projects: ProjectQuotaEntry[];
+}
 
 export type PushStatus = 'ok' | 'skipped' | 'network' | 'limit' | 'error' | 'conflict';
 
@@ -53,6 +65,8 @@ export interface CloudStorageOptions {
   onRemoteProjects?: (metas: ProjectMeta[]) => void;
   /** Начальная синхронизация получила список проектов сервера (все, кроме удаляемых) — замена стартовой заглушки. */
   onSynced?: (metas: ProjectMeta[]) => void;
+  projectQuota?: () => { ownerId: string; limit: number } | null;
+  onProjectQuota?: (snapshot: ProjectQuotaSnapshot) => void;
   /** Настоящий офлайн-конфликт разрешён: основной проект взят с сервера, локальные правки — в копии. */
   onConflict?: (r: ConflictResolution) => void;
   /**
@@ -77,6 +91,9 @@ export interface CloudStorage extends BoardsStorage {
   removeLocal(id: string): Promise<void>;
   /** Начальная синхронизация: удаления, список с сервера, отправка проектов, которых там нет. */
   syncAll(): Promise<void>;
+  /** Завершить выбор проектов после проверки, что все оставшиеся проекты есть в облаке. */
+  syncProjectQuota(): Promise<boolean>;
+  removeForQuota(id: string): Promise<void>;
   /** Пока автор подключён к облачной комнате проекта, его сохраняет комната: PUT этого проекта не отправляется. */
   setCloudRoom(projectId: string | null): void;
   /** Проекты, найденные только на сервере. */
@@ -116,6 +133,9 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
   const inflight = new Map<string, Promise<PushStatus>>();
   /** Проекты, которые облако не принимает (лимит тарифа, слишком велик): до перезапуска остаются на устройстве. */
   const localOnly = new Set<string>();
+  const projectLimited = new Set<string>();
+  const quotaDeferred = new Set<string>();
+  const deleting = new Set<string>();
   /** Из них — не принятые по лимиту тарифа (индикатор «только на устройстве»). */
   const limited = new Set<string>();
   /** Последняя попытка отправки не дошла до сервера (сеть, 5xx), повтор впереди. */
@@ -128,6 +148,8 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
   let retryTimer = 0;
   let limitNotified = false;
   let disposed = false;
+  let syncQueue: Promise<void> = Promise.resolve();
+  let checkedQuota: { ownerId: string; session: string | null } | null = null;
 
   // ----- Отправка -----
 
@@ -185,7 +207,12 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
 
   async function doPush(id: string, force: boolean): Promise<PushStatus> {
     const api = getClient();
-    if (!api || disposed || localOnly.has(id) || activeRoom === id) return 'skipped';
+    if (!api || disposed || localOnly.has(id) || quotaDeferred.has(id) || deleting.has(id) || activeRoom === id) return 'skipped';
+    const quota = opts.projectQuota?.();
+    if (quota && (checkedQuota?.ownerId !== quota.ownerId || checkedQuota.session !== currentSession())) {
+      scheduleRetryAll();
+      return 'skipped';
+    }
     // отправка, стоявшая в очереди за предыдущей, могла остаться без дела: всё уже ушло (force — проект без облачной копии)
     if (!force && !pending.has(id)) return 'skipped';
     const project = pending.get(id) ?? await base.load(id).catch(() => null);
@@ -204,7 +231,13 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
       if ((versions.get(id) ?? 0) === version) { pending.delete(id); clearDirty(id); } else schedule(id);
       return 'ok';
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409 && e.code === 'rev-conflict') return resolveConflict(api, id, project);
+      if (e instanceof ApiError && e.status === 409) {
+        if (e.code === 'rev-conflict') return resolveConflict(api, id, project);
+        if (e.code === 'id-taken' && !deleting.has(id)) {
+          await rekey(id);
+          return 'ok';
+        }
+      }
       return handlePushError(id, e);
     }
   }
@@ -264,17 +297,13 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     if (e instanceof ApiError) {
       if (e.status === 403 && (e.code === 'plan-limit-projects' || e.code === 'plan-limit-pages')) {
         localOnly.add(id);
+        if (e.code === 'plan-limit-projects') projectLimited.add(id);
         limited.add(id);
         netFailed.delete(id);
         pending.delete(id);
         emit();
         if (!limitNotified) { limitNotified = true; notify(LIMIT_SYNC_TEXT); }
         return 'limit';
-      }
-      if (e.status === 409 && e.code === 'id-taken') {
-        // такой id уже занят чужим проектом (например, один файл импортировали в две учётные записи): проект получает новый id
-        void rekey(id);
-        return 'ok';
       }
       if (e.status === 0 || e.status >= 500 || e.status === 401 || e.status === 429) { scheduleRetry(); netFailed.add(id); emit(); return 'network'; }
       // 400, 413 и прочее: повтор ничего не изменит
@@ -364,29 +393,112 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     }
   }
 
+  function queueSync(verifyQuota: boolean): Promise<boolean> {
+    const task = syncQueue.then(() => syncProjects(verifyQuota));
+    syncQueue = task.then(() => {}, () => {});
+    return task;
+  }
+
   async function syncAll(): Promise<void> {
+    await queueSync(false);
+  }
+
+  async function syncProjects(verifyQuota: boolean): Promise<boolean> {
     const api = getClient();
-    if (!api || disposed) return;
+    if (!api || disposed) return false;
+    const session = currentSession();
+    const quota = opts.projectQuota?.();
+    if (verifyQuota && !quota) return false;
+    const sameAccount = () => {
+      const current = opts.projectQuota?.();
+      if (!quota) return !current;
+      return session === currentSession() && current?.ownerId === quota.ownerId && current.limit === quota.limit;
+    };
     await sendDeletes(api);
     let list: RemoteMeta[];
     try {
       list = (await api.request<{ projects: RemoteMeta[] }>('GET', '/api/projects')).projects;
-    } catch { scheduleRetryAll(); return; }
+    } catch { scheduleRetryAll(); return false; }
     const gone = new Set(pendingDeletes());
     const localMetas = await base.list();
+    const starter = starterId();
+    const pristine = starter !== null && isPristineStarterProject(await base.load(starter).catch(() => null), starter);
+    if (!sameAccount()) return false;
+    checkedQuota = quota ? { ownerId: quota.ownerId, session } : null;
     const localIds = new Set(localMetas.map(m => m.id));
     remote = list.filter(r => !gone.has(r.id) && !localIds.has(r.id)).map(metaOfRemote);
     opts.onRemoteProjects?.(remote);
-    opts.onSynced?.(list.filter(r => !gone.has(r.id)).map(metaOfRemote));
-    const onServer = new Set(list.map(r => r.id));
-    const starter = starterId();
-    for (const m of localMetas) {
-      if (localOnly.has(m.id) || activeRoom === m.id || pending.has(m.id)) continue;
-      if (onServer.has(m.id) && getSyncedRev(m.id) !== null && !isDirty(m.id)) continue; // уже в облаке и без новых правок
-      if (m.id === starter && isPristineStarterProject(await base.load(m.id).catch(() => null), starter)) continue;
-      const status = await pushNow(m.id, true);
-      if (status === 'network') return; // сети нет — остальное в следующий раз
+    const serverMetas = list.filter(r => !gone.has(r.id)).map(metaOfRemote);
+    quotaDeferred.clear();
+    const quotaProjects = (cloudMetas: ProjectMeta[]) => {
+      const projects = new Map<string, ProjectQuotaEntry>();
+      for (const meta of cloudMetas) projects.set(meta.id, { meta, cloud: true, local: false });
+      for (const meta of localMetas) {
+        if (gone.has(meta.id) || (pristine && meta.id === starter)) continue;
+        projects.set(meta.id, { meta, local: true, cloud: projects.has(meta.id) });
+      }
+      return [...projects.values()];
+    };
+    if (quota) {
+      const projects = quotaProjects(serverMetas);
+      if (projects.length > quota.limit) {
+        for (const project of projects) if (!project.cloud) quotaDeferred.add(project.meta.id);
+      }
+      opts.onProjectQuota?.({ ...quota, projects });
+      if (verifyQuota && projects.length > quota.limit) return false;
     }
+    for (const id of quota?.limit === Infinity ? limited : quota ? projectLimited : []) {
+      if (quotaDeferred.has(id)) continue;
+      projectLimited.delete(id);
+      localOnly.delete(id);
+      limited.delete(id);
+    }
+    opts.onSynced?.(serverMetas);
+    const onServer = new Set(list.map(r => r.id));
+    for (const m of localMetas) {
+      if (!sameAccount()) return false;
+      if (gone.has(m.id) || localOnly.has(m.id) || quotaDeferred.has(m.id) || activeRoom === m.id
+        || (!quota && pending.has(m.id))) continue;
+      if (onServer.has(m.id) && getSyncedRev(m.id) !== null && !isDirty(m.id)) continue; // уже в облаке и без новых правок
+      if (m.id === starter && pristine) continue;
+      const status = await pushNow(m.id, true);
+      if (status === 'network') return false; // сети нет — остальное в следующий раз
+    }
+    if (!verifyQuota || !quota) return true;
+
+    // Учитываем результаты загрузки и изменения на других устройствах, прежде чем закрыть окно.
+    const confirmed = await api.request<{ projects: RemoteMeta[] }>('GET', '/api/projects');
+    if (!sameAccount()) return false;
+    const projects = quotaProjects(confirmed.projects.filter(r => !gone.has(r.id)).map(metaOfRemote));
+    opts.onProjectQuota?.({ ...quota, projects });
+    return projects.length <= quota.limit && projects.every(p => p.cloud);
+  }
+
+  async function deleteFromServer(api: ApiClient, id: string): Promise<void> {
+    try {
+      await api.request('DELETE', `/api/projects/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+    }
+  }
+
+  async function removeLocalProject(id: string): Promise<void> {
+    await base.remove(id);
+    window.clearTimeout(timers.get(id));
+    timers.delete(id);
+    pending.delete(id);
+    versions.delete(id);
+    clearSyncedRev(id);
+    clearSyncBase(id);
+    clearDirty(id);
+    clearConflictDraft(id);
+    limited.delete(id);
+    projectLimited.delete(id);
+    quotaDeferred.delete(id);
+    localOnly.delete(id);
+    netFailed.delete(id);
+    remote = remote.filter(m => m.id !== id);
+    emit();
   }
 
   function scheduleRetryAll(): void {
@@ -425,29 +537,34 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     },
 
     async remove(id) {
-      await base.remove(id);
-      window.clearTimeout(timers.get(id));
-      timers.delete(id);
-      pending.delete(id);
-      versions.delete(id);
-      clearSyncedRev(id);
-      clearSyncBase(id);
-      clearDirty(id);
-      clearConflictDraft(id);
-      limited.delete(id);
-      netFailed.delete(id);
-      remote = remote.filter(m => m.id !== id);
-      emit();
+      await removeLocalProject(id);
       const api = getClient();
       if (!api) return;
       try {
-        await api.request('DELETE', `/api/projects/${encodeURIComponent(id)}`);
-      } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) addPendingDelete(id);
+        await deleteFromServer(api, id);
+      } catch {
+        addPendingDelete(id);
+      }
+    },
+
+    async removeForQuota(id) {
+      const api = getClient();
+      const ownerId = opts.projectQuota?.()?.ownerId;
+      const session = currentSession();
+      if (!api || !ownerId) throw new Error('no-cloud');
+      deleting.add(id);
+      try {
+        await inflight.get(id);
+        if (opts.projectQuota?.()?.ownerId !== ownerId || currentSession() !== session) throw new Error('account-changed');
+        await deleteFromServer(api, id);
+        await removeLocalProject(id);
+      } finally {
+        deleting.delete(id);
       }
     },
 
     openFresh,
+    syncProjectQuota: () => queueSync(true),
 
     async flush() {
       for (const t of timers.values()) window.clearTimeout(t);
@@ -472,7 +589,7 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
       return syncStatusOf({
         cloud: !!getClient() && !disposed,
         suppressed: isPristineStarterProject(project, starterId()),
-        limit: limited.has(id),
+        limit: limited.has(id) || quotaDeferred.has(id),
         busy: pending.has(id) || inflight.has(id) || timers.has(id),
         networkError: netFailed.has(id) && (pending.has(id) || inflight.has(id)),
         room: activeRoom === id ? 'open' : null,
@@ -532,7 +649,7 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
 let shared: CloudStorage | null = null;
 
 /** Подключает облако к приложению: хранилище проектов становится облачным. Без адреса сервера — ничего не меняется. */
-export function initCloudSync(hooks: Pick<CloudStorageOptions, 'onRemoteProjects' | 'onSynced' | 'onConflict' | 'canCopyOnConflict'> = {}): CloudStorage | null {
+export function initCloudSync(hooks: Pick<CloudStorageOptions, 'onRemoteProjects' | 'onSynced' | 'onConflict' | 'canCopyOnConflict' | 'projectQuota' | 'onProjectQuota'> = {}): CloudStorage | null {
   if (shared) return shared;
   if (!getApi()) return null;
   const cloud = createCloudStorage(storage, hooks);

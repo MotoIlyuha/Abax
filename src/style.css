@@ -6175,7 +6175,62 @@ body.hide-tier-button .tier-wrap { display: none; }
 body.no-ui-anim .tier-hide, body.no-ui-anim .tier-icon { transition: none; }
 @media (max-width: 720px) { .tier-wrap { display: none; } }
 
-/* ===== Окно подписки (src/plans-dialog.ts) — по мотивам Plan switch ===== */
+/* ===== Лимит проектов при синхронизации ===== */
+#project-quota {
+  position: fixed; inset: 0; margin: auto; height: fit-content;
+  padding: 0; border: 1px solid var(--border); border-radius: 18px;
+  width: min(1100px, calc(100% - 24px)); max-width: none; max-height: calc(100dvh - 24px);
+  box-sizing: border-box; overflow: visible; color: var(--fg); background: var(--panel);
+  box-shadow: var(--shadow-dialog);
+}
+#project-quota::backdrop { background: rgb(16 23 38 / 54%); }
+#project-quota.pq-board-view {
+  width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
+}
+#project-quota > iframe { display: block; width: 100%; height: 100%; border: 0; }
+.pq-content { box-sizing: border-box; padding: clamp(16px, 4vw, 28px); max-height: calc(100dvh - 26px); overflow: auto; }
+.pq-content[hidden] { display: none; }
+.pq-content h2 { margin: 0 0 10px; overflow-wrap: anywhere; }
+.pq-content h2:focus { outline: none; }
+.pq-content p { margin: 8px 0; }
+.pq-hint, .pq-source { color: var(--fg-secondary); }
+.pq-lists { display: grid; gap: 14px; margin-top: 18px; }
+@media (min-width: 760px) {
+  .pq-lists:has(.pq-group-remove) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+}
+.pq-group { min-width: 0; min-height: 128px; border: 1px solid var(--border); border-radius: 14px; padding: 12px; }
+.pq-group-remove { border-style: dashed; }
+.pq-group.pq-drop-target { border-color: var(--accent); background: var(--hover); }
+.pq-group h3 { margin: 0 0 10px; font-size: 15px; }
+.pq-group .home-grid { list-style: none; padding: 0; margin: 0; gap: 16px 12px; }
+.pq-group-keep .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pq-group-remove .home-grid { grid-template-columns: minmax(0, 1fr); }
+.pq-group li { min-width: 0; }
+.pq-group li[draggable="true"] { cursor: grab; }
+.pq-group .project-card, .pq-group .carousel-page, .pq-group .project-icon { cursor: inherit; }
+.pq-group .project-title { gap: 6px; }
+@media (max-width: 560px) {
+  .pq-group .project-title { flex-wrap: wrap; }
+  .pq-group .project-title .project-name { flex-basis: 100%; }
+}
+.pq-view {
+  flex: none; padding: 4px 7px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; font-weight: 650;
+}
+.pq-view:hover:not(:disabled) { background: var(--hover-strong); }
+.pq-group .project-del:focus-visible { opacity: 1; }
+.pq-group .pq-restore:hover { background: var(--hover-strong); color: var(--accent); }
+.pq-source { display: block; padding: 3px 2px 0; font-size: 12px; }
+.pq-content > footer, .pq-finish-actions { display: flex; align-items: center; gap: 8px; }
+.pq-content > footer { margin-top: 18px; flex-wrap: wrap; }
+.pq-content > footer .ob-btn { width: auto; }
+.pq-finish-actions { margin-inline-start: auto; }
+.pq-content .ob-btn:disabled { opacity: .48; cursor: default; }
+.pq-content [hidden] { display: none !important; }
+.pq-error { color: var(--warn-ink); }
+body.quota-board-view :is(#btn-tier, #btn-help, #btn-notify, #tips-panel, .page-del) { display: none; }
+
+/* ===== Окно подписки (src/plans-dialog.ts) ===== */
 #plans-dialog {
   position: fixed; inset: 0; z-index: 970; display: flex; align-items: center; justify-content: center; padding: 16px;
   background: var(--scrim); animation: ui-fade 0.18s ease-out; -webkit-user-select: none; user-select: none;
@@ -6307,7 +6362,7 @@ body.no-ui-anim #plans-dialog, body.no-ui-anim #plans-dialog * { transition: non
 
 /* Кабинет репетитора */
 body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
-.home-tutor,#tutor-return { color:inherit; font-family:inherit;font-size:13px;font-weight:600;line-height:1.2; text-decoration:none; padding:8px 12px; border-radius:10px; background:#e5efe9; color:#214f44; }
+.home-tutor,#tutor-return,.board-return { color:inherit; font-family:inherit;font-size:13px;font-weight:600;line-height:1.2; text-decoration:none; padding:8px 12px; border-radius:10px; background:#e5efe9; color:#214f44; }
 #tutor-root { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #f4f5ef)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #fffefa)); --tu-ink:var(--tu-tg-text-color, #1f332d); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #52675e)); --tu-line:var(--tu-tg-section-separator-color, #cfdbd1); --tu-accent:var(--tu-tg-button-color, #235e4e); --tu-on:var(--tu-tg-button-text-color, #fff); --tu-tint:var(--tu-tg-secondary-bg-color, #e0ece1); position:fixed; inset:0; display:grid; grid-template-columns:212px minmax(0,1fr); color:var(--tu-ink); background:var(--tu-bg); font:15px/1.45 system-ui,sans-serif; user-select:text; padding:max(env(safe-area-inset-top),calc(var(--t-safe-top,0px) + var(--t-content-top,0px))) max(env(safe-area-inset-right),calc(var(--t-safe-right,0px) + var(--t-content-right,0px))) max(env(safe-area-inset-bottom),calc(var(--t-safe-bottom,0px) + var(--t-content-bottom,0px))) max(env(safe-area-inset-left),calc(var(--t-safe-left,0px) + var(--t-content-left,0px))); }
 #tutor-root[hidden],#tutor-root [hidden] { display:none !important; }
 #tutor-root[data-scheme="dark"] { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #17211e)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #21302a)); --tu-ink:var(--tu-tg-text-color, #ecf2e9); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #bdcfc1)); --tu-line:var(--tu-tg-section-separator-color, #42594d); --tu-accent:var(--tu-tg-button-color, #add1bb); --tu-on:var(--tu-tg-button-text-color, #18291f); --tu-tint:var(--tu-tg-secondary-bg-color, #35483d); color-scheme:dark; }
@@ -6499,9 +6554,11 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 @media(max-width:720px) { .tu-charts,.tu-summary{grid-template-columns:1fr;} .tu-kpi,.tu-chart,.tu-ranking{padding:14px;} .tu-rank{font-size:13px;} }
 
 
-#tutor-return { position:fixed; z-index:11; top:72px; display:inline-flex; align-items:center; gap:7px; border:1px solid var(--border); background:var(--panel); color:var(--fg); pointer-events:auto; app-region:no-drag; white-space:nowrap; box-shadow:var(--shadow); }
-#tutor-return[hidden] { display:none; }
-#tutor-return svg { flex:none; }
+#tutor-return,.board-return { position:fixed; z-index:11; top:72px; display:inline-flex; align-items:center; gap:7px; border:1px solid var(--border); background:var(--panel); color:var(--fg); pointer-events:auto; app-region:no-drag; white-space:nowrap; box-shadow:var(--shadow); }
+:is(#tutor-return,.board-return)[hidden] { display:none; }
+:is(#tutor-return,.board-return) svg { flex:none; }
+.board-return { cursor: pointer; }
+.board-return svg { width: 18px; height: 18px; }
 
 
 /* Настройки профиля и подписки в кабинете репетитора. */

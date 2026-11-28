@@ -199,7 +199,11 @@ export function onPlansDialogClose(fn: () => void): () => void {
 }
 
 /** Открыть окно подписки; feature — из-за какой недоступной возможности (подсветить её). */
-export function openPlansDialog(feature: ProFeature | null = null, focusPlan?: PaidPlan): void {
+export function openPlansDialog(
+  feature: ProFeature | null = null,
+  focusPlan?: PaidPlan,
+  options?: { host: HTMLElement; openPromo(): void },
+): void {
   if (current) return;
   const T = tokens();
   const timers: { t: number; fn: () => void }[] = [];
@@ -326,7 +330,7 @@ export function openPlansDialog(feature: ProFeature | null = null, focusPlan?: P
   promo.type = 'button';
   promo.innerHTML = ICONS.ticket; // константа значка
   promo.append('Есть промокод?');
-  promo.addEventListener('click', () => { close(); hooks.openPromo(); });
+  promo.addEventListener('click', () => { close(); (options?.openPromo ?? hooks.openPromo)(); });
   foot.append(promo, el('span', 'pl-fine', 'Оплата разовая за выбранный срок, без автопродления'));
 
   win.append(closeBtn, title, sub, seg, cards, msg, foot);
@@ -589,7 +593,7 @@ export function openPlansDialog(feature: ProFeature | null = null, focusPlan?: P
   window.addEventListener('resize', onResize);
   const offBilling = onBillingChange(() => syncAll());
   if (uiAnimOff()) root.classList.add('pl-instant');
-  document.body.appendChild(root);
+  (options?.host ?? document.body).appendChild(root);
   current = { root, close };
   register(comp);
   for (const c of paid) setBtn(c, 'idle');

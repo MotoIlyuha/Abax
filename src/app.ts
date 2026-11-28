@@ -66,7 +66,7 @@ import { renderHotkeysSettings } from './hotkeys-settings';
 import { DEFAULT_NEW_PAGE_KEY, DRAFT_KEY, comboLabel, macKeys, newPageKeyProblem } from './hotkeys';
 import { renderAbout, showToast } from './about';
 import { closeIconPicker } from './icon-picker';
-import { createIconButton, type IconButton } from './icon-button';
+import { createIconButton, paintIcon, type IconButton } from './icon-button';
 import { capitalize, dayLabel, pagesLabel } from './format';
 import { buildCustomColorPicker } from './color-picker';
 import { setShown } from './collapse';
@@ -90,7 +90,7 @@ import { wireTopName, type TopName } from './topbar-names';
 import { PAGE_NAME_MAX, PROJECT_NAME_MAX, defaultProjectName, planNote } from './project-names';
 import { pushNotice } from './notify-center';
 import { CONFLICT_DRAFT_TEXT, CONFLICT_TEXT, cloudStorage, openFresh, type ConflictResolution } from './cloud-sync';
-import { clearStarter, isPristineStarterProject, starterId } from './sync-state';
+import { STARTER_PROJECT_NAME, clearStarter, isPristineStarterProject, markStarter, starterId } from './sync-state';
 import { parseProject } from './file';
 import { setPanelActions } from './panel-actions';
 import { setChatAttachActions } from './chat-attach-view';
@@ -3754,7 +3754,7 @@ function makePageCard(pageId: string, draft = false): PageCard {
   grid.title = 'Фон страницы';
   const name = document.createElement('span');
   name.className = 'page-name';
-  name.title = 'Двойной клик - переименовать';
+  if (canEditPages()) name.title = 'Двойной клик - переименовать';
   row.append(grid, name);
   const del = document.createElement('button');
   del.className = 'page-del';
@@ -4407,6 +4407,18 @@ async function deleteProjectHandler(id: string): Promise<void> {
     : `Удалить проект «${meta.name}» со всеми страницами?`;
   if (!confirm(msg)) return;
   await storage.remove(id);
+  await forgetDeletedProject(id);
+}
+
+export async function deleteProjectForQuota(id: string): Promise<void> {
+  const cloud = cloudStorage();
+  if (!cloud) throw new Error('no-cloud');
+  await cloud.removeForQuota(id);
+  await forgetDeletedProject(id);
+  document.dispatchEvent(new CustomEvent('doska:projects-changed'));
+}
+
+async function forgetDeletedProject(id: string): Promise<void> {
   homeProjects.delete(id);
   carouselPos.delete(id);
   if (openedMap()[id]) { delete openedMap()[id]; saveOpened(); }
@@ -4414,16 +4426,19 @@ async function deleteProjectHandler(id: string): Promise<void> {
   if (state.project.id === id) {
     // удаляют из списка проектов — там и остаёмся
     const view = state.view;
-    if (state.projects.length > 0) {
-      const p = await storage.load(state.projects[0].id);
-      if (p) { openProject(p, undefined, view); fitContent(); }
-    } else {
-      const p = blankProject('Проект 1');
+    clearTimeout(saveTimer);
+    clearStarter(id);
+    let p = state.projects.length ? await storage.load(state.projects[0].id).catch(() => null) : null;
+    if (!p) {
+      p = blankProject(STARTER_PROJECT_NAME);
+      markStarter(p.id);
       await storage.save(p);
-      state.projects = [projectMeta(p)];
-      openProject(p, undefined, view);
-      fitContent();
+      state.projects = [projectMeta(p), ...state.projects];
     }
+    openProject(p, undefined, view);
+    localStorage.setItem('doska.last', JSON.stringify({ pid: p.id, pageId: realPageId() }));
+    refresh();
+    fitContent();
   }
   renderHome();
 }
@@ -4601,15 +4616,14 @@ function saveOpened(): void {
  * и в doska.last: с них приложение и запустится, даже если на доске ничего не меняли.
  */
 function noteOpened(): void {
-  // у гостя совместной работы проект чужой — не его история
-  if (state.view !== 'board' || (collabActive() && !isHost())) { openedKey = ''; return; }
+  if (state.view !== 'board' || state.linkMode || (collabActive() && !isHost())) { openedKey = ''; return; }
   const key = `${state.project.id}:${realPageId()}`;
   if (key === openedKey) return;
   openedKey = key;
   openedMap()[state.project.id] = { at: Date.now(), page: realPageId() };
   saveOpened();
   try {
-    if (!state.linkMode) localStorage.setItem('doska.last', JSON.stringify({ pid: state.project.id, pageId: realPageId() }));
+    localStorage.setItem('doska.last', JSON.stringify({ pid: state.project.id, pageId: realPageId() }));
   } catch { /* хранилище недоступно — запустимся с последнего сохранённого */ }
 }
 
@@ -4744,6 +4758,16 @@ function homeSection(title: string, metas: ProjectMeta[], view: HomeView, seen: 
   return section;
 }
 
+function projectCardIconAction(title: string, icon: string, run: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'project-del';
+  button.title = title;
+  button.innerHTML = icon;
+  button.addEventListener('click', e => { e.stopPropagation(); run(); });
+  return button;
+}
+
 /** Звёздочка «в избранное» и корзина — у карточки и у строки списка. */
 function projectActions(meta: ProjectMeta): HTMLButtonElement[] {
   const pin = document.createElement('button');
@@ -4752,11 +4776,7 @@ function projectActions(meta: ProjectMeta): HTMLButtonElement[] {
   pin.setAttribute('aria-pressed', String(!!meta.pinned));
   pin.innerHTML = ICONS.star;
   pin.addEventListener('click', e => { e.stopPropagation(); void togglePinnedHandler(meta.id); });
-  const del = document.createElement('button');
-  del.className = 'project-del';
-  del.title = 'Удалить проект';
-  del.innerHTML = ICONS.trash;
-  del.addEventListener('click', e => { e.stopPropagation(); void deleteProjectHandler(meta.id); });
+  const del = projectCardIconAction('Удалить проект', ICONS.trash, () => { void deleteProjectHandler(meta.id); });
   return [pin, del];
 }
 
@@ -4780,37 +4800,81 @@ function wireProjectOpen(host: HTMLElement, meta: ProjectMeta, page: () => strin
   });
 }
 
-/** Карточка сетки, как в Miro: карусель страниц с иконкой проекта, под ней — название и сведения. */
-function projectCard(meta: ProjectMeta, seen: Set<string>): HTMLElement {
+interface QuotaCard {
+  project: Project | null;
+  failed: boolean;
+  positions: Map<string, number>;
+  disabled: boolean;
+  move?: { restore: boolean; run(): void };
+  open(pageId?: string): void;
+}
+
+/** Та же карточка, что на главной, с отдельными действиями для выбора проектов при синхронизации. */
+export function quotaProjectCard(meta: ProjectMeta, options: QuotaCard): HTMLElement {
+  return projectCard(meta, undefined, options);
+}
+
+/** Карусель страниц с иконкой проекта, под ней название и сведения. */
+function projectCard(meta: ProjectMeta, seen?: Set<string>, quota?: QuotaCard): HTMLElement {
   const card = document.createElement('div');
   card.className = 'project-card';
-  card.classList.toggle('pinned', !!meta.pinned);
+  card.classList.toggle('pinned', !quota && !!meta.pinned);
   card.classList.toggle('current', state.project.id === meta.id);
   const preview = document.createElement('div');
   preview.className = 'project-preview';
-  const project = homeProject(meta);
+  const project = quota ? quota.project : homeProject(meta);
   if (project) {
-    buildCarousel(preview, project, seen);
+    if (seen) for (const page of project.pages) seen.add(page.id);
+    buildCarousel(preview, project, quota?.positions);
   } else {
     const empty = document.createElement('div');
     empty.className = 'project-preview-empty';
     // пока проект грузится — пустое превью; не прочитался — так и пишем
-    if (homeProjectFailed(meta)) empty.textContent = 'Не удалось загрузить страницы';
+    if (quota ? quota.failed : homeProjectFailed(meta)) empty.textContent = 'Не удалось загрузить страницы';
     preview.appendChild(empty);
   }
-  preview.appendChild(projectIconButton(meta, 'badge'));
+  const value = project?.icon ?? meta.icon;
+  if (!quota) preview.appendChild(projectIconButton(meta, 'badge'));
+  else if (value) {
+    const icon = document.createElement('span');
+    icon.className = 'project-icon badge';
+    paintIcon(icon, value);
+    preview.append(icon);
+  }
   const title = document.createElement('div');
   title.className = 'project-title';
   const name = document.createElement('span');
   name.className = 'project-name';
   name.textContent = meta.name;
-  name.title = 'Двойной клик - переименовать';
-  title.append(name, ...projectActions(meta));
+  title.append(name);
+  if (quota) {
+    const view = document.createElement('button');
+    view.className = 'pq-view';
+    view.type = 'button';
+    view.textContent = 'Просмотр';
+    view.setAttribute('aria-label', `Просмотр проекта «${meta.name}»`);
+    view.disabled = quota.disabled;
+    view.addEventListener('click', () => quota.open(project?.pages[quota.positions.get(meta.id) ?? 0]?.id));
+    title.append(view);
+    if (quota.move) {
+      const { restore, run } = quota.move;
+      const label = restore ? 'Вернуть проект' : 'Удалить проект';
+      const move = projectCardIconAction(label, restore ? ICONS.undo : ICONS.trash, run);
+      move.setAttribute('aria-label', `${label} «${meta.name}»`);
+      move.classList.toggle('pq-restore', restore);
+      move.disabled = quota.disabled;
+      move.dataset.move = meta.id;
+      title.append(move);
+    }
+  } else {
+    name.title = 'Двойной клик - переименовать';
+    title.append(...projectActions(meta));
+  }
   const info = document.createElement('div');
   info.className = 'project-info';
   info.textContent = `${pagesLabel(meta.pageCount)} · изменён ${dayLabel(meta.updatedAt)}`;
   card.append(preview, title, info);
-  wireProjectOpen(card, meta, () => project?.pages[carouselPos.get(meta.id) ?? 0]?.id);
+  if (!quota) wireProjectOpen(card, meta, () => project?.pages[carouselPos.get(meta.id) ?? 0]?.id);
   return card;
 }
 
@@ -4858,9 +4922,9 @@ function carouselStart(project: Project): number {
  * Карусель страниц в превью карточки: стрелки и точки (листается и пальцем), номер и название страницы
  * (двойной клик — переименовать), добавить и удалить страницу. Клик по превью открывает показанную страницу.
  */
-function buildCarousel(preview: HTMLElement, project: Project, seen: Set<string>): void {
+function buildCarousel(preview: HTMLElement, project: Project, quotaPositions?: Map<string, number>): void {
   const pages = project.pages;
-  for (const pg of pages) seen.add(pg.id);
+  const positions = quotaPositions ?? carouselPos;
   const last = pages.length - 1;
   const track = document.createElement('div');
   track.className = 'carousel-track';
@@ -4873,7 +4937,7 @@ function buildCarousel(preview: HTMLElement, project: Project, seen: Set<string>
   });
   const label = document.createElement('div');
   label.className = 'carousel-page';
-  label.title = 'Двойной клик - переименовать страницу';
+  if (!quotaPositions) label.title = 'Двойной клик - переименовать страницу';
   const num = document.createElement('span');
   num.className = 'page-num';
   const pageName = document.createElement('span');
@@ -4900,32 +4964,22 @@ function buildCarousel(preview: HTMLElement, project: Project, seen: Set<string>
     dots.appendChild(d);
     return d;
   });
-  const tools = document.createElement('div');
-  tools.className = 'carousel-tools';
-  const add = document.createElement('button');
-  add.className = 'carousel-add';
-  add.title = 'Новая страница';
-  add.innerHTML = ICONS.plus;
-  add.addEventListener('click', () => {
-    // карусель встанет на новую страницу
-    carouselPos.set(project.id, pages.length);
-    void homeAddPage(project.id);
-  });
-  const del = document.createElement('button');
-  del.className = 'carousel-del';
-  del.title = 'Удалить страницу';
-  del.innerHTML = ICONS.del;
-  del.addEventListener('click', () => { void homeDeletePage(project.id, pages[i].id); });
-  tools.append(add, del);
-  preview.append(track, label, prev, next, dots, tools);
+  preview.append(track, label, prev, next, dots);
 
-  let i = Math.min(last, carouselPos.get(project.id) ?? carouselStart(project));
+  let i = Math.min(last, positions.get(project.id) ?? carouselStart(project));
   const show = () => {
-    carouselPos.set(project.id, i);
+    positions.set(project.id, i);
     track.style.transform = `translateX(${-i * 100}%)`;
     // холсты превью — только у показанной страницы и соседних: проект может быть большим
     for (let k = Math.max(0, i - 1); k <= Math.min(last, i + 1); k++) {
-      if (!slides[k].firstChild) slides[k].appendChild(homeThumb(pages[k]));
+      if (slides[k].firstChild) continue;
+      const page = pages[k];
+      if (quotaPositions) {
+        const thumb = document.createElement('canvas');
+        renderPageThumb(page, thumb);
+        void imagesLoaded(page.elements)?.then(() => { if (thumb.isConnected) renderPageThumb(page, thumb); });
+        slides[k].appendChild(thumb);
+      } else slides[k].appendChild(homeThumb(page));
     }
     num.textContent = String(i + 1);
     pageName.textContent = pages[i].name;
@@ -4960,10 +5014,29 @@ function buildCarousel(preview: HTMLElement, project: Project, seen: Set<string>
       swiped = false;
     }
   });
-  label.addEventListener('dblclick', e => {
-    e.stopPropagation();
-    startCarouselRename(pageName, project.id, pages[i].id, pages[i].name);
-  });
+  if (!quotaPositions) {
+    const tools = document.createElement('div');
+    tools.className = 'carousel-tools';
+    const add = document.createElement('button');
+    add.className = 'carousel-add';
+    add.title = 'Новая страница';
+    add.innerHTML = ICONS.plus;
+    add.addEventListener('click', () => {
+      carouselPos.set(project.id, pages.length);
+      void homeAddPage(project.id);
+    });
+    const del = document.createElement('button');
+    del.className = 'carousel-del';
+    del.title = 'Удалить страницу';
+    del.innerHTML = ICONS.del;
+    del.addEventListener('click', () => { void homeDeletePage(project.id, pages[i].id); });
+    tools.append(add, del);
+    preview.append(tools);
+    label.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      startCarouselRename(pageName, project.id, pages[i].id, pages[i].name);
+    });
+  }
 }
 
 function startProjectRename(card: HTMLElement, projectId: string, oldName: string): void {
@@ -6451,6 +6524,7 @@ function initSubscriptionUi(): void {
 }
 
 export function initApp(c: HTMLCanvasElement): void {
+  const quotaPreview = document.body.classList.contains('quota-board-view');
   // страницу скрыли под гостем: открытый редактор текста закрывается без сохранения (SPEC_NIGHT5 §7)
   onCancelInteraction(() => {
     cancelStikyNotePickup();
@@ -6493,7 +6567,7 @@ export function initApp(c: HTMLCanvasElement): void {
   canvas = c;
   registerLinkViewHooks({ fit: fitContent });
   addGestureProbe(() => editing !== null || fontEdit !== null || taskDialogOpen());
-  initTaskOverlay(editTaskElement);
+  if (!quotaPreview) initTaskOverlay(editTaskElement);
   initCommentsUi();
   initAnnotLayer();
   initAttention();
@@ -6511,7 +6585,7 @@ export function initApp(c: HTMLCanvasElement): void {
   wirePagesDock();
   tips = initTips({
     context: tipContext,
-    canShowPanel: () => state.view === 'board' && !allPagesHidden() && !sidePanelOpen(),
+    canShowPanel: () => !quotaPreview && state.view === 'board' && !allPagesHidden() && !sidePanelOpen(),
     openCatalog: () => openAllSettings('tips'),
     perform: performTipAction,
   });

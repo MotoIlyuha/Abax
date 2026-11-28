@@ -61,7 +61,7 @@ function renderBanner(): void {
     b.appendChild(name);
   }
   // клонировать можно только проект целиком и только если автор не запретил
-  if (state.linkMode === 'view-project' && !missing && canCloneCurrentProject()) {
+  if (state.linkMode === 'view-project' && !missing && canCloneCurrentProject() && !document.body.classList.contains('quota-board-view')) {
     const btn = document.createElement('button');
     btn.className = 'lb-clone';
     btn.type = 'button';
@@ -146,6 +146,16 @@ export function openInviteView(inv: InviteView, token: string): void {
   missing = false;
   state.linkMode = 'view-project';
   openProject(inv.project, inv.project.pages[0]?.id, 'board');
+  setTool('pan');
+  applyBodyClasses();
+  renderBanner();
+}
+
+/** Просмотр проекта из окна лимита: свой проект, без общего доступа и клонирования. */
+export function openQuotaBoard(project: Project, pageId?: string): void {
+  document.body.classList.add('quota-board-view');
+  state.linkMode = 'view-project';
+  openProject(project, pageId);
   setTool('pan');
   applyBodyClasses();
   renderBanner();

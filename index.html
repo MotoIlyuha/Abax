@@ -7,7 +7,7 @@
        worker-src blob: - воркер pdf.js встроен в сборку (?worker&inline); ws: - сервер совместной работы
        (автор в Electron открыт с file://); abaxboard.ru - проверка обновлений;
        'unsafe-inline' в style-src - стили через style и <style> окна демонстрации. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://mc.yandex.ru; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://mc.yandex.ru; font-src 'self' data:; connect-src 'self' ws: wss: https://abaxboard.ru https://mc.yandex.ru; frame-src https://mc.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://mc.yandex.ru; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://mc.yandex.ru; font-src 'self' data:; connect-src 'self' ws: wss: https://abaxboard.ru https://mc.yandex.ru; frame-src 'self' https://mc.yandex.ru; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <script src="metrika.js"></script>
   <title>Abax</title>
   <link rel="icon" type="image/svg+xml" href="logo.svg" />
@@ -80,6 +80,7 @@
     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>
     <span>В кабинет Tutor</span>
   </a>
+  <button id="quota-view-return" type="button" class="board-return" hidden>Вернуться</button>
   <button id="btn-tasks" class="topbar-logo tasks-button" type="button" title="Задания" data-tip-side="right" aria-label="Задания" aria-expanded="false" aria-controls="side-panel">
     <span class="tasks-button-book" aria-hidden="true"></span>
     <span class="tasks-button-collapse" aria-hidden="true"></span>

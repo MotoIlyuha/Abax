@@ -1,5 +1,6 @@
 // Счётчик сайта не запускается в приложении, открытом из локальных файлов.
 function startMetrika() {
+  if (window.parent !== window && location.hash === '#quota-preview') return;
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
   try { if (localStorage.getItem('abax.analytics-consent') !== 'accepted') return; } catch (_) { return; }
   if (/[?&#]tgWebAppData=/.test(location.href) || window.Telegram?.WebApp?.initData) return;

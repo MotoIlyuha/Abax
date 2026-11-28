@@ -2,7 +2,7 @@ import './style.css';
 import { appHref, launchesTutor } from './tutor-launch';
 import { initRenderer, requestRender } from './renderer';
 import { initController } from './controller';
-import { initApp, importPdfFromDataUrl, openAllSettings } from './app';
+import { initApp, importPdfFromDataUrl, openAllSettings, saveNow, deleteProjectForQuota } from './app';
 import { state, openProject, blankProject, projectMeta, onChange, undo, redo } from './state';
 import { storage, setStorage } from './storage';
 import { startCollab, connectCollab, netStorage, closedNotice, showCollabNotice, relayNotice, type CollabClosedDetail } from './collab';
@@ -11,14 +11,14 @@ import { initTooltips } from './tooltip';
 import { startUpdateChecks } from './update-notice';
 import { initAppIcon } from './app-icon';
 import { linkModeOf, parseBoardUrl } from './router';
-import { enterLinkView, startLinkViewCamera } from './link-view-ui';
+import { enterLinkView, openQuotaBoard, startLinkViewCamera } from './link-view-ui';
 import { joinCloudInvite, watchOwnerRoom } from './cloud-room';
 import { cloudEnabled, restoreBrowserSession, sharedSessionOrigin } from './api-client';
 import { localGuestTransport, localRoomCode } from './local-transport';
 import { startLocalRoom } from './browser-host';
 import { initCloudSync, mergeRemoteMetas, openFresh, startBackgroundSync } from './cloud-sync';
 import { myCursorId, profileName } from './profile';
-import { startProfileSync, syncAccount } from './profile-sync';
+import { account, onAccountChange, startProfileSync, syncAccount } from './profile-sync';
 import { completePendingAuth, type AuthOutcome } from './auth';
 import { needsOnboarding, openOnboarding } from './onboarding';
 import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openProfileAfterAuth, replaceStarterWithCloud } from './app';
@@ -27,6 +27,11 @@ import { roomFullInfo, showRoomFullModal } from './room-full';
 import { refreshIncomingInvites } from './incoming-invites';
 import { pushNotice } from './notify-center';
 import { showAnalyticsBanner } from './analytics-consent';
+import { createProjectQuotaDialog } from './project-quota-dialog';
+import { closeSettingsDialog } from './settings-dialog';
+import { PLAN_LIMITS } from './limits';
+import { ICONS } from './icons';
+import { isQuotaBoardFrame, notifyQuotaBoard, requestQuotaBoard } from './quota-board-view';
 
 /**
  * Уведомление гостю, когда комната закрылась или отказала. Мест нет (4402/4430) — окно «Комната заполнена»
@@ -45,11 +50,37 @@ function watchGuestClose(opts: { roomFullHandled?: boolean } = {}): void {
   });
 }
 
+function placeBoardReturn(back: HTMLElement): void {
+  const projectGroup = document.querySelector('.project-group');
+  if (!projectGroup) return;
+  const position = () => { back.style.left = `${Math.round(projectGroup.getBoundingClientRect().left)}px`; };
+  position();
+  window.addEventListener('resize', position);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(position).observe(projectGroup);
+}
+
 async function boot(): Promise<void> {
   if (launchesTutor()) { await (await import('./tutor-app')).bootTutor(); return; }
   initTooltips();
   initAppIcon();
   const canvas = document.getElementById('board') as HTMLCanvasElement;
+
+  if (isQuotaBoardFrame()) {
+    const { project, pageId } = await requestQuotaBoard();
+    openQuotaBoard(project, pageId);
+    initRenderer(canvas);
+    initApp(canvas);
+    initController(canvas);
+    onChange(() => requestRender());
+    const back = document.getElementById('quota-view-return') as HTMLButtonElement;
+    back.insertAdjacentHTML('afterbegin', ICONS.homeBack);
+    back.hidden = false;
+    back.addEventListener('click', () => notifyQuotaBoard('return'));
+    placeBoardReturn(back);
+    startLinkViewCamera({ mode: 'view-project', projectId: project.id });
+    afterStartup = () => { back.focus({ preventScroll: true }); notifyQuotaBoard('open'); };
+    return;
+  }
 
   // guest-режим: ссылка совместной работы — в локальной сети (?room=CODE, клиент раздаёт компьютер
   // автора) или через интернет (#relay=…&r=…, клиент на GitHub Pages, сообщения через ретранслятор)
@@ -87,7 +118,12 @@ async function boot(): Promise<void> {
   let viewRoute = linkModeOf(route) ? route : null;
 
   // облако (если настроено): проекты устройства уходят на сервер, серверные появляются в списке
-  initCloudSync({
+  const projectQuota = () => {
+    const me = account();
+    if (viewRoute || !me || me.user.isAnonymous) return null;
+    return { ownerId: me.user.id, limit: me.limitsEnforced ? PLAN_LIMITS[me.plan].maxProjects : Infinity };
+  };
+  const cloud = initCloudSync({
     onRemoteProjects: remote => {
       state.projects = mergeRemoteMetas(state.projects, remote);
       document.dispatchEvent(new CustomEvent('doska:projects-changed'));
@@ -98,7 +134,26 @@ async function boot(): Promise<void> {
     onConflict: applyCloudConflict,
     // копия сверх лимита проектов не создаётся: правки — черновиком при проекте
     canCopyOnConflict,
+    projectQuota,
+    onProjectQuota: snapshot => quotaDialog?.update(snapshot),
   });
+  const quotaDialog = !viewRoute && cloud ? createProjectQuotaDialog({
+    load: id => state.project.id === id ? Promise.resolve(state.project) : cloud.load(id),
+    remove: deleteProjectForQuota,
+    sync: () => cloud.syncProjectQuota(),
+    beforeOpen: async () => {
+      await saveNow();
+      closeSettingsDialog();
+    },
+  }) : null;
+  if (quotaDialog) {
+    const updateQuotaAccount = () => {
+      const quota = projectQuota();
+      quotaDialog.account(quota?.ownerId ?? null, quota?.limit ?? Infinity);
+    };
+    onAccountChange(updateQuotaAccount);
+    updateQuotaAccount();
+  }
 
   // вернулись от провайдера входа (#abaxAuth=…) — завершить вход до открытия доски
   if (!viewRoute && sharedSessionOrigin()) await restoreBrowserSession();
@@ -138,13 +193,7 @@ async function boot(): Promise<void> {
     if (q.get('route') === 'board') {
       const back = document.getElementById('tutor-return') as HTMLAnchorElement;
       back.hidden = false; back.href = appHref('tutor');
-      const projectGroup = document.querySelector('.project-group');
-      const positionReturn = () => {
-        if (projectGroup) back.style.left = `${Math.round(projectGroup.getBoundingClientRect().left)}px`;
-      };
-      positionReturn();
-      window.addEventListener('resize', positionReturn);
-      if (projectGroup && typeof ResizeObserver !== 'undefined') new ResizeObserver(positionReturn).observe(projectGroup);
+      placeBoardReturn(back);
       if (tutorPid) last = { pid: tutorPid, pageId: q.get('tutorPage') ?? undefined };
     }
     let project = last.pid ? await openFresh(last.pid) : null;
