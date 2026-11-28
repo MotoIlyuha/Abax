@@ -3263,6 +3263,14 @@ function wireImageInput(): void {
         }
       }
     }
+    const captioned = shapeCaret && selectedTextShape();
+    const text = captioned && e.clipboardData?.getData('text/plain');
+    if (captioned && text) {
+      e.preventDefault();
+      beginTextEdit({ el: captioned });
+      editing?.rich?.insert(text.replace(/\r\n?/g, '\n'));
+      return;
+    }
     // текст из буфера: ложится на холст с абзацами, списками, жирным/курсивом, цветом и размером
     const pt = readClipboardText(e.clipboardData);
     if (pt) { e.preventDefault(); pasteTextOnBoard(pt); return; }

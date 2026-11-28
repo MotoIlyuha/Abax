@@ -108,6 +108,33 @@ test.describe('масштаб в шапке', () => {
 });
 
 test.describe('надпись в фигуре', () => {
+  test('Ctrl+V вставляет текст в надпись фигуры у курсора', async ({ board, page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const r = await board.rect(400, 300, 600, 400);
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('До');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.shape-caret')).toBeVisible();
+
+    await page.evaluate(() => navigator.clipboard.writeText(' после\nновая строка'));
+    await page.keyboard.press('Control+v');
+    const editor = page.locator('#overlay [contenteditable].inplace-edit.shape');
+    await expect(editor).toBeFocused();
+    expect(await editor.textContent()).toBe('До после\nновая строка');
+
+    await page.keyboard.press('Shift+ArrowLeft');
+    await page.evaluate(() => navigator.clipboard.writeText('!'));
+    await page.keyboard.press('Control+v');
+    await page.keyboard.press('Enter');
+    const elements = await board.elements();
+    expect(elements).toHaveLength(1);
+    expect(elements[0]).toMatchObject({ id: r.id, text: 'До после\nновая строк!' });
+
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+v');
+    await expect.poll(() => board.count('text')).toBe(1);
+  });
+
   test('нарисованная фигура выделена, курсор стоит - набранное уходит в надпись', async ({ board, page }) => {
     const r = await board.rect(400, 300, 600, 400);
     let st = await board.state();
