@@ -5842,6 +5842,7 @@ function tipContext(input: TipInput): TipContext {
   return {
     ...input,
     edit,
+    copy: canCopyCurrentBoard(),
     pointer: board && state.linkMode === null && (!room || myCollabCaps()?.pointer !== false),
     comment: board && canAnnotate(),
     anotherParticipant: room && collabUsers().some(u => u.userId !== myCollabId() && !u.away && !u.hiddenPage),
@@ -5854,15 +5855,35 @@ function tipContext(input: TipInput): TipContext {
     toolGroup: edit && toolbarConfig().items.some(item => item.type === 'group'),
     snapping: state.settings.snapToGrid || state.settings.alignGuides,
     coordinates: board && state.board.grid === 'coord',
-    present: board && !isNativeApp() && (!!doskaApi || input.mouse),
+    mainMenu: state.linkMode === null,
+    present: board && state.linkMode === null && state.settings.showPresentInMenu && !isNativeApp() && (!!doskaApi || input.mouse),
   };
+}
+
+function openTipMainMenu(): HTMLElement {
+  const menu = document.getElementById('main-menu')!;
+  if (!menuShown(menu)) document.getElementById('btn-home')?.click();
+  return menu;
 }
 
 function performTipAction(action: TipAction): void {
   if (typeof action === 'object' && 'setting' in action) {
     const key = action.setting;
     const select = `[data-tip-setting="${key}"] :is(input, button)`;
-    if (key === 'coordLabels') {
+    if (key === 'snapToGrid' || key === 'alignGuides' || key === 'smoothPan') {
+      closeSettingsDialog();
+      if (state.linkMode === null) {
+        const menu = openTipMainMenu();
+        const button = menu.querySelector<HTMLButtonElement>('[data-section="interactions"]');
+        if (button?.getAttribute('aria-expanded') !== 'true') button?.click();
+        menu.querySelector<HTMLElement>(`#menu-interactions ${select}`)?.focus({ preventScroll: true });
+      } else {
+        const menu = document.getElementById('view-menu')!;
+        if (!menuShown(menu)) document.getElementById('zoom-label')?.click();
+        menu.querySelector<HTMLButtonElement>('[data-level="root"]:not(.mm-leaving) [data-view="interactions"]')?.click();
+        menu.querySelector<HTMLElement>(`[data-level="interactions"]:not(.mm-leaving) ${select}`)?.focus({ preventScroll: true });
+      }
+    } else if (key === 'coordLabels') {
       closeSettingsDialog();
       const menu = document.getElementById('view-menu')!;
       if (!menuShown(menu) || !menu.querySelector(select)) document.getElementById('view-grid-icon')?.click();
@@ -5888,8 +5909,8 @@ function performTipAction(action: TipAction): void {
   else if (action === 'comments') {
     openSidePanel('notify');
     setNotifyTab('comments');
-  } else if (action === 'present' && !openPresent()) {
-    showToast('Разрешите всплывающие окна для демонстрации');
+  } else if (action === 'present') {
+    openTipMainMenu().querySelector<HTMLElement>('[data-action="present"]:not([hidden])')?.focus({ preventScroll: true });
   }
 }
 

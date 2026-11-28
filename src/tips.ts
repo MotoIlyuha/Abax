@@ -3,6 +3,7 @@ import { TIPS, tipAvailable, type Tip, type TipAction, type TipContext, type Tip
 import { createToggleSwitch } from './toggle-switch';
 import { S, atRest, reduceMotion, register, snap, step, tune, uiAnimOff, wake } from './motion';
 import { createCornerConfirmation } from './analytics-cookie';
+import { isNativeApp } from './native';
 import type { SectionView } from './settings-dialog';
 
 const DISABLED_KEY = 'abax.tips-disabled';
@@ -34,17 +35,17 @@ function saveFlag(storage: 'localStorage' | 'sessionStorage', key: string, on: b
   } catch { /* при недоступном хранилище выбор действует до перезагрузки */ }
 }
 
-function sessionTipOrder(): Tip[] {
-  const byId = new Map(TIPS.map(tip => [tip.id, tip]));
+function sessionTipOrder(catalog: readonly Tip[]): Tip[] {
+  const byId = new Map(catalog.map(tip => [tip.id, tip]));
   try {
     const ids = sessionStorage.getItem(ORDER_KEY)?.split(' ');
-    if (ids?.length === TIPS.length && new Set(ids).size === TIPS.length) {
+    if (ids?.length === catalog.length && new Set(ids).size === catalog.length) {
       const saved = ids.map(id => byId.get(id));
       if (saved.every(tip => tip !== undefined)) return saved;
     }
   } catch { /* порядок сохранится в памяти текущей страницы */ }
 
-  const tips = [...TIPS];
+  const tips = [...catalog];
   for (let i = tips.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [tips[i], tips[j]] = [tips[j], tips[i]];
@@ -173,8 +174,11 @@ const INLINE_ICONS = new Map([
   ['Комментировать', TOOL_ICONS.comment],
   ['Кадрировать', ICONS.crop],
   ['Показать всё', ICONS.fit],
+  ['Страницы', ICONS.pages],
   ['Чат, комментарии и уведомления', NOTIFY_ICON],
   ['Комментарии', COMMENT_ICON],
+  ['Демонстрация экрана', ICONS.present],
+  ['Фигуры', TOOL_ICONS.rect],
 ]);
 
 /** Названия кнопок в тексте каталога выделены парой звёздочек с каждой стороны. */
@@ -224,7 +228,7 @@ function mountTip(
   if (!inPanel && tip.hint) {
     const hint = document.createElement('p');
     hint.className = 'tip-hint';
-    hint.textContent = tip.hint;
+    appendTipText(hint, tip.hint);
     host.append(hint);
   }
   return demo;
@@ -354,8 +358,12 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
   let dismissed = storedFlag('sessionStorage', DISMISSED_KEY);
   let index = 0;
   let selected = '';
-  const sessionTips = sessionTipOrder();
-  const studied = new Set(TIPS.filter(tip => storedFlag('localStorage', STUDIED_PREFIX + tip.id)).map(tip => tip.id));
+  // iPadOS в настольном режиме выдаёт себя за Mac, но сообщает о мультитаче.
+  const mobile = isNativeApp() || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const deviceTips = TIPS.filter(tip => !tip.platform || tip.platform === (mobile ? 'mobile' : 'desktop'));
+  const sessionTips = sessionTipOrder(deviceTips);
+  const studied = new Set(deviceTips.filter(tip => storedFlag('localStorage', STUDIED_PREFIX + tip.id)).map(tip => tip.id));
   const tried = new Set<string>();
   let syncCatalog: (() => void) | undefined;
   let visibleTips: Tip[] = [];
@@ -389,7 +397,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
     tried.delete(tip.id);
     syncCatalog?.();
     refresh();
-    if (studied.size === TIPS.length) showTipsCompletion();
+    if (studied.size === deviceTips.length) showTipsCompletion();
   }
 
   function refresh(): void {
@@ -479,7 +487,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
   window.addEventListener('storage', event => {
     if (!event.key?.startsWith(STUDIED_PREFIX) && event.key !== null) return;
     studied.clear();
-    for (const tip of TIPS) {
+    for (const tip of deviceTips) {
       if (storedFlag('localStorage', STUDIED_PREFIX + tip.id)) studied.add(tip.id);
     }
     syncCatalog?.();
@@ -518,7 +526,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
       const demos: DemoView[] = [];
       const syncEntries: Array<(current: TipContext) => void> = [];
       let playing: DemoView | undefined;
-      for (const tip of TIPS) {
+      for (const tip of deviceTips) {
         const item = document.createElement('article');
         item.className = 'tips-library-card';
         item.dataset.tipId = tip.id;

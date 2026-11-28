@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { devices } from '@playwright/test';
 
 test.describe('советы после Cookie', () => {
   test.use({ analyticsPrompt: true });
@@ -74,6 +75,28 @@ test('совет «Показать всё» указывает на кнопк�
   const catalogTip = page.locator('#settings-dialog [data-tip-id="fit"]');
   await expect(catalogTip).toContainText('Масштаб, вид и взаимодействия');
   await expect(catalogTip.getByRole('button', { name: 'Попробовать' })).toHaveCount(0);
+});
+
+test('советы о дублировании с Alt и переносе между страницами воспроизводят видео', async ({ page, board }) => {
+  const panel = page.locator('#tips-panel');
+  await expect(panel).toBeVisible();
+  const transfer = panel.getByRole('button', { name: /Перенос объектов между страницами$/ });
+  await expect(transfer).toHaveCount(0);
+  await board.addPage();
+  await page.locator('#btn-pages').click();
+  const copy = panel.getByRole('button', { name: /Дублирование с Alt$/ });
+  for (const [dot, id, text] of [
+    [copy, 'alt-duplicate', 'Alt'],
+    [transfer, 'move-between-pages', 'Дождитесь её открытия'],
+  ] as const) {
+    await dot.click();
+    const tip = panel.locator('.tips-current');
+    await expect(tip).toHaveAttribute('data-tip-id', id);
+    await expect(tip.locator('p')).toContainText(text);
+    const video = tip.locator('video');
+    await expect(video).toHaveJSProperty('loop', true);
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
+  }
 });
 
 test('перезагрузка выбирает другой совет в сохранённом порядке', async ({ page, board }) => {
@@ -153,7 +176,7 @@ test('закрытие действует в сеансе, переключат�
   const toggle = dialog.getByRole('switch', { name: 'Больше не показывать советы' });
   await page.keyboard.press('Control+Comma');
   await dialog.getByRole('button', { name: 'Советы', exact: true }).click();
-  await expect(dialog.getByRole('heading', { name: 'Холст под двумя пальцами' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Лазерная указка' })).toBeVisible();
   await toggle.check();
   await page.reload();
   await board.ready();
@@ -176,13 +199,37 @@ test('совет ведёт к существующему переключате
   await preview.getByRole('button', { name: 'Пауза' }).click();
   await preview.getByRole('button', { name: 'Смотреть демонстрацию' }).click();
   await expect(video).toHaveJSProperty('paused', false);
+  for (const id of ['grid', 'guides', 'smooth-pan']) {
+    const copy = dialog.locator(`[data-tip-id="${id}"] p`).first();
+    await expect(copy).toContainText('Взаимодействия');
+    await expect(copy).toContainText('Масштаб, вид и взаимодействия');
+  }
+  const wheel = dialog.locator('[data-tip-id="wheel"] p').first();
+  await expect(wheel).toContainText('В разделе настроек Доска найдите пункт Колёсико мыши');
   await dialog.locator('[data-tip-id="grid"]').getByRole('button', { name: 'Открыть настройку' }).click();
-  await expect(dialog.getByRole('heading', { name: 'Доска' })).toBeVisible();
-  await expect(dialog.getByRole('switch', { name: 'Привязка к сетке' })).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  const interactions = page.locator('#main-menu #menu-interactions');
+  await expect(interactions).toBeVisible();
+  await expect(interactions.getByRole('switch', { name: 'Привязка к сетке' })).toBeFocused();
   expect((await board.state()).settings.snapToGrid).toBe(before);
   await page.keyboard.press('Escape');
   const panel = page.locator('#tips-panel');
   await expect(panel.locator('.tips-current')).toHaveAttribute('data-tip-id', 'grid');
+  await expect(panel.getByRole('button', { name: 'Теперь я знаю' })).toBeVisible();
+});
+
+test('«Попробовать» у демонстрации показывает пункт меню без открытия окна', async ({ page, context }) => {
+  const panel = page.locator('#tips-panel');
+  await expect(panel).toBeVisible();
+  await page.locator('#zoom-in').click();
+  await panel.getByRole('button', { name: /Демонстрация без панелей$/ }).click();
+  await expect(panel.locator('.tips-current p')).toContainText('логотипом Abax вверху слева');
+  await panel.getByRole('button', { name: 'Попробовать' }).click();
+  const item = page.locator('#main-menu').getByRole('button', { name: 'Демонстрация экрана' });
+  await expect(item).toBeVisible();
+  await expect(item).toBeFocused();
+  expect(context.pages()).toHaveLength(1);
+  await page.keyboard.press('Escape');
   await expect(panel.getByRole('button', { name: 'Теперь я знаю' })).toBeVisible();
 });
 
@@ -211,7 +258,7 @@ test('гость видит советы для совместной работ�
 });
 
 test.describe('планшет с ограниченным движением', () => {
-  test.use({ hasTouch: true, isMobile: true, viewport: { width: 480, height: 760 }, initialTool: null });
+  test.use({ hasTouch: true, isMobile: true, userAgent: devices['iPad (gen 7)'].userAgent, viewport: { width: 480, height: 760 }, initialTool: null });
 
   test('показывает жест и статичные кадры, пропускает совет для мыши', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -229,7 +276,21 @@ test.describe('планшет с ограниченным движением', (
     }
     expect(tips).toContain('touch');
     expect(tips).not.toContain('right-eraser');
+    expect(tips).not.toContain('alt-duplicate');
     expect(new Set(tips).size).toBe(total);
     await expect(current).toHaveAttribute('data-tip-id', 'laser');
+  });
+});
+
+test.describe('ПК с сенсорным экраном', () => {
+  test.use({ hasTouch: true, userAgent: devices['Desktop Chrome'].userAgent, viewport: { width: 800, height: 660 } });
+
+  test('совета о жесте двумя пальцами нет на доске и в каталоге', async ({ page }) => {
+    expect(await page.evaluate(() => navigator.maxTouchPoints)).toBeGreaterThan(0);
+    const panel = page.locator('#tips-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByRole('button', { name: /Холст под двумя пальцами$/ })).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Все советы' }).click();
+    await expect(page.locator('#settings-dialog [data-tip-id="touch"]')).toHaveCount(0);
   });
 });

@@ -3,7 +3,7 @@ import type { ToolId } from './types';
 
 export type TipSetting = 'snapToGrid' | 'alignGuides' | 'keepImageAspect' | 'wheelMode' | 'smoothPan'
   | 'animationMode' | 'closePagesOnPick' | 'coordLabels';
-export type TipDemo = 'laser' | 'ink-shape' | 'spread' | 'tool-group' | 'touch' | 'grid' | 'guides';
+export type TipDemo = 'laser' | 'ink-shape' | 'spread' | 'tool-group' | 'touch' | 'grid' | 'guides' | 'alt-duplicate' | 'move-between-pages';
 export type TipAction = { tool: ToolId } | { setting: TipSetting } | 'crop' | 'pages' | 'comments' | 'present';
 
 export interface TipContext {
@@ -11,6 +11,7 @@ export interface TipContext {
   touch: boolean;
   keyboard: boolean;
   edit: boolean;
+  copy: boolean;
   pointer: boolean;
   comment: boolean;
   anotherParticipant: boolean;
@@ -23,6 +24,7 @@ export interface TipContext {
   toolGroup: boolean;
   snapping: boolean;
   coordinates: boolean;
+  mainMenu: boolean;
   present: boolean;
 }
 
@@ -34,7 +36,11 @@ export interface Tip {
   hint?: string;
   action?: TipAction;
   demo?: TipDemo;
+  platform?: 'mobile' | 'desktop';
 }
+
+const VIEW_INTERACTIONS = 'В меню **Масштаб, вид и взаимодействия** внизу справа выберите **Взаимодействия**.';
+const INTERACTIONS_PATH = 'Откройте **Взаимодействия** в главном меню или в меню **Масштаб, вид и взаимодействия** внизу справа.';
 
 export const TIPS: readonly Tip[] = [
   {
@@ -54,9 +60,9 @@ export const TIPS: readonly Tip[] = [
     text: 'Выберите **Комментировать** на панели инструментов. Нажмите на объект, чтобы привязать к нему обсуждение, или на свободное место холста, чтобы поставить отдельную метку.',
     when: c => c.comment, hint: 'Нужно право комментировать страницу.', action: { tool: 'comment' },
   }, {
-    id: 'touch', title: 'Холст под двумя пальцами', demo: 'touch',
+    id: 'touch', title: 'Холст под двумя пальцами', demo: 'touch', platform: 'mobile',
     text: 'Двигайте два пальца вместе, чтобы переместить холст. Сведите или разведите их, чтобы изменить масштаб.',
-    when: c => c.touch, hint: 'На сенсорном экране.',
+    when: c => c.touch,
   }, {
     id: 'follow', title: 'Следить за участником',
     text: 'Нажмите на аватар участника вверху доски и выберите **Следить за участником**. Доска покажет ту область, которую он сейчас видит.',
@@ -67,8 +73,16 @@ export const TIPS: readonly Tip[] = [
     when: c => c.pointer, hint: 'Нужно право пользоваться указкой.', action: { tool: 'fadePen' },
   }, {
     id: 'tool-group', title: 'Быстрый выбор инструмента', demo: 'tool-group',
-    text: 'Зажмите кнопку группы, проведите к нужному инструменту и отпустите. Так можно выбрать его одним движением.',
+    text: 'Зажмите кнопку группы на панели инструментов, например **Фигуры**. Не отпуская, проведите к нужному инструменту и отпустите.',
     when: c => c.toolGroup, hint: 'Когда на панели есть группа инструментов.',
+  }, {
+    id: 'alt-duplicate', title: 'Дублирование с Alt', demo: 'alt-duplicate', platform: 'desktop',
+    text: 'Выделите один или несколько объектов, зажмите **Alt** и перетащите их. На новом месте появятся копии, а исходные объекты останутся на месте.',
+    when: c => c.mouse && c.keyboard && c.edit && c.copy, hint: 'Нужны мышь, клавиатура и право копирования на редактируемой доске.',
+  }, {
+    id: 'move-between-pages', title: 'Перенос объектов между страницами', demo: 'move-between-pages',
+    text: 'Откройте список **Страницы** и перетащите выделенные объекты на миниатюру нужной страницы. Дождитесь её открытия, затем перенесите объекты в нужное место холста и отпустите.',
+    when: c => c.edit && c.severalPages, hint: 'На редактируемой доске с несколькими страницами.',
   }, {
     id: 'crop', title: 'Обрезка прямо на доске',
     text: 'Выделите картинку или импортированную страницу PDF и нажмите **Кадрировать** на появившейся панели. Рамку можно изменить позже: исходник сохраняется.',
@@ -111,15 +125,15 @@ export const TIPS: readonly Tip[] = [
     when: c => c.openThreads, hint: 'Когда есть нерешённые ветки.', action: 'comments',
   }, {
     id: 'present', title: 'Демонстрация без панелей',
-    text: 'Откройте отдельное окно с холстом и покажите его в видеозвонке. Инструменты останутся в рабочем окне.',
-    when: c => c.present, hint: 'В настольном приложении или браузере с поддержкой отдельных окон.', action: 'present',
+    text: 'Откройте главное меню кнопкой с логотипом Abax вверху слева. Пункт **Демонстрация экрана** откроет отдельное окно с холстом для видеозвонка.',
+    when: c => c.present, hint: 'Показ этого пункта можно включить в настройках, в разделе **Дополнительные**.', action: 'present',
   }, {
     id: 'grid', title: 'Привязка к сетке', demo: 'grid',
-    text: 'Включите привязку, чтобы при перетаскивании объекты вставали на узлы сетки. Для свободного размещения её можно отключить.',
+    text: `${INTERACTIONS_PATH} Переключатель **Привязка к сетке** помогает ставить объекты на узлы сетки.`,
     when: c => c.edit, hint: 'На редактируемой доске.', action: { setting: 'snapToGrid' },
   }, {
     id: 'guides', title: 'Направляющие', demo: 'guides',
-    text: 'Включите направляющие, чтобы выравнивать объекты по краям и центрам соседних элементов. Пунктир покажет, когда они совпадут.',
+    text: `${INTERACTIONS_PATH} Переключатель **Направляющие** помогает выравнивать объекты по краям и центрам.`,
     when: c => c.edit, hint: 'На редактируемой доске.', action: { setting: 'alignGuides' },
   }, {
     id: 'image-aspect', title: 'Пропорциональное редактирование',
@@ -127,11 +141,11 @@ export const TIPS: readonly Tip[] = [
     when: c => c.edit && c.image, hint: 'При работе с изображениями или PDF.', action: { setting: 'keepImageAspect' },
   }, {
     id: 'wheel', title: 'Колёсико мыши',
-    text: 'Выберите, будет ли колёсико приближать доску или прокручивать её. Настройка также действует на вертикальный жест тачпада.',
+    text: 'В разделе настроек **Доска** найдите пункт **Колёсико мыши**. Выберите **Прокрутка** или **Масштаб**. Этот выбор действует и для вертикального жеста тачпада.',
     when: c => c.mouse, hint: 'С мышью или тачпадом.', action: { setting: 'wheelMode' },
   }, {
     id: 'smooth-pan', title: 'Плавное движение',
-    text: 'Включите небольшую инерцию, чтобы холст плавно останавливался после перетаскивания. Отключите её для мгновенной остановки.',
+    text: c => `${c.mainMenu ? INTERACTIONS_PATH : VIEW_INTERACTIONS} Переключатель **Плавное движение** добавляет холсту небольшую инерцию.`,
     action: { setting: 'smoothPan' },
   }, {
     id: 'animations', title: 'Анимации',
