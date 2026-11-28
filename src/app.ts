@@ -10,6 +10,7 @@ import { setStickyTool, stickyTool } from './sticky-tool';
 import { resolveAnimationMode } from './motion';
 import { setZoomCounter } from './zoom-counter';
 import { createValueCounter } from './value-counter';
+import { createTabPill, type TabPill } from './tab-pill';
 import { initZoomChevron } from './zoom-chevron';
 import { claimMenu, closeMenu, drillMenu, menuShown, openMenu, releaseMenu, settleMenu } from './menu-motion';
 import { attachOverlayScroll } from './overlay-scroll';
@@ -823,6 +824,8 @@ interface CtxPanel {
   baseHeight: number;
   /** Панель перетащена за ручку: стоит, где оставили, и не закрывается кликом мимо. */
   detached: boolean;
+  colorTabs?: { component: TabPill; hasCaption: boolean };
+  textTabs?: TabPill;
 }
 /**
  * Открытые панели: не больше одной каждого вида. Пристыкованная к кнопке-вызову — максимум одна,
@@ -850,6 +853,8 @@ function closePanel(cp: CtxPanel): void {
   const i = ctxPanels.indexOf(cp);
   if (i < 0) return;
   ctxPanels.splice(i, 1);
+  cp.colorTabs?.component.dispose();
+  cp.textTabs?.dispose();
   if (cp.kind === 'font') qmFrozen = null;
   if (cp.kind === 'format') {
     const anchor = ctxAnchor(cp);
@@ -1304,33 +1309,36 @@ function buildStylePanel(cp: CtxPanel): void {
     }));
   }
   if (hasFill) {
-    const tabs = document.createElement('div');
-    tabs.className = 'ctx-color-tabs';
-    const tabsList = [['border', 'Рамка'], ['fill', 'Заливка']] as const;
-    const entries = hasCaption ? [...tabsList, ['text', 'Текст'] as const] : tabsList;
-    for (const [tab, label] of entries) {
-      const button = document.createElement('button');
-      button.textContent = label;
-      button.className = tab === styleColorTab ? 'active' : '';
-      button.setAttribute('aria-pressed', String(tab === styleColorTab));
-      button.addEventListener('click', () => { styleColorTab = tab; textColorMode = 'text'; rebuildPanel(cp); });
-      tabs.appendChild(button);
+    if (cp.colorTabs && cp.colorTabs.hasCaption !== hasCaption) {
+      cp.colorTabs.component.dispose();
+      cp.colorTabs = undefined;
     }
-    p.appendChild(tabs);
+    if (!cp.colorTabs) {
+      const tabs = [{ value: 'border', label: 'Рамка' }, { value: 'fill', label: 'Заливка' }];
+      if (hasCaption) tabs.push({ value: 'text', label: 'Текст' });
+      cp.colorTabs = { hasCaption, component: createTabPill({
+        tabs, value: styleColorTab, label: 'Цвет элемента', className: 'ctx-color-tabs',
+        onChange: value => { styleColorTab = value as typeof styleColorTab; textColorMode = 'text'; rebuildPanel(cp); },
+      }) };
+    }
+    cp.colorTabs.component.setValue(styleColorTab, { instant: true });
+    p.appendChild(cp.colorTabs.component.el);
+  } else if (cp.colorTabs) {
+    cp.colorTabs.component.dispose();
+    cp.colorTabs = undefined;
   }
   const textColors = cp.source === 'quick' && (editing?.target === 'text' || editing?.target === 'stikyNote' || (editing?.target === 'shape' && styleColorTab === 'text') || (!editing && selected.length > 0 && selected.every(e => e.type === 'text')));
   if (textColors) {
-    const tabs = document.createElement('div');
-    tabs.className = 'ctx-color-tabs';
-    for (const [mode, label] of [['text', 'Цвет текста'], ['background', 'Выделение']] as const) {
-      const button = document.createElement('button');
-      button.textContent = label;
-      button.classList.toggle('active', textColorMode === mode);
-      button.setAttribute('aria-pressed', String(textColorMode === mode));
-      button.addEventListener('click', () => { textColorMode = mode; rebuildPanel(cp); });
-      tabs.appendChild(button);
-    }
-    p.appendChild(tabs);
+    if (!cp.textTabs) cp.textTabs = createTabPill({
+      tabs: [{ value: 'text', label: 'Цвет текста' }, { value: 'background', label: 'Выделение' }],
+      value: textColorMode, label: 'Цвет текста и выделения', className: 'ctx-color-tabs',
+      onChange: value => { textColorMode = value as typeof textColorMode; rebuildPanel(cp); },
+    });
+    cp.textTabs.setValue(textColorMode, { instant: true });
+    p.appendChild(cp.textTabs.el);
+  } else if (cp.textTabs) {
+    cp.textTabs.dispose();
+    cp.textTabs = undefined;
   }
   const scroll = document.createElement('div');
   scroll.className = 'ctx-scroll';

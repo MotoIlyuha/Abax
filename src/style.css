@@ -6714,3 +6714,9 @@ body.contacts-page {
   .contacts-section { padding: 24px 20px; }
   .contacts-details > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
+
+/* Вкладки цвета сохраняют оформление панели и движущуюся подложку. */
+.tp.ctx-color-tabs { gap: 4px; padding: 4px 0 8px; border-radius: 0; background: transparent; }
+.tp.ctx-color-tabs .tp-pill { top: 4px; bottom: 8px; border-radius: 6px; background: var(--indigo-soft); }
+.tp.ctx-color-tabs .tp-tab { flex: 1 1 0; height: auto; min-width: 0; padding: 7px 8px; border-radius: 6px; font-size: inherit; font-weight: 400; white-space: normal; }
+.tp.ctx-color-tabs .tp-tab.tp-on, .tp.ctx-color-tabs:not(.tp-measured) .tp-tab[aria-selected="true"] { color: var(--indigo); font-weight: 600; }
