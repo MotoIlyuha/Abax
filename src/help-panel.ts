@@ -83,7 +83,7 @@ export function helpKeyGroups(): HelpKeyGroup[] {
     const code = keys[def.id];
     if (code) tools.push({ what: def.title, keys: keycaps(code), search: comboLabel(code) });
   }
-  if (tools.length) groups.push({ title: 'Инструменты', items: tools, note: 'Клавиши инструментов меняются в «Настройках» → «Панель инструментов».' });
+  if (tools.length) groups.push({ title: 'Инструменты', items: tools, note: 'Чтобы изменить клавиши, откройте раздел «Панель инструментов» в настройках.' });
   const mod = modLabel(s.pageKeyMod);
   const pages: HelpKey[] = [{ what: 'Перейти на страницу 1–9', keys: kbdRow([mod, '1…9']), search: `${mod}+1…9` }];
   if (s.newPageKey) pages.push({ what: 'Новая страница', keys: keycaps(s.newPageKey), search: comboLabel(s.newPageKey) });

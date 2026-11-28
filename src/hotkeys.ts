@@ -34,7 +34,8 @@ const CODE_LABELS: Record<string, string> = {
   Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']',
   Backslash: '\\', Backquote: '`', Minus: '−', Equal: '=', Space: 'Пробел', Enter: 'Enter',
   Escape: 'Esc', Backspace: 'Backspace', Delete: 'Delete', Tab: 'Tab', Home: 'Home', End: 'End',
-  PageUp: 'PageUp', PageDown: 'PageDown', ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
+  PageUp: 'PageUp', PageDown: 'PageDown',
+  ArrowLeft: 'Стрелка влево', ArrowRight: 'Стрелка вправо', ArrowUp: 'Стрелка вверх', ArrowDown: 'Стрелка вниз',
 };
 
 /** «KeyN» → «N», «Digit3» → «3», «Comma» → «,». */

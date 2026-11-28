@@ -7,7 +7,7 @@ import type { SectionView } from './settings-dialog';
 import { state } from './state';
 import { isNativeApp } from './native';
 import { TOOL_DEFS, toolbarConfig } from './toolbar';
-import { MOUSE_ACTION_ICONS } from './icons';
+import { BACK_ARROW_ICON, ICON_ARROW, ICONS, MOUSE_ACTION_ICONS } from './icons';
 import {
   DEFAULT_NEW_PAGE_KEY, FIXED_SHORTCUTS, codeLabel, comboFromEvent, comboLabel, currentKeyEnv, macKeys, modLabel,
   newPageKeyProblem, newPageKeyWarning, pageKeyWarning,
@@ -29,12 +29,28 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e;
 }
 
+const arrowKeyIcons = new Map([
+  ['ArrowLeft', BACK_ARROW_ICON],
+  ['ArrowRight', ICON_ARROW],
+  ['ArrowUp', ICONS.up],
+  ['ArrowDown', ICONS.down],
+]);
+
+function keycap(code: string, className = ''): HTMLElement {
+  const label = macKeys(codeLabel(code));
+  const key = el('kbd', className, label);
+  const icon = arrowKeyIcons.get(code);
+  if (icon) {
+    key.innerHTML = icon;
+    key.setAttribute('aria-label', label);
+  }
+  return key;
+}
+
 /** Сочетание клавишами: [Ctrl] [Shift] [N] (на macOS — [Cmd] [Shift] [N]). */
 export function keycaps(combo: string): HTMLElement {
   const box = el('span', 'hk-keys');
-  const parts = combo.split('+');
-  const code = parts.pop()!;
-  for (const p of [...parts, codeLabel(code)]) box.appendChild(el('kbd', '', macKeys(p)));
+  for (const code of combo.split('+')) box.appendChild(keycap(code));
   return box;
 }
 
@@ -44,7 +60,7 @@ export function keycapsAny(combos: string[]): HTMLElement {
     const arrows = el('span', 'hk-arrows');
     arrows.setAttribute('aria-label', 'Стрелки вверх, влево, вниз и вправо');
     for (const code of ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']) {
-      const key = el('kbd', code === 'ArrowUp' ? 'hk-arrow-up' : '', codeLabel(code));
+      const key = keycap(code, code === 'ArrowUp' ? 'hk-arrow-up' : '');
       arrows.appendChild(key);
     }
     return arrows;

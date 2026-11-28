@@ -3,6 +3,7 @@ import { canCopyCurrentBoard, onChange, pushHistory, replaceElements, state } fr
 import { myCollabCaps, sendTaskDraft, sendTaskSubmit, taskInputOnline } from './collab';
 import { submitTaskAttempt, taskStatus, toggleTaskHardFlag, updateStudentDraft } from './task-element';
 import { showToast } from './about';
+import { ICONS } from './icons';
 
 // Живые контролы поверх карточек заданий: поле ответа, «Проверить», результат, код, решение.
 // Карточку рисует холст (renderer.ts); здесь — DOM, который следует за камерой и масштабируется вместе с ней.
@@ -86,7 +87,8 @@ function buildPanel(id: string): Panel {
   const check = make(foot, 'button', 'task-check', 'Проверить') as HTMLButtonElement;
   check.type = 'button';
   const result = make(foot, 'span', 'task-result');
-  const more = make(foot, 'button', 'task-more', '▾') as HTMLButtonElement;
+  const more = make(foot, 'button', 'task-more') as HTMLButtonElement;
+  more.innerHTML = ICONS.chevronDown;
   more.type = 'button';
   more.title = 'Подробнее';
   const details = make(root, 'div', 'task-details');
@@ -211,6 +213,7 @@ function update(p: Panel, el: TaskEl): void {
   const open = isOpen(el);
   p.details.hidden = !open;
   p.more.classList.toggle('open', open);
+  p.more.setAttribute('aria-expanded', String(open));
   p.more.setAttribute('aria-expanded', String(open));
   if (open) renderDetails(p, el, teacher);
 }

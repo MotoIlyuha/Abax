@@ -24,7 +24,7 @@ export function memoryMailer(): Mailer & { outbox: MailMessage[] } {
 
 /** Письма печатаются в лог (разработка). */
 export function consoleMailer(log: (m: string) => void): Mailer {
-  return { kind: 'console', async send(msg) { log(`[почта] → ${msg.to}: ${msg.subject}\n${msg.text}`); } };
+  return { kind: 'console', async send(msg) { log(`[почта] для ${msg.to}: ${msg.subject}\n${msg.text}`); } };
 }
 
 /** Письмо уходит POST-запросом JSON { to, subject, text } на адрес почтового сервиса (с Bearer-токеном, если задан). */

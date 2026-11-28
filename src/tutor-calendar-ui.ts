@@ -1,3 +1,4 @@
+import { ICONS } from './icons';
 import { appHref } from './tutor-launch';
 import { createTutorSegments } from './tutor-segments';
 import { lessonLanes, reminder, statusNames, type Lesson, type LessonStatus } from './tutor-lessons';
@@ -22,14 +23,24 @@ import type { Student } from './tutor-model';
 export type CalendarMode = 'day' | 'week' | 'month' | 'agenda';
 export const calendar = { mode: 'week' as CalendarMode, date: new Date(), student: '', subject: '', status: '' };
 const calendarSegments = new WeakMap<TutorUI, ReturnType<typeof createTutorSegments<CalendarMode>>>();
-const symbols: Record<LessonStatus, string> = {
+const symbols: Record<Exclude<LessonStatus, 'rescheduled'>, string> = {
   scheduled: '○',
   current: '●',
   unpaid: '!',
   paid: '✓',
-  rescheduled: '↪',
   cancelled: '×',
 };
+function lessonStatus(status: LessonStatus, label: string, tag: 'strong' | 'small', className = '') {
+  const node = el(tag, className);
+  if (status === 'rescheduled') {
+    const icon = el('span', 'tu-status-icon');
+    icon.innerHTML = ICONS.rescheduled;
+    node.append(icon, label);
+  } else {
+    node.textContent = symbols[status] + ' ' + label;
+  }
+  return node;
+}
 const dates = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 export function period(d: Date, mode: CalendarMode) {
   const day = dates(d, 0);
@@ -150,7 +161,7 @@ export function lessonDetails(ui: TutorUI, l: Lesson) {
   pane.append(
     el('h3', '', dayLabel(l.start_at) + ' · ' + timeLabel(l.start_at)),
     el('p', 'tu-muted', s.subject + ' · ' + l.duration_min + ' мин · ' + rub(l.price)),
-    el('strong', '', symbols[l.status] + ' ' + statusNames[l.status]),
+    lessonStatus(l.status, statusNames[l.status], 'strong'),
   );
   if (s.timezone_offset !== null && s.timezone_offset !== -new Date(l.start_at).getTimezoneOffset()) {
     const local = new Date(l.start_at + s.timezone_offset * 60000).toLocaleTimeString('ru-RU', {
@@ -246,20 +257,11 @@ function lessonCard(ui: TutorUI, l: Lesson, s: Student, compact = false) {
   card.setAttribute('aria-label', [s.name, timeLabel(l.start_at), statusNames[l.status]].join(', '));
   const next = l.rescheduled_to_id && ui.store.book.lessons.find((r) => r.id === l.rescheduled_to_id);
   const label = l.status === 'current' ? 'Идёт урок' : statusNames[l.status];
+  const suffix = l.status === 'unpaid' ? ' · ' + rub(l.price)
+    : next ? ' · ' + dayLabel(next.start_at) + ' ' + timeLabel(next.start_at) : '';
   card.append(
     el('strong', '', timeLabel(l.start_at) + ' · ' + s.name),
-    el(
-      'small',
-      'tu-badge',
-      symbols[l.status] +
-        ' ' +
-        label +
-        (l.status === 'unpaid'
-          ? ' · ' + rub(l.price)
-          : next
-            ? ' · ' + dayLabel(next.start_at) + ' ' + timeLabel(next.start_at)
-            : ''),
-    ),
+    lessonStatus(l.status, label + suffix, 'small', 'tu-badge'),
   );
   if (!compact && l.topic) card.append(el('span', '', l.topic));
   return card;

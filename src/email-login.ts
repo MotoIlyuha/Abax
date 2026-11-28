@@ -12,7 +12,7 @@
 
 import { AuthError, authErrorText, startEmail, verifyEmail, type AuthMode } from './auth';
 import { S, atRest, clamp, motionEnabled, register, snap, spring, step, tune, wake, type Spring } from './motion';
-import { ICON_ARROW, ICON_CHECK, ICON_RING } from './icons';
+import { BACK_ARROW_ICON, ICON_ARROW, ICON_CHECK, ICON_RING } from './icons';
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const N = 6;        // цифр в коде
@@ -442,7 +442,9 @@ function codeView(addr: string, devCode: string | undefined, mode: AuthMode, bac
   const showDev = (c?: string) => { dev.hidden = !c; dev.textContent = c ? `Режим разработки: код ${c}` : ''; };
   showDev(devCode);
   const actions = el('div', 'em-actions');
-  const change = el('button', 'em-link em-change', '← Изменить почту');
+  const change = el('button', 'em-link em-change');
+  change.innerHTML = BACK_ARROW_ICON;
+  change.append('Изменить почту');
   change.type = 'button';
   const resend = el('button', 'em-link em-resend');
   resend.type = 'button';

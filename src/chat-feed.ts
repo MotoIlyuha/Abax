@@ -7,7 +7,7 @@
 //  • Разделители дней («Сегодня», «Вчера», «18 ноября»), линия «Новые» над первым непрочитанным на момент открытия.
 //  • Системное событие — компактная строка по центру: мини-аватар или значок 20 px, текст, время; warn — янтарный.
 //  • Новое сообщение появляется: «Улучшенные» — пружина (подъём 8 px и масштаб .96→1), «Обычные» — CSS 180 мс,
-//    «Выкл» — сразу. Пользователь внизу — лента прокручивается сама, иначе — кнопка «↓ Новые сообщения».
+//    «Выкл» — сразу. Пользователь внизу — лента прокручивается сама, иначе — кнопка «Новые сообщения».
 // Всё, что написали участники, — только textContent; ссылки — <a target="_blank" rel="noopener noreferrer">
 // только для https:// (src/room-chat.ts, tokenizeChat). SVG — константы каталога иконок.
 
@@ -21,6 +21,7 @@ import { noticeActions, noticeText, type Notice } from './notify-center';
 import { noticeIconSvg } from './notice-card';
 import { renderAttachment } from './chat-attach-view';
 import { chatAvatarOf } from './collab-chat';
+import { ICONS } from './icons';
 
 /** Сообщения одного автора дальше друг от друга, чем на столько, — разные группы. */
 export const GROUP_GAP_MS = 3 * 60_000;
@@ -257,7 +258,7 @@ export interface ChatFeed {
   /** Пустое состояние (узел или null — без него). */
   setEmpty(node: HTMLElement | null): void;
   scrollToBottom(smooth?: boolean): void;
-  /** Видна ли кнопка «↓ Новые сообщения». */
+  /** Видна ли кнопка «Новые сообщения». */
   readonly jumpShown: boolean;
 }
 
@@ -273,7 +274,9 @@ export function createChatFeed(o: ChatFeedOptions): ChatFeed {
   scroller.append(list);
   const empty = el('div', 'cf-empty');
   empty.hidden = true;
-  const jump = el('button', 'cf-jump', '↓ Новые сообщения');
+  const jump = el('button', 'cf-jump');
+  jump.innerHTML = ICONS.down;
+  jump.append('Новые сообщения');
   jump.type = 'button';
   jump.hidden = true;
   jump.addEventListener('click', () => scrollToBottom(true));
@@ -393,7 +396,7 @@ export function createChatFeed(o: ChatFeedOptions): ChatFeed {
       rebuild();
       const line = list.querySelector<HTMLElement>('.cf-new');
       if (line && scroller.scrollHeight > scroller.clientHeight) {
-        // новые видны сразу под линией — кнопка «↓ Новые сообщения» не нужна
+        // новые видны сразу под линией — кнопка «Новые сообщения» не нужна
         scroller.scrollTop = Math.max(0, line.offsetTop - 8);
         jump.hidden = true;
       } else scrollToBottom();

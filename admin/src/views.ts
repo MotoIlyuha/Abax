@@ -1,3 +1,4 @@
+import { ICON_ARROW } from '../../src/icons';
 import { PLAN_TITLES } from '../../src/billing';
 import { isPlanTier } from '../../src/limits';
 import {
@@ -222,7 +223,7 @@ function aliases(items: AdminAlias[], done: ActionDone): HTMLElement {
   }));
 }
 
-function changeSummary(row: AdminAudit): string {
+function changeSummary(row: AdminAudit): string | HTMLElement {
   const c = row.change;
   const state = (value: unknown) => {
     const data = value as { plan?: string; expiresAt?: number | null; trial?: boolean } | null;
@@ -230,7 +231,11 @@ function changeSummary(row: AdminAudit): string {
     return plan(data.plan) + (typeof data.expiresAt === 'number' ? ' до ' + date(data.expiresAt) : ' без срока') + (data.trial ? ' (пробный)' : '');
   };
   switch (row.operation) {
-    case 'plan.set': return state(c.before) + ' → ' + state(c.after);
+    case 'plan.set': {
+      const icon = el('span', { className: 'audit-change-icon' });
+      icon.innerHTML = ICON_ARROW;
+      return el('span', {}, 'Было: ' + state(c.before), icon, ' Стало: ' + state(c.after));
+    }
     case 'promo.create': return plan(String(c.plan)) + ' на ' + String(c.days) + ' дн., лимит ' + (c.maxUses ?? 'не задан')
       + (typeof c.expiresAt === 'number' ? ', код до ' + date(c.expiresAt) : ', код без срока');
     case 'promo.disable': return 'Активаций на момент отключения: ' + String(c.uses);

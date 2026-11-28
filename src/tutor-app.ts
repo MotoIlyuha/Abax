@@ -15,6 +15,7 @@ import { setUpgradeHandler } from './pro-badge';
 import { openPlansDialog, setPlansDialogHooks } from './plans-dialog';
 import { mountTutorNavMotion } from './tutor-nav-motion';
 import { mountTutorSidebar } from './tutor-sidebar';
+import { TOOL_ICONS } from './icons';
 
 export async function bootTutor() {
   const root = document.getElementById('tutor-root')!;
@@ -175,7 +176,8 @@ export async function bootTutor() {
   const exit = ui.button('', () => location.assign(appHref('board')), 'tu-exit');
   exit.setAttribute('aria-label', 'Открыть Abax Board');
   exit.title = 'Открыть Abax Board';
-  const exitIcon = el('span', 'tu-glyph', '↗');
+  const exitIcon = el('span', 'tu-glyph');
+  exitIcon.innerHTML = TOOL_ICONS.arrow;
   exitIcon.setAttribute('aria-hidden', 'true');
   exit.append(exitIcon, el('span', 'tu-sidebar-label', 'Abax Board'));
   const profile = ui.button('', () => ui.navigate('profile'), 'tu-profile');

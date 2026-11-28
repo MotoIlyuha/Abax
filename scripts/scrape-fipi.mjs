@@ -124,8 +124,8 @@ async function main() {
   } });
   if (values.help) {
     console.log('node scripts/scrape-fipi.mjs --output выгрузка.json [--pages 1] [--illustrated-only] [--browser chrome] [--review проверка.json]');
-    console.log('В --review укажите byKes (тип экзамена → КЭС → номер КИМ) и tasks (тип экзамена:код → number, topic, answer, solutionMd).');
-    console.log('Загрузите выгрузку через «Задания → Импорт JSON» в панели управления.');
+    console.log('В --review укажите byKes (номера КИМ по КЭС и типу экзамена) и tasks (поля number, topic, answer, solutionMd по ключу «тип экзамена:код»).');
+    console.log('В панели управления откройте «Задания» и загрузите выгрузку через «Импорт JSON».');
     console.log('Выгрузка включает растровые копии рисунков. Позиций без полного набора рисунков в режиме --illustrated-only нет.');
     return;
   }
