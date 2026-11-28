@@ -5719,7 +5719,7 @@ function wireTopbar(): void {
     ${section('interactions', 'Взаимодействия', INTERACTIONS_ICON, '')}
     ${new URLSearchParams(location.search).get('route') === 'board' && isTeacher() ? menuItem('task', 'Добавить задание', ICONS.task) : ''}
     ${menuItem('settings', 'Настройки', ICONS.settings)}<hr>
-    ${!isNativeApp() ? menuItem('present', 'Демонстрация экрана', ICONS.present) : ''}
+    ${!isNativeApp() ? menuItem('present', 'Демонстрация экрана', ICONS.present, '<span class="view-check" aria-hidden="true" hidden>✓</span>') : ''}
     ${!doskaApi && !isNativeApp() ? menuItem('app', 'Открыть в приложении', ICONS.openApp) : ''}`;
   document.body.append(menu);
   const presentMenuItem = menu.querySelector<HTMLElement>('[data-action="present"]');
@@ -5808,7 +5808,7 @@ function wireTopbar(): void {
     if (action === 'settings') openAllSettings();
     if (action === 'project') void downloadProjectFile();
     if (action === 'pdf') showToast('Экспорт в PDF пока недоступен');
-    if (action === 'present' && !openPresent()) alert('Не удалось открыть окно демонстрации: разрешите всплывающие окна для этой страницы');
+    if (action === 'present') togglePresent();
     if (action === 'app') openInDesktopApp();
   });
   document.addEventListener('pointerdown', e => { if (menuShown(menu) && !menu.contains(e.target as Node) && !menuButton.contains(e.target as Node)) setMenuOpen(false); });
@@ -6476,7 +6476,16 @@ function refresh(): void {
   }
   ctxLayerEl().hidden = state.view !== 'board';
 
-  document.getElementById('btn-present')!.classList.toggle('active', presentOpen());
+  const presenting = presentOpen();
+  document.getElementById('btn-present')!.classList.toggle('active', presenting);
+  const presentItem = document.querySelector<HTMLElement>('#main-menu [data-action="present"]');
+  if (presentItem) {
+    presentItem.classList.toggle('active', presenting);
+    presentItem.setAttribute('aria-pressed', String(presenting));
+    presentItem.querySelector<HTMLElement>('.view-check')!.hidden = !presenting;
+    if (presenting) presentItem.dataset.tip = 'Выйти из режима демонстрации экрана';
+    else delete presentItem.dataset.tip;
+  }
   // черновик не виден никому, кроме автора, — пометка на холсте, чтобы его не принять за обычную страницу
   const draftBadge = document.getElementById('draft-badge')!;
   draftBadge.hidden = !onDraft() || state.view !== 'board';

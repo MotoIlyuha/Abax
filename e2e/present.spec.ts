@@ -56,6 +56,22 @@ async function toPresent(board: Board, popup: Page, p: Pt): Promise<Pt> {
 const around = (p: Pt, r: number) => ({ x0: p.x - r, y0: p.y - r, x1: p.x + r, y1: p.y + r });
 
 test.describe('окно демонстрации', () => {
+  test('пункт меню показывает активный режим и закрывает окно', async ({ page }) => {
+    const item = page.locator('#main-menu [data-action="present"]');
+    await page.locator('#btn-home').click();
+    const [popup] = await Promise.all([page.waitForEvent('popup'), item.click()]);
+    await page.locator('#btn-home').click();
+    await expect(item).toHaveAttribute('aria-pressed', 'true');
+    await expect(item).toHaveClass(/active/);
+    await expect(item.locator('.view-check')).toBeVisible();
+    await item.hover();
+    await expect(page.locator('#tooltip')).toContainText('Выйти из режима демонстрации экрана');
+    await item.click();
+    await expect.poll(() => popup.isClosed()).toBe(true);
+    await expect(item).toHaveAttribute('aria-pressed', 'false');
+    await expect(item.locator('.view-check')).toBeHidden();
+  });
+
   test('показывает только холст и закрывается кнопкой', async ({ page }) => {
     const popup = await openPresent(page);
     expect(await popup.title()).toBe('Abax - демонстрация');

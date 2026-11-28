@@ -2862,6 +2862,8 @@ body.main-menu-open #toolbar[data-pos="left"] { transform: translateX(calc(-100%
 }
 #main-menu .main-menu-chevron { color: var(--muted); font-size: 20px; line-height: 16px; transition: transform .15s ease; }
 #main-menu .main-menu-section[aria-expanded="true"] { background: var(--accent-soft); }
+#main-menu button.active { background: var(--accent-soft); }
+#main-menu .view-check { color: var(--accent); font-weight: 600; }
 #main-menu .main-submenu {
   position: absolute;
   left: calc(100% + var(--menu-gap));
