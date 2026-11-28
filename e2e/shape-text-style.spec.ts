@@ -337,12 +337,17 @@ test.describe('прозрачность и скругление', () => {
     await expect(panel.locator('.ctx-opacity')).toBeVisible();
     await expect(panel.locator('.ctx-radius')).toBeVisible();
     const off = panel.locator('.ctx-frame-off');
-    await expect(off).toBeHidden();
+    await expect(off).toHaveClass(/active/);
+    await expect(off).toHaveAttribute('title', 'Убрать рамку');
+    await expect(off).not.toHaveAttribute('draggable', 'true');
+    await expect(panel.locator('.ctx-swatches:not(.custom) .ctx-swatch').first()).toHaveClass(/ctx-frame-off/);
+    await off.click({ button: 'right' });
+    await expect(page.locator('.color-context-menu')).toHaveCount(0);
 
     await panel.locator('.ctx-swatches:not(.custom) .ctx-swatch[data-c="#ff6464"]').click();
     const width = (await board.state()).style.width;
     expect((await board.elements())[0]).toMatchObject({ color: '#ff6464', width });
-    await expect(off).toBeVisible();
+    await expect(off).not.toHaveClass(/active/);
 
     await board.settled();
     const drop = (await panel.locator('.qs-track').boundingBox())!;
@@ -362,7 +367,7 @@ test.describe('прозрачность и скругление', () => {
     expect(img).not.toHaveProperty('width');
     expect(img).not.toHaveProperty('opacity');
     expect(img.radius).toBe(50); // скругление — не рамка, остаётся
-    await expect(off).toBeHidden();
+    await expect(off).toHaveClass(/active/);
     await page.keyboard.press('Control+z');
     expect((await board.elements())[0]).toMatchObject({ color: '#ff6464', radius: 50 });
   });

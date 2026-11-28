@@ -1121,6 +1121,20 @@ body:not(.no-motion) .stiky-note-stack.peeling .stiky-note-sheet--next {
   transition: box-shadow 0.12s;
 }
 .ctx-swatch:hover { box-shadow: inset 0 0 0 1px var(--swatch-outline), 0 0 0 3px var(--segment-track); }
+.ctx-swatch-clear {
+  position: relative;
+  background: #fff;
+  --check: #1f2329;
+}
+.ctx-swatch-clear::before {
+  content: '';
+  position: absolute;
+  width: 100%;
+  height: 1px;
+  background: #999;
+  transform: rotate(-45deg);
+  pointer-events: none;
+}
 .ctx-swatch.active::after {
   content: '';
   width: 18px;
@@ -1265,20 +1279,6 @@ body:not(.no-motion) .stiky-note-stack.peeling .stiky-note-sheet--next {
   pointer-events: none;
 }
 .ctx-range-val { flex: none; min-width: 24px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-secondary); }
-.ctx-frame-off {
-  align-self: flex-start;
-  margin: -2px 0 12px;
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-}
-.ctx-frame-off:hover { text-decoration: underline; }
-.ctx-frame-off[hidden] { display: none; }
 
 .ctx-panel[data-kind="format"] { flex-direction: row; gap: 2px; width: max-content; padding: 4px; }
 .qm-text-u { text-decoration: underline; }
@@ -2798,8 +2798,6 @@ body.no-ui-anim :is(.ctx-panel, #settings-popover, #grid-menu, #settings-dialog,
 .ctx-color-tabs { display: flex; gap: 4px; padding: 4px 0 8px; }
 .ctx-color-tabs button { flex: 1; border: 0; border-radius: 6px; padding: 7px 8px; background: transparent; color: var(--fg-secondary); cursor: pointer; }
 .ctx-color-tabs button.active { background: var(--indigo-soft); color: var(--indigo); font-weight: 600; }
-.ctx-fill-clear { width: 100%; border: 1px solid var(--border-input); border-radius: 6px; background: var(--panel); padding: 7px; margin-bottom: 10px; cursor: pointer; }
-.ctx-fill-clear.active { border-color: var(--indigo-line); color: var(--indigo); }
 
 .ctx-section-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .ctx-section-row .ctx-add-color { margin:0; white-space:nowrap; }

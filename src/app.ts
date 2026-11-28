@@ -304,7 +304,6 @@ function chooseColor(c: string): void {
     const sp = panelOf('style');
     if (sp) {
       updateSwatchActive(sp.el, c);
-      sp.el.querySelector('.ctx-fill-clear')?.classList.remove('active');
     }
     refresh();
     return;
@@ -1223,10 +1222,10 @@ function hasFramedImage(): boolean {
   return selectedForStyle().some(e => e.type === 'image' && !!imageFrame(e));
 }
 
-/** Рамку добавили цветом или толщиной, убрали кнопкой или отменой — кнопка «Убрать рамку» следом. */
+/** Состояние отсутствия рамки обновляется после изменения цвета, толщины и отмены. */
 function syncFrameOff(): void {
   const off = panelOf('style')?.el.querySelector<HTMLElement>('.ctx-frame-off');
-  if (off) off.hidden = !hasFramedImage();
+  if (off) off.classList.toggle('active', !hasFramedImage());
 }
 
 /** Толщина подписью: до десятых, с запятой. */
@@ -1274,15 +1273,6 @@ function buildStylePanel(cp: CtxPanel): void {
       format: v => String(v), icon: cornerIcon, onChange: chooseRadius,
     }));
   }
-  if (sel.some(e => e.type === 'image')) {
-    // кнопка видна, пока у выделенных картинок есть рамка (см. syncFrameOff)
-    const off = document.createElement('button');
-    off.className = 'ctx-frame-off';
-    off.textContent = 'Убрать рамку';
-    off.hidden = !hasFramedImage();
-    off.addEventListener('click', () => removeImageFrames());
-    p.appendChild(off);
-  }
   if (hasFill) {
     const tabs = document.createElement('div');
     tabs.className = 'ctx-color-tabs';
@@ -1314,22 +1304,6 @@ function buildStylePanel(cp: CtxPanel): void {
   }
   const scroll = document.createElement('div');
   scroll.className = 'ctx-scroll';
-  if (textColors && textColorMode === 'background') {
-    const clear = document.createElement('button');
-    clear.className = 'ctx-fill-clear';
-    clear.textContent = 'Без выделения';
-    clear.classList.toggle('active', !currentPanelColor());
-    clear.addEventListener('click', () => { chooseColor(''); rebuildPanel(cp); });
-    scroll.appendChild(clear);
-  }
-  if (hasFill && styleColorTab === 'fill') {
-    const clear = document.createElement('button');
-    clear.className = 'ctx-fill-clear';
-    clear.textContent = 'Без заливки';
-    clear.classList.toggle('active', !currentPanelColor());
-    clear.addEventListener('click', () => { applyStyleToSelection({ fill: null }); rebuildPanel(cp); });
-    scroll.appendChild(clear);
-  }
   const add = document.createElement('button');
   add.className = 'ctx-add-color';
   add.textContent = '+ Добавить цвет';
@@ -1356,7 +1330,26 @@ function buildStylePanel(cp: CtxPanel): void {
   custom.className = 'ctx-swatches custom';
   const all = document.createElement('div');
   all.className = 'ctx-swatches';
-  for (const c of PALETTE) all.appendChild(makeSwatch(c, c === currentPanelColor(), chooseColor));
+  const clearLabel = textColors && textColorMode === 'background' ? 'Без выделения'
+    : hasFill && styleColorTab === 'fill' ? 'Без заливки'
+    : sel.some(e => e.type === 'image') && styleColorTab === 'border' && !textColors ? 'Убрать рамку' : null;
+  if (clearLabel) {
+    const clear = document.createElement('button');
+    const frame = clearLabel === 'Убрать рамку';
+    clear.className = 'ctx-swatch ctx-swatch-clear' + (frame ? ' ctx-frame-off' : '');
+    clear.title = clearLabel;
+    clear.setAttribute('aria-label', clearLabel);
+    if (!frame) clear.dataset.c = '';
+    clear.classList.toggle('active', frame ? !hasFramedImage() : !currentPanelColor());
+    clear.addEventListener('click', () => {
+      if (frame) removeImageFrames();
+      else if (clearLabel === 'Без заливки') applyStyleToSelection({ fill: null });
+      else chooseColor('');
+      rebuildPanel(cp);
+    });
+    all.appendChild(clear);
+  }
+  for (const c of clearLabel ? PALETTE.slice(0, -1) : PALETTE) all.appendChild(makeSwatch(c, c === currentPanelColor(), chooseColor));
   // сворачивается обёртка без отступов: у сетки есть padding, высота сетки до нуля не доедет
   const allWrap = document.createElement('div');
   allWrap.className = 'ctx-all-colors';
@@ -6491,7 +6484,6 @@ function refresh(): void {
   } else if (stylePanel) {
     updateSwatchActive(stylePanel.el, currentPanelColor());
     stylePanel.el.style.setProperty('--ink', currentPanelColor() || 'transparent');
-    stylePanel.el.querySelector('.ctx-fill-clear')?.classList.toggle('active', !currentPanelColor());
   }
   syncShapeCaret();
   syncFrameOff();
