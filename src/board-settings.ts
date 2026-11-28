@@ -263,6 +263,7 @@ export function renderBoardMotionSettings(
 
   const group = document.createElement('div');
   group.className = 'board-setting-group';
+  group.dataset.tipSetting = 'animationMode';
   const row = document.createElement('div');
   row.className = 'np-tabs-row';
   const example = animationExample();

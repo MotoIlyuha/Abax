@@ -40,20 +40,28 @@ export function createAnalyticsCookie(): HTMLElement {
   return plate;
 }
 
+export function createCornerConfirmation(text: string): { el: HTMLElement; checkPath: SVGPathElement } {
+  const done = document.createElement('div');
+  done.className = 'analytics-done';
+  done.setAttribute('role', 'status');
+  const check = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M6 12.5l4 4 8-9');
+  path.setAttribute('pathLength', '1');
+  check.append(path);
+  const label = document.createElement('span');
+  label.textContent = text;
+  done.append(check, label);
+  return { el: done, checkPath: path };
+}
+
 export function animateAnalyticsChoice(card: HTMLElement, plate: HTMLElement, accepted: boolean): void {
   const image = plate.querySelector<SVGSVGElement>('svg')!;
   const bites = biteMap.get(plate)!;
   const scale = S(1, 520, 16), rotation = S(0, 190, 9), width = S(card.offsetWidth, 260, 24), height = S(card.offsetHeight, 230, 22), morph = S(0, 260, 24), tick = S(0, 160, 20);
   const initialWidth = width.x;
-  const done = document.createElement('div');
-  done.className = 'analytics-done';
-  done.setAttribute('role', 'status');
-  const check = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-  const path = svg('path', { d: 'M6 12.5l4 4 8-9', pathLength: 1 });
-  check.append(path);
-  const label = document.createElement('span');
-  label.textContent = accepted ? 'Аналитика разрешена' : 'Аналитика отключена';
-  done.append(check, label); card.append(done);
+  const { el: done, checkPath: path } = createCornerConfirmation(accepted ? 'Аналитика разрешена' : 'Аналитика отключена');
+  card.append(done);
   const parts = Array.from(card.children).filter(el => el !== done) as HTMLElement[];
   const crumbs = Array.from({ length: 18 }, () => {
     const el = document.createElement('i'); el.className = 'analytics-crumb'; plate.append(el);

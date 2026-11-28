@@ -45,7 +45,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
 import { initNotifyButton } from './notify-button';
 import { initNotifyStack } from './notify-stack';
-import { collabActive, isHost, myCollabCaps, myColor, noteSelection, readOnly, startHostConnection, stopCollab, type CollabGotoDetail, type CollabSummonDetail } from './collab';
+import { allPagesHidden, canTouchElement, collabActive, collabUsers, isHost, myCollabCaps, myCollabId, myColor, noteSelection, PRESENCE_EVENT, readOnly, startHostConnection, stopCollab, type CollabGotoDetail, type CollabSummonDetail } from './collab';
 import { animateCameraTo, cameraAnimating, clampZoom } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { fillPageAvatars, initCollabPresence } from './collab-presence';
@@ -57,7 +57,7 @@ import { myCursorId, onProfileChange, profileName } from './profile';
 import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, toolUsesColor, toolbarConfig } from './toolbar';
 import { canDropTool, toolDropElement } from './tool-drop';
 import {
-  addSettingsSection, lastSettingsSection, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection,
+  addSettingsSection, closeSettingsDialog, lastSettingsSection, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection,
 } from './settings-dialog';
 import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperimentsShown, setRecursionDiscovered } from './experimental';
 import { renderToolbarEditor } from './toolbar-editor';
@@ -99,7 +99,10 @@ import { chatAvailable, chatCanWrite, openChat } from './collab-chat';
 import { registerPanelModes } from './panel-modes';
 import { draggedBankTask, initTasksPanel, setTasksButtonHidden, tasksButtonHidden } from './tasks-panel';
 import { catalogSourceLabel, type CatalogTask } from '../shared/task-catalog';
-import { SIDE_PANEL_NARROW, closeSidePanel, onSidePanel, sidePanelMode, sidePanelOpen, toggleSidePanel } from './side-panel';
+import { SIDE_PANEL_NARROW, closeSidePanel, onSidePanel, openSidePanel, sidePanelMode, sidePanelOpen, toggleSidePanel } from './side-panel';
+import { setNotifyTab } from './notify-panel';
+import { initTips, type TipInput } from './tips';
+import type { TipAction, TipContext } from './tips-catalog';
 import { initSyncIndicator } from './sync-indicator';
 import { openShareDialog as openShareDialogUi, type ShareApi } from './share-dialog';
 import { onCancelInteraction } from './interaction';
@@ -2212,7 +2215,7 @@ const GRID_LABELS: Record<GridMode, string> = {
 /** Переключатель «Показать деления»: только для координатной плоскости, меняет фон страницы у всех участников. */
 function coordLabelsSwitch(): HTMLElement | null {
   if (state.board.grid !== 'coord') return null;
-  return createToggleSwitch({
+  const row = createToggleSwitch({
     className: 'grid-switch',
     label: 'Показать деления',
     checked: state.board.coordLabels !== false,
@@ -2228,6 +2231,8 @@ function coordLabelsSwitch(): HTMLElement | null {
       void saveNow();
     },
   });
+  row.dataset.tipSetting = 'coordLabels';
+  return row;
 }
 
 function gridButton(): HTMLElement {
@@ -2421,6 +2426,7 @@ export function openProfileAfterAuth(outcome: AuthOutcome): void {
 
 /** «Есть промокод?» в окне подписки: раздел «Подписка» откроется с фокусом в поле промокода. */
 let promoFocusNext = false;
+let tips: ReturnType<typeof initTips> | undefined;
 
 /** Окно «Все настройки»; section — раздел, с которого открыть (по умолчанию — последний открытый). */
 export function openAllSettings(section?: string): void {
@@ -2483,6 +2489,7 @@ export function openAllSettings(section?: string): void {
       }),
     },
     { id: 'advanced', title: 'Дополнительные', icon: ICONS.advanced, render: host => renderAdvancedSettings(host) },
+    { id: 'tips', title: 'Советы', icon: ICONS.help, render: host => tips?.renderSettings(host) },
     ...(analyticsAvailable() ? [{
       id: 'privacy', title: 'Конфиденциальность', icon: ICONS.privacy, render: renderAnalyticsSettings,
     }] : []),
@@ -2508,7 +2515,9 @@ function renderAdvancedSettings(host: HTMLElement): void {
       if (!state.settings.toolbarDetachable) { setSettings({ toolbarFloat: null }); persistSettings(); }
       applyToolbarPos();
     }));
-  box.append(boardSettingsLabel('Список страниц'), settingCheck('closePagesOnPick', 'Закрывать после выбора страницы'));
+  const closePages = settingCheck('closePagesOnPick', 'Закрывать после выбора страницы');
+  closePages.dataset.tipSetting = 'closePagesOnPick';
+  box.append(boardSettingsLabel('Список страниц'), closePages);
   box.append(boardSettingsLabel('Главное меню'), settingCheck('showPresentInMenu', 'Показывать в главном меню кнопку «Демонстрация экрана»', undefined, () => {
     const item = document.querySelector<HTMLElement>('#main-menu [data-action="present"]');
     if (item) item.hidden = !state.settings.showPresentInMenu;
@@ -5373,11 +5382,15 @@ type InteractionSetting = 'snapToGrid' | 'smoothPan' | 'alignGuides' | 'keepImag
 
 /** Общий набор переключателей для меню и настроек. */
 function interactionSwitches(menuClass: 'main-switch' | 'view-switch' | 'board-setting-switch'): HTMLLabelElement[] {
-  const make = (key: InteractionSetting, label: string, icon: string, title: string) => createToggleSwitch({
-    className: `grid-switch ${menuClass}${key === 'keepImageAspect' ? ' interaction-switch-multiline' : ''}`,
-    label, icon, title, checked: state.settings[key],
-    onChange: on => { setSettings({ [key]: on }); persistSettings(); },
-  });
+  const make = (key: InteractionSetting, label: string, icon: string, title: string) => {
+    const row = createToggleSwitch({
+      className: `grid-switch ${menuClass}${key === 'keepImageAspect' ? ' interaction-switch-multiline' : ''}`,
+      label, icon, title, checked: state.settings[key],
+      onChange: on => { setSettings({ [key]: on }); persistSettings(); },
+    });
+    row.dataset.tipSetting = key;
+    return row;
+  };
   const rows: HTMLLabelElement[] = [];
   if (state.linkMode === null) rows.push(make('snapToGrid', 'Привязка к сетке', SNAP_ICON, 'Точки, фигуры и рамки при перемещении встают на узлы сетки'));
   rows.push(make('smoothPan', 'Плавное движение', SMOOTH_PAN_ICON, 'Небольшая инерция при перемещении по доске: после отпускания камера плавно останавливается'));
@@ -5813,7 +5826,72 @@ function registerPanelActions(): void {
   });
 }
 
-// ----- «Помощь и советы»: кнопка в правом нижнем углу и F1 -----
+// ----- «Помощь и советы»: карточки, кнопка справки и F1 -----
+
+function tipImage(): ImageEl | undefined {
+  if (state.selection.size !== 1) return undefined;
+  const id = state.selection.values().next().value;
+  const el = state.board.elements.find(el => el.id === id);
+  if (el?.type === 'image' && !el.page && canTouchElement(el)) return el;
+}
+
+function tipContext(input: TipInput): TipContext {
+  const board = state.view === 'board' && !allPagesHidden();
+  const edit = board && canEditBoard();
+  const room = board && collabActive();
+  return {
+    ...input,
+    edit,
+    pointer: board && state.linkMode === null && (!room || myCollabCaps()?.pointer !== false),
+    comment: board && canAnnotate(),
+    anotherParticipant: room && collabUsers().some(u => u.userId !== myCollabId() && !u.away && !u.hiddenPage),
+    openThreads: board && state.linkMode === null && state.project.pages.some(p => p.comments?.some(t => !t.resolved)),
+    image: board && state.board.elements.some(el => el.type === 'image' && !el.page),
+    selectedImage: edit && !!tipImage(),
+    content: board && state.board.elements.length > 0,
+    draft: board && canEditPages() && (input.touch || input.keyboard),
+    severalPages: board && state.project.pages.length > 1,
+    toolGroup: edit && toolbarConfig().items.some(item => item.type === 'group'),
+    snapping: state.settings.snapToGrid || state.settings.alignGuides,
+    coordinates: board && state.board.grid === 'coord',
+    present: board && !isNativeApp() && (!!doskaApi || input.mouse),
+  };
+}
+
+function performTipAction(action: TipAction): void {
+  if (typeof action === 'object' && 'setting' in action) {
+    const key = action.setting;
+    const select = `[data-tip-setting="${key}"] :is(input, button)`;
+    if (key === 'coordLabels') {
+      closeSettingsDialog();
+      const menu = document.getElementById('view-menu')!;
+      if (!menuShown(menu) || !menu.querySelector(select)) document.getElementById('view-grid-icon')?.click();
+      menu.querySelector<HTMLElement>(select)?.focus();
+    } else {
+      openAllSettings(key === 'closePagesOnPick' ? 'advanced' : 'general');
+      const row = key === 'wheelMode' ? '.board-wheel-setting' : `[data-tip-setting="${key}"]`;
+      const target = document.querySelector(`#settings-dialog ${row}`);
+      (target?.querySelector<HTMLElement>('button[aria-pressed="true"], button[aria-selected="true"]')
+        ?? target?.querySelector<HTMLElement>('input, button'))?.focus();
+    }
+    return;
+  }
+  closeSettingsDialog();
+  if (typeof action === 'object') {
+    pickTool(action.tool);
+    canvas.focus({ preventScroll: true });
+  }
+  else if (action === 'crop') {
+    const image = tipImage();
+    if (image) startCrop(image);
+  } else if (action === 'pages') setPagesOpen(true);
+  else if (action === 'comments') {
+    openSidePanel('notify');
+    setNotifyTab('comments');
+  } else if (action === 'present' && !openPresent()) {
+    showToast('Разрешите всплывающие окна для демонстрации');
+  }
+}
 
 /** Кнопка «Помощь» и F1 открывают и закрывают боковую панель в режиме «Справка» (SPEC_CHAT §5). */
 function wireHelpButton(): void {
@@ -6373,6 +6451,16 @@ export function initApp(c: HTMLCanvasElement): void {
   wireTopbar();
   wireZoomInput();
   wirePagesDock();
+  tips = initTips({
+    context: tipContext,
+    canShowPanel: () => state.view === 'board' && !allPagesHidden() && !sidePanelOpen(),
+    openCatalog: () => openAllSettings('tips'),
+    perform: performTipAction,
+  });
+  onChange(tips.refresh);
+  onSidePanel(tips.refresh);
+  onToolbarChange(tips.refresh);
+  document.addEventListener(PRESENCE_EVENT, tips.refresh);
   wireImageInput();
   // курсор в выделенной фигуре прячется, пока набор идёт в поле ввода
   document.addEventListener('focusin', syncShapeCaret);

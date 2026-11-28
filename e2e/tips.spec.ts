@@ -1,0 +1,235 @@
+import { expect, test } from './fixtures';
+
+test.describe('советы после Cookie', () => {
+  test.use({ analyticsPrompt: true });
+
+  test('появляются после закрытия баннера, переключаются и включают инструмент', async ({ page, board }) => {
+    const cookies = page.locator('#analytics-banner');
+    const panel = page.locator('#tips-panel');
+    const visibleTip = panel.locator('.tips-current');
+    await expect(cookies).toBeVisible();
+    await expect(panel).toBeHidden();
+    await cookies.getByRole('button', { name: 'Отклонить' }).click();
+    await expect(cookies).toHaveCount(0);
+    await expect(panel.getByRole('status')).toHaveText(/^\d+ \/ \d+$/);
+    const viewShadow = await page.locator('#bottombar .view-group').evaluate(el => getComputedStyle(el).boxShadow);
+    await expect(panel).toHaveCSS('box-shadow', viewShadow);
+    const laser = panel.getByRole('button', { name: /Лазерная указка$/ });
+    await laser.click();
+    await expect(visibleTip).toHaveAttribute('data-tip-id', 'laser');
+    const title = await panel.getByRole('heading', { name: 'Лазерная указка' }).boundingBox();
+    const dismiss = await panel.getByRole('button', { name: 'Скрыть советы до конца сеанса' }).boundingBox();
+    const tryButton = panel.getByRole('button', { name: 'Попробовать' });
+    const tryBounds = await tryButton.boundingBox();
+    const catalog = panel.getByRole('button', { name: 'Все советы' });
+    const catalogBounds = await catalog.boundingBox();
+    const pagination = await panel.getByRole('navigation', { name: 'Листать советы' }).boundingBox();
+    expect(title!.y + title!.height / 2).toBeCloseTo(dismiss!.y + dismiss!.height / 2, 0);
+    expect(tryBounds!.y).toBeCloseTo(catalogBounds!.y, 0);
+    expect(tryBounds!.y).toBeGreaterThanOrEqual(pagination!.y + pagination!.height);
+    const video = visibleTip.locator('video');
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
+    await visibleTip.getByRole('button', { name: 'Пауза' }).click();
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true);
+    await panel.getByRole('button', { name: 'Следующий совет' }).click();
+    await expect(visibleTip).not.toHaveAttribute('data-tip-id', 'laser');
+    await panel.getByRole('button', { name: 'Предыдущий совет' }).click();
+    await expect(laser).toHaveAttribute('aria-current', 'true');
+    await panel.getByRole('button', { name: 'Следующий совет' }).click();
+    await laser.click();
+    await expect(visibleTip).toHaveAttribute('data-tip-id', 'laser');
+    await tryButton.click();
+    await expect.poll(async () => (await board.state()).tool).toBe('laser');
+    const studied = panel.getByRole('button', { name: 'Теперь я знаю' });
+    await expect(studied).toBeVisible();
+    await expect(visibleTip).toHaveAttribute('data-tip-id', 'laser');
+    await expect(laser).toHaveAttribute('aria-current', 'true');
+    await studied.click();
+    await expect(laser).toHaveCount(0);
+    await expect(visibleTip).not.toHaveAttribute('data-tip-id', 'laser');
+    await catalog.click();
+    const catalogTip = page.locator('#settings-dialog [data-tip-id="laser"]');
+    await expect(catalogTip).toHaveClass(/\bis-studied\b/);
+    await expect(catalogTip.getByText('Изучено')).toBeVisible();
+    await page.reload();
+    await board.ready();
+    await expect(panel).toBeVisible();
+    await expect(laser).toHaveCount(0);
+  });
+});
+
+test('совет «Показать всё» указывает на кнопку масштаба', async ({ page, board }) => {
+  await board.rect(200, 200, 320, 300);
+  const panel = page.locator('#tips-panel');
+  await panel.getByRole('button', { name: /^Совет \d+: Показать всё$/ }).click();
+  const copy = panel.locator('.tips-current p');
+  await expect(copy).toContainText('сразу справа от');
+  await expect(copy.locator('strong', { hasText: 'Показать всё' }).locator('svg')).toBeVisible();
+  await expect(copy.locator('[aria-label="Увеличить масштаб"] svg')).toBeVisible();
+  await expect(copy).not.toContainText(/[«»]/);
+  await expect(panel.getByRole('button', { name: 'Попробовать' })).toBeHidden();
+  await expect(panel.getByRole('button', { name: 'Теперь я знаю' })).toBeVisible();
+  await expect(page.locator('#bottombar').getByRole('button', { name: 'Показать всё', exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Все советы' }).click();
+  const catalogTip = page.locator('#settings-dialog [data-tip-id="fit"]');
+  await expect(catalogTip).toContainText('Масштаб, вид и взаимодействия');
+  await expect(catalogTip.getByRole('button', { name: 'Попробовать' })).toHaveCount(0);
+});
+
+test('перезагрузка выбирает другой совет в сохранённом порядке', async ({ page, board }) => {
+  const dots = page.locator('#tips-panel .tips-dot');
+  const keyboardTip = page.getByRole('button', { name: /Перемещение с пробелом$/ });
+  await expect(keyboardTip).toBeAttached();
+  const labels = () => dots.evaluateAll(items => items.map(item => item.getAttribute('aria-label')));
+  const initial = await labels();
+  const card = page.locator('#tips-panel .tips-current');
+  const initialTip = await card.getAttribute('data-tip-id');
+  const saved = await page.evaluate(() => sessionStorage.getItem('abax.tips-order'));
+  expect(saved).toBeTruthy();
+  expect(new Set(initial).size).toBe(initial.length);
+  await page.reload();
+  await board.ready();
+  await board.tool('p');
+  await expect(keyboardTip).toBeAttached();
+  expect(await labels()).toEqual(initial);
+  expect(await page.evaluate(() => sessionStorage.getItem('abax.tips-order'))).toBe(saved);
+  await expect(card).not.toHaveAttribute('data-tip-id', initialTip!);
+});
+
+test('последний совет можно изучить в каталоге, новый совет появится на доске', async ({ page, board }) => {
+  const panel = page.locator('#tips-panel');
+  await panel.getByRole('button', { name: 'Все советы' }).click();
+  const catalog = page.locator('#settings-dialog');
+  const ids = await catalog.locator('.tips-library-card').evaluateAll(cards => (
+    cards.map(card => (card as HTMLElement).dataset.tipId!)
+  ));
+  await page.evaluate(ids => {
+    for (const id of ids) {
+      if (id !== 'fit' && id !== 'space-pan') localStorage.setItem('abax.tip-studied.' + id, '1');
+    }
+  }, ids);
+  await page.reload();
+  await board.ready();
+  await board.tool('p');
+  const card = panel.locator('.tips-current');
+  await expect(card).toHaveAttribute('data-tip-id', 'space-pan');
+  await panel.getByRole('button', { name: 'Теперь я знаю' }).click();
+  await expect(panel).toBeHidden();
+  const confirmation = page.getByRole('status').filter({ hasText: 'Вы изучили все советы!' });
+  await expect(confirmation).toHaveCount(0);
+
+  await page.keyboard.press('Control+Comma');
+  await catalog.getByRole('button', { name: 'Советы', exact: true }).click();
+  const fit = catalog.locator('[data-tip-id="fit"]');
+  await fit.getByRole('button', { name: 'Теперь я знаю' }).click();
+  await expect(fit.getByText('Изучено')).toBeVisible();
+  await expect(confirmation).toBeVisible();
+
+  await page.reload();
+  await board.ready();
+  await expect(panel).toBeHidden();
+  await expect(confirmation).toHaveCount(0);
+  await page.evaluate(() => localStorage.removeItem('abax.tip-studied.laser'));
+  await page.reload();
+  await board.ready();
+  await expect(panel).toBeVisible();
+  await expect(card).toHaveAttribute('data-tip-id', 'laser');
+  await panel.getByRole('button', { name: 'Попробовать' }).click();
+  await expect(card).toHaveAttribute('data-tip-id', 'laser');
+  await panel.getByRole('button', { name: 'Теперь я знаю' }).click();
+  await expect(panel).toBeHidden();
+  await expect(confirmation).toBeVisible();
+});
+
+test('закрытие действует в сеансе, переключатель сохраняется, каталог доступен', async ({ page, board }) => {
+  const panel = page.locator('#tips-panel');
+  await panel.getByRole('button', { name: 'Скрыть советы до конца сеанса' }).click();
+  await expect(panel).toBeHidden();
+  await page.reload();
+  await board.ready();
+  await expect(panel).toBeHidden();
+
+  const dialog = page.locator('#settings-dialog');
+  const toggle = dialog.getByRole('switch', { name: 'Больше не показывать советы' });
+  await page.keyboard.press('Control+Comma');
+  await dialog.getByRole('button', { name: 'Советы', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Холст под двумя пальцами' })).toBeVisible();
+  await toggle.check();
+  await page.reload();
+  await board.ready();
+  await page.keyboard.press('Control+Comma');
+  await dialog.getByRole('button', { name: 'Советы', exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await toggle.uncheck();
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeVisible();
+});
+
+test('совет ведёт к существующему переключателю привязки и оставляет его значение', async ({ page, board }) => {
+  const before = (await board.state()).settings.snapToGrid;
+  await page.locator('#tips-panel').getByRole('button', { name: 'Все советы' }).click();
+  const dialog = page.locator('#settings-dialog');
+  const preview = dialog.locator('[data-tip-id="laser"]');
+  await preview.getByRole('button', { name: 'Смотреть демонстрацию' }).click();
+  const video = preview.locator('video');
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0);
+  await preview.getByRole('button', { name: 'Пауза' }).click();
+  await preview.getByRole('button', { name: 'Смотреть демонстрацию' }).click();
+  await expect(video).toHaveJSProperty('paused', false);
+  await dialog.locator('[data-tip-id="grid"]').getByRole('button', { name: 'Открыть настройку' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Доска' })).toBeVisible();
+  await expect(dialog.getByRole('switch', { name: 'Привязка к сетке' })).toBeFocused();
+  expect((await board.state()).settings.snapToGrid).toBe(before);
+  await page.keyboard.press('Escape');
+  const panel = page.locator('#tips-panel');
+  await expect(panel.locator('.tips-current')).toHaveAttribute('data-tip-id', 'grid');
+  await expect(panel.getByRole('button', { name: 'Теперь я знаю' })).toBeVisible();
+});
+
+test('гость видит советы для совместной работы и доступных инструментов', async ({ page, context }) => {
+  await page.evaluate(async () => {
+    await (window as unknown as { __doska: { startLocalRoom(code: string): Promise<void> } }).__doska.startLocalRoom('tips');
+  });
+  const guest = await context.newPage();
+  await guest.goto('/?room=local:tips&name=Guest');
+  await expect(guest.locator('body')).toHaveClass(/collab-guest/);
+  await expect(guest.locator('body')).toHaveClass(/readonly-mode/);
+
+  const panel = guest.locator('#tips-panel');
+  const current = panel.locator('.tips-current');
+  const next = panel.getByRole('button', { name: 'Следующий совет' });
+  const total = Number((await panel.getByRole('status').innerText()).split('/')[1]);
+  const tips = [];
+  for (let i = 0; i < total; i++) {
+    tips.push(await current.getAttribute('data-tip-id'));
+    await next.click();
+  }
+  expect(tips).toContain('follow');
+  expect(tips).toContain('comment');
+  expect(tips).not.toContain('spread');
+  expect(tips).not.toContain('ink-shape');
+});
+
+test.describe('планшет с ограниченным движением', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 480, height: 760 }, initialTool: null });
+
+  test('показывает жест и статичные кадры, пропускает совет для мыши', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const panel = page.locator('#tips-panel');
+    await panel.getByRole('button', { name: /Лазерная указка$/ }).tap();
+    await expect(panel.locator('img')).toBeVisible();
+    await expect(panel.locator('video')).toBeHidden();
+    const current = panel.locator('.tips-current');
+    const next = panel.getByRole('button', { name: 'Следующий совет' });
+    const total = Number((await panel.getByRole('status').innerText()).split('/')[1]);
+    const tips = [];
+    for (let i = 0; i < total; i++) {
+      tips.push(await current.getAttribute('data-tip-id'));
+      await next.tap();
+    }
+    expect(tips).toContain('touch');
+    expect(tips).not.toContain('right-eraser');
+    expect(new Set(tips).size).toBe(total);
+    await expect(current).toHaveAttribute('data-tip-id', 'laser');
+  });
+});
