@@ -273,8 +273,15 @@ function applyUndoRedoVisibility(animate = false): void {
 let styleColorTab: 'border' | 'fill' | 'text' = 'border';
 let textColorMode: 'text' | 'background' = 'text';
 
+function selectedTextStyles() {
+  return selectedForStyle().filter(e => e.type === 'text' || e.type === 'stikyNote').flatMap(e => {
+    if (e.type !== 'text' && e.type !== 'stikyNote') return [];
+    return styledSegments(e.type === 'stikyNote' ? { ...e, color: STIKY_NOTE_TEXT_COLOR } : e, 0, e.text.length).map(x => x.style);
+  });
+}
+
 function backgroundColor(): string {
-  const styles = textColorEditor()?.styles() ?? selectedForStyle().filter((e): e is TextEl => e.type === 'text').flatMap(e => styledSegments(e, 0, e.text.length).map(x => x.style));
+  const styles = textColorEditor()?.styles() ?? selectedTextStyles();
   return styles.length && styles.every(x => x.background === styles[0].background) ? styles[0].background : '';
 }
 
@@ -289,7 +296,7 @@ function backgroundWithOpacity(color: string, opacity: number): string {
 }
 
 function textColorEditor(): RichTextEditor | null {
-  if (editing?.target === 'text' || editing?.target === 'stikyNote' || (styleColorTab === 'text' && editing?.target === 'shape')) return editing.rich;
+  if (editing?.target === 'text' || (editing?.target === 'stikyNote' && styleColorTab === 'text') || (styleColorTab === 'text' && editing?.target === 'shape')) return editing.rich;
   return null;
 }
 
@@ -302,12 +309,19 @@ function editedTextColor(): string | undefined {
 }
 
 function currentPanelColor(): string {
-  if (textColorMode === 'background' && (textColorEditor() || selectedForStyle().some(e => e.type === 'text'))) {
+  if (textColorMode === 'background' && (textColorEditor() || selectedForStyle().some(e => e.type === 'text' || (e.type === 'stikyNote' && styleColorTab === 'text')))) {
     return backgroundColor().slice(0, 7);
   }
   if (styleColorTab === 'fill') {
     const shape = selectedForStyle().find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow');
     return shape?.fill ?? '';
+  }
+  const selected = selectedForStyle();
+  const sticky = selected.length && selected.every(e => e.type === 'stikyNote') ? selected[0] as StikyNoteEl : undefined;
+  if (sticky && styleColorTab === 'border') return sticky.color;
+  if (sticky && styleColorTab === 'text' && !editing) {
+    const styles = selectedTextStyles();
+    return styles.length && styles.every(s => s.color === styles[0].color) ? styles[0].color : '';
   }
   return editedTextColor() ?? state.style.color;
 }
@@ -327,6 +341,23 @@ function chooseColor(c: string): void {
   const rich = textColorEditor();
   if (rich) {
     if (editedTextColor() !== c) rich.format(textColorMode === 'background' ? 'background' : 'color', c, textColorMode === 'background' || styleColorTab === 'text' || editing?.target === 'stikyNote');
+    return;
+  }
+  const stickyTargets = selectedForStyle().filter((e): e is StikyNoteEl => e.type === 'stikyNote');
+  if (stickyTargets.length && stickyTargets.length === state.selection.size && styleColorTab === 'border') {
+    pushHistory(state.board.elements);
+    replaceElements(state.board.elements.map(el => el.type === 'stikyNote' && state.selection.has(el.id) ? { ...el, color: c } : el));
+    const panel = panelOf('style');
+    if (panel) updateSwatchActive(panel.el, c);
+    refresh();
+    return;
+  }
+  if (stickyTargets.length && stickyTargets.length === state.selection.size && styleColorTab === 'text') {
+    pushHistory(state.board.elements);
+    replaceElements(state.board.elements.map(el => el.type === 'stikyNote' && state.selection.has(el.id) ? { ...el, runs: formatRange(el, el.text.length, 0, el.text.length, { [textColorMode === 'background' ? 'background' : 'color']: c }) } : el));
+    const panel = panelOf('style');
+    if (panel) updateSwatchActive(panel.el, c.slice(0, 7));
+    refresh();
     return;
   }
   if (textColorMode === 'background') {
@@ -395,7 +426,7 @@ function chooseOpacity(v: number, first: boolean): void {
       const targets = textTargets();
       if (!targets.length) return;
       if (first) pushHistory(state.board.elements);
-      replaceElements(state.board.elements.map(el => targets.some(t => t.id === el.id) && (el.type === 'text' || el.type === 'shape') ? { ...el, runs: formatRange(el, el.text?.length ?? 0, 0, el.text?.length ?? 0, { background: next }) } : el));
+      replaceElements(state.board.elements.map(el => targets.some(t => t.id === el.id) && (el.type === 'text' || el.type === 'shape' || el.type === 'stikyNote') ? { ...el, runs: formatRange(el, el.text?.length ?? 0, 0, el.text?.length ?? 0, { background: next }) } : el));
       refresh();
     }
     return;
@@ -824,7 +855,7 @@ interface CtxPanel {
   baseHeight: number;
   /** Панель перетащена за ручку: стоит, где оставили, и не закрывается кликом мимо. */
   detached: boolean;
-  colorTabs?: { component: TabPill; hasCaption: boolean };
+  colorTabs?: { component: TabPill; key: string };
   textTabs?: TabPill;
 }
 /**
@@ -879,7 +910,7 @@ export function closeCtxPanel(): void {
 }
 
 function openCtxPanel(kind: CtxKind, source: CtxSource): void {
-  if (kind === 'style') { styleColorTab = source === 'quick' && editing?.target === 'shape' ? 'text' : 'border'; textColorMode = 'text'; }
+  if (kind === 'style') { styleColorTab = source === 'quick' && (editing?.target === 'shape' || editing?.target === 'stikyNote') ? 'text' : 'border'; textColorMode = 'text'; }
   // пристыкованное место одно, а вид панели не дублируется
   closeCtxPanel();
   const same = panelOf(kind);
@@ -1277,7 +1308,8 @@ function buildStylePanel(cp: CtxPanel): void {
   const hasFill = selected.some(e => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow');
   const hasCaption = cp.source === 'quick' && editing?.target === 'shape';
   p.dataset.caption = String(hasCaption);
-  if (!hasFill || (!hasCaption && styleColorTab === 'text')) styleColorTab = 'border';
+  const hasSticky = cp.source === 'quick' && (editing?.target === 'stikyNote' || (selected.length > 0 && selected.every(e => e.type === 'stikyNote')));
+  if ((!hasFill && !hasSticky) || (!hasCaption && !hasSticky && styleColorTab === 'text')) styleColorTab = 'border';
   p.style.setProperty('--ink', currentPanelColor() || 'transparent');
   if (styleNeedsWidth(cp.source)) {
     // как у прозрачности и скругления: иконка — «капля» — значение
@@ -1308,15 +1340,16 @@ function buildStylePanel(cp: CtxPanel): void {
       format: v => String(v), icon: cornerIcon, onChange: chooseRadius,
     }));
   }
-  if (hasFill) {
-    if (cp.colorTabs && cp.colorTabs.hasCaption !== hasCaption) {
+  if (hasFill || hasSticky) {
+    const tabsKey = hasSticky ? 'sticky' : hasCaption ? 'caption' : 'shape';
+    if (cp.colorTabs && cp.colorTabs.key !== tabsKey) {
       cp.colorTabs.component.dispose();
       cp.colorTabs = undefined;
     }
     if (!cp.colorTabs) {
-      const tabs = [{ value: 'border', label: 'Рамка' }, { value: 'fill', label: 'Заливка' }];
-      if (hasCaption) tabs.push({ value: 'text', label: 'Текст' });
-      cp.colorTabs = { hasCaption, component: createTabPill({
+      const tabs = hasSticky ? [{ value: 'border', label: 'Стикер' }, { value: 'text', label: 'Текст' }] : [{ value: 'border', label: 'Рамка' }, { value: 'fill', label: 'Заливка' }];
+      if (hasCaption && !hasSticky) tabs.push({ value: 'text', label: 'Текст' });
+      cp.colorTabs = { key: tabsKey, component: createTabPill({
         tabs, value: styleColorTab, label: 'Цвет элемента', className: 'ctx-color-tabs',
         onChange: value => { styleColorTab = value as typeof styleColorTab; textColorMode = 'text'; rebuildPanel(cp); },
       }) };
@@ -1327,7 +1360,7 @@ function buildStylePanel(cp: CtxPanel): void {
     cp.colorTabs.component.dispose();
     cp.colorTabs = undefined;
   }
-  const textColors = cp.source === 'quick' && (editing?.target === 'text' || editing?.target === 'stikyNote' || (editing?.target === 'shape' && styleColorTab === 'text') || (!editing && selected.length > 0 && selected.every(e => e.type === 'text')));
+  const textColors = cp.source === 'quick' && (editing?.target === 'text' || (hasSticky && styleColorTab === 'text') || (editing?.target === 'shape' && styleColorTab === 'text') || (!editing && selected.length > 0 && selected.every(e => e.type === 'text')));
   if (textColors) {
     if (!cp.textTabs) cp.textTabs = createTabPill({
       tabs: [{ value: 'text', label: 'Цвет текста' }, { value: 'background', label: 'Выделение' }],
