@@ -173,21 +173,34 @@ body.hide-undo-redo .undo-group { display: none; }
 .topbar-sliding { position: relative; z-index: -1; }
 #grid-mode[hidden] { display: none; }
 #desktop-titlebar:not([hidden]) {
+  --desktop-titlebar-trigger-height: 12px;
   position: fixed;
   inset: 0 0 auto;
-  height: 8px;
+  height: var(--desktop-titlebar-trigger-height);
   z-index: 2147483647;
 }
-#desktop-titlebar .desktop-titlebar-content { display: none; }
-#desktop-titlebar:not([hidden])[data-mouse-hover]:hover .desktop-titlebar-content {
+.desktop-titlebar-content {
   display: flex;
   align-items: stretch;
   box-sizing: border-box;
-  height: 36px;
-  padding-top: 8px;
+  height: 40px;
+  padding-top: var(--desktop-titlebar-trigger-height);
   background: var(--panel, #fff);
   color: var(--fg, #20242b);
   box-shadow: var(--shadow);
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(calc(-100% - 16px));
+  transition: transform 180ms ease, visibility 180ms;
+}
+#desktop-titlebar[data-mouse-hover]:hover .desktop-titlebar-content {
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+}
+/* Системная область заголовка поддерживает перетаскивание и разворачивание двойным щелчком. */
+#desktop-titlebar[data-mouse-hover]:hover .desktop-titlebar-caption {
+  app-region: drag;
 }
 .desktop-titlebar-caption {
   flex: 1;
@@ -195,7 +208,10 @@ body.hide-undo-redo .undo-group { display: none; }
   align-items: center;
   padding-inline: 14px;
   user-select: none;
-  app-region: drag;
+}
+body.no-ui-anim .desktop-titlebar-content { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .desktop-titlebar-content { transition: none; }
 }
 .desktop-titlebar-content button {
   display: grid;
