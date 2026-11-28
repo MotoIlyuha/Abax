@@ -1142,8 +1142,8 @@ function makeSwatch(c: string, active: boolean, onPick: (c: string) => void, cus
   b.addEventListener('click', () => onPick(c));
   if (onPick === chooseColor) {
     b.draggable = true;
-    b.addEventListener('dragstart', e => { draggedColor = { color: c, custom }; e.dataTransfer?.setData('text/plain', c); });
-    b.addEventListener('dragend', () => { draggedColor = null; document.querySelector('.ctx-my-colors.drop-over')?.classList.remove('drop-over'); });
+    b.addEventListener('dragstart', e => { draggedColor = { color: c, custom }; e.dataTransfer?.setData('text/plain', c); document.querySelector('.ctx-swatches.custom')?.classList.add('dragging-color'); });
+    b.addEventListener('dragend', () => { draggedColor = null; document.querySelector('.ctx-my-colors.drop-over')?.classList.remove('drop-over'); document.querySelector('.ctx-swatches.custom')?.classList.remove('dragging-color'); });
     b.addEventListener('contextmenu', e => {
       e.preventDefault(); e.stopPropagation();
       colorMenuController?.abort();
@@ -1173,22 +1173,18 @@ function renderCustomSwatches(): void {
   grid.textContent = '';
   const list = loadCustomColors();
   for (const c of list) grid.appendChild(makeSwatch(c, c === currentPanelColor(), chooseColor, true));
-  // приёмник перетаскивания занимает остаток ряда за свотчами; текст — только пока своих цветов нет
-  const cols = 4;
-  const hint = document.createElement('div');
-  hint.className = 'ctx-drop-hint';
-  if (list.length === 0) {
-    hint.style.gridColumn = `span ${cols}`;
-    const strong = document.createElement('b');
-    strong.textContent = 'Мои цвета';
-    const text = document.createElement('span');
-    text.append('Перетащите цвет сюда, чтобы добавить его в ', strong);
-    hint.appendChild(text);
-  } else {
-    hint.style.gridColumn = `span ${cols - (list.length % cols)}`;
+  // Пустые ячейки последнего ряда обозначают место для новых цветов.
+  const count = 4 - (list.length % 4);
+  const fullRow = list.length % 4 === 0;
+  const row = fullRow ? document.createElement('div') : grid;
+  if (fullRow) { row.className = 'ctx-drop-row'; grid.appendChild(row); }
+  grid.classList.toggle('dragging-color', !!draggedColor);
+  for (let i = 0; i < count; i++) {
+    const hint = document.createElement('div');
+    hint.className = 'ctx-drop-hint';
     hint.title = 'Перетащите цвет сюда, чтобы добавить его в «Мои цвета»';
+    row.appendChild(hint);
   }
-  grid.appendChild(hint);
 }
 
 /** Выделенные элементы, к которым относится панель из меню выделения. */

@@ -44,25 +44,43 @@ test.describe('панель цвета и толщины', () => {
     await expect(panel.locator(`.ctx-swatches.custom [data-c="${color}"]`)).toHaveCount(0);
   });
 
-  test('перетаскивание в «Мои цвета»: приёмник синеет над зоной, текст - только без своих цветов', async ({ board, page }) => {
+  test('перетаскивание в «Мои цвета»: круглые приёмники синеют над зоной', async ({ board, page }) => {
     await page.locator('#btn-style').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
-    const hint = panel.locator('.ctx-drop-hint');
-    await expect(hint).toContainText('Перетащите цвет сюда');
+    const hints = panel.locator('.ctx-drop-hint');
+    const hint = hints.first();
+    await expect(hints).toHaveCount(4);
+    await expect(panel.locator('.ctx-drop-row')).toHaveCSS('height', '0px');
     await board.settled();
     const src = (await panel.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]').boundingBox())!;
-    const dst = (await hint.boundingBox())!;
     await page.mouse.move(src.x + 17, src.y + 17);
     await page.mouse.down();
+    await page.mouse.move(src.x + 25, src.y + 25, { steps: 3 });
+    await expect(panel.locator('.ctx-drop-row')).toHaveCSS('height', '34px');
+    const dst = (await hint.boundingBox())!;
     await page.mouse.move(dst.x + dst.width / 2, dst.y + dst.height / 2, { steps: 8 });
     await page.mouse.move(dst.x + dst.width / 2 + 4, dst.y + dst.height / 2);
     await expect(panel.locator('.ctx-my-colors')).toHaveClass(/drop-over/);
     await page.mouse.up();
     await expect(panel.locator('.ctx-swatches.custom [data-c="#ff6464"]')).toHaveCount(1);
     await expect(panel.locator('.ctx-my-colors')).not.toHaveClass(/drop-over/);
-    // свои цвета есть — пустой приёмник без текста
-    await expect(hint).toHaveText('');
+    await expect(hints).toHaveCount(3);
     await expect(hint).toBeVisible();
+  });
+
+  test('полный ряд показывает места только во время перетаскивания', async ({ page }) => {
+    await page.evaluate(() => localStorage.setItem('doska.customColors', JSON.stringify(['#111111', '#222222', '#333333', '#444444'])));
+    await page.locator('#btn-style').click();
+    const panel = page.locator('.ctx-panel[data-kind="style"]');
+    const row = panel.locator('.ctx-drop-row');
+    const swatch = panel.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]');
+    await expect(row).toHaveCSS('height', '0px');
+    await swatch.dispatchEvent('dragstart', { dataTransfer: await page.evaluateHandle(() => new DataTransfer()) });
+    await expect(row).toHaveCSS('height', '34px');
+    await swatch.dispatchEvent('dragend');
+    await expect(row).toHaveCSS('height', '0px');
+    await page.evaluate(() => document.body.classList.add('no-ui-anim'));
+    await expect(row).toHaveCSS('transition-duration', '0s');
   });
 
   test('пипетка в «Добавить цвет»: превью следует за курсором, щелчок добавляет цвет, Esc отменяет', async ({ board, page }) => {
@@ -103,7 +121,7 @@ test.describe('панель цвета и толщины', () => {
     await expect(page.locator('.eyedropper-overlay')).toHaveCount(0);
     await expect(panel.locator('.ctx-swatches.custom [data-c="#123456"]')).toHaveCount(1);
     expect((await board.state()).style.color).toBe('#123456');
-    await expect(panel.locator('.ctx-drop-hint')).toHaveText('');
+    await expect(panel.locator('.ctx-drop-hint')).toHaveCount(3);
   });
 
   test('пресеты: три у пера и маркера, один у остальных', async ({ board, page }) => {

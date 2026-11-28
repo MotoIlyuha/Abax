@@ -5925,19 +5925,26 @@ body.no-ui-anim :is(.chat-lightbox, .clb-img) { animation: none !important; }
 .avatar-menu-switch.has-badge .switch-input { cursor: default; }
 
 /* «Мои цвета»: подсказка-приёмник для перетаскивания цвета */
-.ctx-drop-hint {
-  display: flex;
-  align-items: center;
-  min-height: 34px;
-  box-sizing: border-box;
-  padding: 6px 10px;
-  border: 1.5px dashed var(--border);
-  border-radius: 10px;
-  font-size: 11px;
-  line-height: 1.3;
-  color: var(--muted);
+.ctx-drop-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, 34px);
+  justify-content: space-between;
+  height: 0;
+  margin-top: -12px;
+  opacity: 0;
+  overflow: hidden;
+  transition: height .2s ease, margin-top .2s ease, opacity .2s ease;
 }
-.ctx-drop-hint b { font-weight: 600; color: var(--fg-label); white-space: nowrap; }
+.ctx-swatches.custom.dragging-color .ctx-drop-row { height: 34px; margin-top: 0; opacity: 1; }
+body.no-ui-anim .ctx-drop-row { transition: none; }
+.ctx-drop-hint {
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--border);
+  border-radius: 50%;
+}
 .ctx-drop-hint { transition: background-color 0.15s, border-color 0.15s; }
 .ctx-my-colors.drop-over .ctx-drop-hint { background: var(--accent-soft); border-color: var(--accent); }
 body.no-ui-anim .ctx-drop-hint { transition: none; }
