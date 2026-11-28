@@ -205,7 +205,7 @@ describe('лента: разметка', () => {
     expect(groups()[1].classList.contains('cf-in')).toBe(true);
   });
 
-  it('пользователь не внизу - кнопка «↓ Новые сообщения»; щелчок - вниз', () => {
+  it('пользователь не внизу - кнопка «Новые сообщения»; щелчок - вниз', () => {
     items = [msg('1', 2, 'раз')];
     feed.render();
     const scroller = feed.el.querySelector<HTMLElement>('.cf-scroll')!;
@@ -216,7 +216,8 @@ describe('лента: разметка', () => {
     feed.refresh();
     expect(feed.jumpShown).toBe(true);
     const jump = feed.el.querySelector<HTMLButtonElement>('.cf-jump')!;
-    expect(jump.textContent).toBe('↓ Новые сообщения');
+    expect(jump.textContent).toBe('Новые сообщения');
+    expect(jump.querySelector('svg[aria-hidden=true]')).not.toBeNull();
     jump.click();
     expect(feed.jumpShown).toBe(false);
     expect(scroller.scrollTop).toBe(1000);
