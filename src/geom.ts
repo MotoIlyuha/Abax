@@ -18,7 +18,7 @@ export const TEXT_FONT = (size: number, bold = false, italic = false) =>
 export interface TextSpan { text: string; start: number }
 
 /** Ширина куска [from, to) текста блока с учётом фрагментов разного начертания. */
-function measureRange(ctx: CanvasRenderingContext2D, el: TextStyle & { text: string; size: number }, from: number, to: number): number {
+export function measureRange(ctx: CanvasRenderingContext2D, el: TextStyle & { text: string; size: number }, from: number, to: number): number {
   if (!el.runs) {
     ctx.font = TEXT_FONT(el.size, el.bold, el.italic);
     return ctx.measureText(el.text.slice(from, to)).width;

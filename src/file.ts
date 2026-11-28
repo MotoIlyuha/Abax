@@ -68,11 +68,11 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
   },
   text: {
     req: { x: isNum, y: isNum, text: isStr, size: isNum, color: isStr },
-    opt: { w: isNum, opacity: isNum, bold: isBool, italic: isBool, underline: isBool, strike: isBool, runs: Array.isArray },
+    opt: { align: v => ALIGNS.includes(v as string), w: isNum, opacity: isNum, bold: isBool, italic: isBool, underline: isBool, strike: isBool, runs: Array.isArray },
   },
   stikyNote: {
     req: { x: isNum, y: isNum, w: isNum, h: isNum, text: isStr, color: isStr },
-    opt: { baseId: baseIdCheck, runs: Array.isArray },
+    opt: { baseId: baseIdCheck, runs: Array.isArray, align: v => ALIGNS.includes(v as string), valign: v => VALIGNS.includes(v as string) },
   },
   image: {
     req: { x: isNum, y: isNum, w: isNum, h: isNum, src: isStr },

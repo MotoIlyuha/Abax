@@ -281,3 +281,41 @@ test('фон фрагмента стикера сохраняется при п�
   await board.dblclick({ x: 500, y: 400 });
   await expect(editor.getByText('de', { exact: true })).toHaveCSS('background-color', 'rgb(255, 100, 100)');
 });
+
+
+test('выравнивание нового текста сохраняется после ввода и перезагрузки', async ({ board, page }) => {
+  await startText(board, 'первая');
+  await board.quickMenu.locator('.qm-align').click();
+  const panel = page.locator('.ctx-panel[data-kind="align"]');
+  await panel.locator('[data-align="right"]').click();
+  await expect(page.getByRole('textbox', { name: 'Текст', exact: true })).toHaveCSS('text-align', 'right');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
+  expect((await board.elements())[0]).toMatchObject({ align: 'right' });
+  await expect.poll(async () => (await board.state()).dirty).toBe(false);
+  await page.reload();
+  await board.ready();
+  expect((await board.elements())[0]).toMatchObject({ align: 'right' });
+});
+
+
+test('выравнивание стикера сохраняется и работает при редактировании', async ({ board, page }) => {
+  await board.tool('n');
+  await board.click({ x: 500, y: 400 });
+  await page.keyboard.type('Заметка');
+  await page.keyboard.press('Enter');
+  await board.click({ x: 500, y: 400 });
+  await board.quickMenu.locator('.qm-align').click();
+  const panel = page.locator('.ctx-panel[data-kind="align"]');
+  await panel.locator('[data-align="right"]').click();
+  await panel.locator('[data-align="bottom"]').click();
+  expect((await board.elements())[0]).toMatchObject({ align: 'right', valign: 'bottom' });
+  await page.keyboard.press('Escape');
+  await board.dblclick({ x: 500, y: 400 });
+  await expect(page.locator('[contenteditable].inplace-edit.stikyNote')).toHaveCSS('text-align', 'right');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await board.state()).dirty).toBe(false);
+  await page.reload();
+  await board.ready();
+  expect((await board.elements())[0]).toMatchObject({ align: 'right', valign: 'bottom' });
+});

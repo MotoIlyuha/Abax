@@ -104,6 +104,7 @@ export interface TextRun {
 
 export interface TextEl extends BaseEl {
   type: 'text';
+  align?: TextAlign;
   /** x,y — левый верхний угол текстового блока. */
   x: number; y: number;
   text: string;
@@ -122,6 +123,8 @@ export interface TextEl extends BaseEl {
 export interface StikyNoteEl extends BaseEl {
   runs?: TextRun[];
   type: 'stikyNote';
+  align?: TextAlign;
+  valign?: TextVAlign;
   x: number; y: number; w: number; h: number;
   text: string;
   color: string;

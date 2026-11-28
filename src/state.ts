@@ -638,7 +638,14 @@ export interface StylePatch {
 
 /** Элемент с применённым стилем; тот же объект — если к нему ничего не относится. */
 function styledElement(el: Element, p: StylePatch): Element {
-  if (el.type === 'stikyNote' || el.type === 'task') return el;
+  if (el.type === 'task') return el;
+  if (el.type === 'stikyNote') {
+    if (p.align === undefined && p.valign === undefined) return el;
+    const out = { ...el, ...(p.align !== undefined ? { align: p.align } : {}), ...(p.valign !== undefined ? { valign: p.valign } : {}) };
+    if (out.align === 'left') delete out.align;
+    if (out.valign === 'top') delete out.valign;
+    return out;
+  }
   const set: Record<string, unknown> = {};
   if (el.type === 'image') {
     // цвет, толщина и прозрачность у картинки — это её рамка: недостающее берём из текущего стиля
@@ -655,6 +662,7 @@ function styledElement(el: Element, p: StylePatch): Element {
       for (const key of TEXT_FLAGS) if (p[key] !== undefined) set[key] = p[key];
     }
     if (el.type === 'text' && p.size) set.size = p.size;
+    if (el.type === 'text' && p.align !== undefined) set.align = p.align;
     // общий цвет/начертание блока перекрывают отдельные фрагменты
     if ((el.type === 'text' || caption) && el.runs) {
       let runs = el.runs;
@@ -683,6 +691,7 @@ function styledElement(el: Element, p: StylePatch): Element {
   if (out.radius === 0) delete out.radius;
   if ('runs' in out && out.runs === undefined) delete out.runs;
   if (out.fill === null) delete out.fill;
+  if (el.type === 'text' && out.align === 'left') delete out.align;
   if (el.type === 'shape') {
     if (out.textSize === 0) delete out.textSize;
     if (out.align === 'center') delete out.align;

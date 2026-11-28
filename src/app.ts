@@ -395,6 +395,8 @@ interface Editing {
   field: HTMLElement;
   rich: RichTextEditor | null;
   size: number;
+  align?: TextAlign;
+  valign?: TextVAlign;
 }
 let editing: Editing | null = null;
 
@@ -444,7 +446,7 @@ export function beginTextEdit(opts: { el?: TextEl | StikyNoteEl | ShapeEl; at?: 
     // новый текст сразу настраивают в меню выделения: оно — для него; инструмент — снова выделение
     if (state.selection.size > 0) setSelection([]);
     if (state.tool === 'text') setTool('select');
-  } else if (el && target !== 'stikyNote' && !(state.selection.size === 1 && state.selection.has(el.id))) {
+  } else if (el && !(state.selection.size === 1 && state.selection.has(el.id))) {
     // меню выделения при вводе — у правящегося элемента
     setSelection([el.id]);
   }
@@ -517,7 +519,7 @@ function draftText<T extends TextEl | ShapeEl>(el: T, rich: RichTextEditor, trim
 function draftTextBlock(e: Editing, trim = false): TextEl {
   const base: TextEl = e.el ? editedEl<TextEl>(e) : {
     id: '', type: 'text', x: e.at!.x, y: e.at!.y - e.size * 1.25 / 2,
-    size: e.size, color: state.style.color, text: '', ...opacityField(state.style.opacity),
+    size: e.size, color: state.style.color, text: '', align: e.align, ...opacityField(state.style.opacity),
   };
   return draftText(base, e.rich!, trim);
 }
@@ -534,7 +536,7 @@ function syncLiveText(): void {
     state.liveText = { ...editedEl<StikyNoteEl>(e), text: e.rich!.text, runs: e.rich!.style.runs };
   } else {
     const n = state.liveStikyNote;
-    state.liveText = n ? { id: '', type: 'stikyNote', ...n, text: e.rich!.text, runs: e.rich!.style.runs } : null;
+    state.liveText = n ? { id: '', type: 'stikyNote', ...n, text: e.rich!.text, runs: e.rich!.style.runs, align: e.align, valign: e.valign } : null;
   }
 }
 
@@ -549,7 +551,7 @@ function positionEditor(): void {
     return;
   }
   if (e.target === 'stikyNote') {
-    const n = (e.el as StikyNoteEl | null) ?? state.liveStikyNote;
+    const n = e.el ? editedEl<StikyNoteEl>(e) : state.liveStikyNote;
     if (!n) return;
     ta.style.left = `${(n.x + STIKY_NOTE_PAD - cam.x) * z}px`;
     ta.style.top = `${(n.y + STIKY_NOTE_PAD - cam.y) * z}px`;
@@ -558,6 +560,7 @@ function positionEditor(): void {
     ta.style.lineHeight = '1.35';
     ta.style.color = STIKY_NOTE_TEXT_COLOR;
     ta.style.maxHeight = `${(n.h - STIKY_NOTE_PAD * 2) * z}px`;
+    ta.style.textAlign = (e.el ? (n as StikyNoteEl).align : e.align) ?? 'left';
   } else {
     const t = draftTextBlock(e);
     ta.style.left = `${(t.x - cam.x) * z}px`;
@@ -567,6 +570,7 @@ function positionEditor(): void {
     ta.style.fontStyle = t.italic ? 'italic' : '';
     ta.style.lineHeight = '1.25';
     ta.style.color = t.color;
+    ta.style.textAlign = t.align ?? 'left';
     ta.style.opacity = String(t.opacity ?? 1);
     ta.style.whiteSpace = t.w !== undefined ? 'pre-wrap' : 'pre';
     ta.style.overflowWrap = t.w !== undefined ? 'anywhere' : 'normal';
@@ -576,6 +580,12 @@ function positionEditor(): void {
   }
   ta.style.height = 'auto';
   ta.style.height = `${ta.scrollHeight + 2}px`;
+  if (e.target === 'stikyNote') {
+    const n = e.el ? editedEl<StikyNoteEl>(e) : state.liveStikyNote!;
+    const valign = (e.el ? (n as StikyNoteEl).valign : e.valign) ?? 'top';
+    const free = Math.max(0, (n.h - STIKY_NOTE_PAD * 2) * z - ta.offsetHeight);
+    ta.style.top = `${(n.y + STIKY_NOTE_PAD - cam.y) * z + (valign === 'bottom' ? free : valign === 'middle' ? free / 2 : 0)}px`;
+  }
 }
 
 /** Редактор надписи — в области текста фигуры, тем же кеглем, начертанием, выравниванием и поворотом. */
@@ -635,7 +645,7 @@ export function closeEditor(commit: boolean): void {
   const text = e.rich!.text.replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
   const runs = remapRuns(e.rich!.style.runs, e.rich!.text, text);
   if (cur?.type === 'stikyNote') commitEditorChange(cur, text || cur.text === '' ? { ...cur, text, runs } : null);
-  else if (liveStikyNote && text) addElement({ id: uid(), type: 'stikyNote', ...liveStikyNote, text, runs });
+  else if (liveStikyNote && text) addElement({ id: uid(), type: 'stikyNote', ...liveStikyNote, text, runs, align: e.align, valign: e.valign });
   else update();
 }
 
@@ -705,9 +715,9 @@ function syncShapeCaret(): void {
 // ----- Оформление текста: начертание, кегль, выравнивание -----
 
 /** Текстовые элементы выделения: текст и надписи фигур (у фигуры — если надпись есть или её сейчас набирают). */
-function textTargets(): (TextEl | ShapeEl)[] {
-  return state.board.elements.filter((e): e is TextEl | ShapeEl =>
-    state.selection.has(e.id) && (e.type === 'text' || (shapeHoldsText(e) && (!!e.text || editing?.el?.id === e.id))));
+function textTargets(): (TextEl | ShapeEl | StikyNoteEl)[] {
+  return state.board.elements.filter((e): e is TextEl | ShapeEl | StikyNoteEl =>
+    state.selection.has(e.id) && (e.type === 'text' || e.type === 'stikyNote' || (shapeHoldsText(e) && (!!e.text || editing?.el?.id === e.id))));
 }
 
 interface TextProps {
@@ -716,6 +726,7 @@ interface TextProps {
   auto: boolean;
   /** Среди оформляемого есть надписи фигур: у них — «Авто» и выравнивание. */
   shapes: boolean;
+  vertical: boolean;
   align: TextAlign;
   valign: TextVAlign;
 }
@@ -723,26 +734,29 @@ interface TextProps {
 /** Оформление того, что сейчас правят (новый текст — по черновику) или выделено. null — текста нет. */
 function textProps(): TextProps | null {
   const e = editing;
-  if (e && editingNewText()) return { size: e.size, auto: false, shapes: false, align: 'center', valign: 'middle' };
+  if (e && !e.el && (e.target === 'text' || e.target === 'stikyNote')) return { size: e.size, auto: false, shapes: false, vertical: e.target === 'stikyNote', align: e.align ?? 'left', valign: e.valign ?? 'top' };
   const els = textTargets();
   if (els.length === 0) return null;
   const first = els[0];
   const shape = els.find((x): x is ShapeEl => x.type === 'shape');
   // у надписи с подобранным кеглем показываем тот, что получился (с учётом набираемого текста)
-  const size = first.type === 'text' ? first.size
+  const size = first.type === 'text' ? first.size : first.type === 'stikyNote' ? STIKY_NOTE_FONT
     : shapeCaption(e?.el?.id === first.id && e.rich ? draftText(first, e.rich) : first).size;
   return {
     size,
-    auto: first.type === 'shape' && !first.textSize, shapes: !!shape,
-    align: shape?.align ?? 'center', valign: shape?.valign ?? 'middle',
+    auto: first.type === 'shape' && !first.textSize, shapes: !!shape, vertical: first.type !== 'text',
+    align: first.align ?? (first.type === 'shape' ? 'center' : 'left'), valign: first.type === 'text' ? 'top' : first.valign ?? (first.type === 'shape' ? 'middle' : 'top'),
   };
 }
 
 /** Оформление: у нового текста — в черновик, иначе — выделенным (среди них и правящийся элемент). */
 function setTextProps(patch: StylePatch, history = true): void {
   const e = editing;
-  if (e && editingNewText()) {
+  if (e && !e.el && (e.target === 'text' || e.target === 'stikyNote')) {
     if (patch.size) e.size = patch.size;
+    if (patch.align) e.align = patch.align;
+    if (patch.valign) e.valign = patch.valign;
+    positionEditor();
     syncLiveText();
     update();
     return;
@@ -1765,10 +1779,8 @@ function buildAlignPanel(cp: CtxPanel): void {
     }
     return r;
   };
-  p.append(
-    row(ALIGN_ICONS, ALIGN_TITLES, props?.align, align => ({ align })),
-    row(VALIGN_ICONS, VALIGN_TITLES, props?.valign, valign => ({ valign })),
-  );
+  p.append(row(ALIGN_ICONS, ALIGN_TITLES, props?.align, align => ({ align })));
+  if (props?.vertical) p.append(row(VALIGN_ICONS, VALIGN_TITLES, props.valign, valign => ({ valign })));
 }
 
 // ----- Плавающее меню быстрых настроек выделения -----
@@ -2081,10 +2093,10 @@ function updateQuickMenu(): void {
   // жирность, курсив и кегль — у текста и надписей фигур, выравнивание — у надписей
   const tp = textProps();
   if (tp) {
-    qm.append(buildFormatButton(), fontSizeControl(tp));
+    if (editing?.target !== 'stikyNote' && !(selEls.length > 0 && selEls.every(e => e.type === 'stikyNote'))) qm.append(buildFormatButton(), fontSizeControl(tp));
     const format = panelOf('format');
     if (format) syncFormatPanel(format);
-    if (tp.shapes) {
+    {
       const aBtn = document.createElement('button');
       aBtn.className = 'qm-btn qm-align' + (ctxOpenFrom('align', 'quick') ? ' active' : '');
       aBtn.dataset.ctx = 'align';

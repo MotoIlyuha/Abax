@@ -8,7 +8,7 @@ import { showComments, showReactions } from './annot-prefs';
 import { notePerson } from './note-people';
 import {
   type AABB, type Caption, boxHandles, cornerRadius, elementAABB, elementHandles, imageFrame, pageLinkView, presentCamera, shapeCaption,
-  shapeHoldsText, wrapText, textSpans, TEXT_FONT, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR,
+  shapeHoldsText, wrapText, textSpans, textSize, measureRange, TEXT_FONT, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR,
 } from './geom';
 import { ribbonPath, trimStrokeStart } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
@@ -461,7 +461,10 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
       const spans = textSpans(el);
       for (let i = 0; i < spans.length; i++) {
         const { text, start } = spans[i];
-        drawStyledLine(ctx, el, text, start, el.size, el.x, el.y + el.size + i * lh);
+        const width = measureRange(ctx, el, start, start + text.length);
+        const free = textSize(el).w - width;
+        const x = el.x + (el.align === 'right' ? free : el.align === 'center' ? free / 2 : 0);
+        drawStyledLine(ctx, el, text, start, el.size, x, el.y + el.size + i * lh);
       }
       break;
     }
@@ -474,8 +477,13 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
       const lh = STIKY_NOTE_FONT * 1.35;
       const block = { text: el.text, runs: el.runs, color: STIKY_NOTE_TEXT_COLOR, size: STIKY_NOTE_FONT, w: el.w - STIKY_NOTE_PAD * 2 };
       const spans = textSpans(block);
+      const freeY = Math.max(0, el.h - STIKY_NOTE_PAD * 2 - spans.length * lh);
+      const top = el.y + STIKY_NOTE_PAD + (el.valign === 'bottom' ? freeY : el.valign === 'middle' ? freeY / 2 : 0);
       for (let i = 0; i < spans.length; i++) {
-        drawStyledLine(ctx, block, spans[i].text, spans[i].start, STIKY_NOTE_FONT, el.x + STIKY_NOTE_PAD, el.y + STIKY_NOTE_PAD + STIKY_NOTE_FONT + i * lh);
+        const width = measureRange(ctx, block, spans[i].start, spans[i].start + spans[i].text.length);
+        const free = block.w - width;
+        const x = el.x + STIKY_NOTE_PAD + (el.align === 'right' ? free : el.align === 'center' ? free / 2 : 0);
+        drawStyledLine(ctx, block, spans[i].text, spans[i].start, STIKY_NOTE_FONT, x, top + STIKY_NOTE_FONT + i * lh);
       }
       ctx.restore();
       break;
