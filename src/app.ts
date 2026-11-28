@@ -272,6 +272,21 @@ function applyUndoRedoVisibility(animate = false): void {
 let styleColorTab: 'border' | 'fill' | 'text' = 'border';
 let textColorMode: 'text' | 'background' = 'text';
 
+function backgroundColor(): string {
+  const styles = textColorEditor()?.styles() ?? selectedForStyle().filter((e): e is TextEl => e.type === 'text').flatMap(e => styledSegments(e, 0, e.text.length).map(x => x.style));
+  return styles.length && styles.every(x => x.background === styles[0].background) ? styles[0].background : '';
+}
+
+function backgroundOpacity(color: string): number {
+  return /^#[\da-f]{8}$/i.test(color) ? parseInt(color.slice(7), 16) / 255 : 1;
+}
+
+function backgroundWithOpacity(color: string, opacity: number): string {
+  const base = color.slice(0, 7);
+  if (!/^#[\da-f]{6}$/i.test(base)) return color;
+  return opacity >= 1 ? base : base + Math.round(opacity * 255).toString(16).padStart(2, '0');
+}
+
 function textColorEditor(): RichTextEditor | null {
   if (editing?.target === 'text' || editing?.target === 'stikyNote' || (styleColorTab === 'text' && editing?.target === 'shape')) return editing.rich;
   return null;
@@ -287,8 +302,7 @@ function editedTextColor(): string | undefined {
 
 function currentPanelColor(): string {
   if (textColorMode === 'background' && (textColorEditor() || selectedForStyle().some(e => e.type === 'text'))) {
-    const styles = textColorEditor()?.styles() ?? selectedForStyle().filter((e): e is TextEl => e.type === 'text').flatMap(e => styledSegments(e, 0, e.text.length).map(x => x.style));
-    return styles.length && styles.every(x => x.background === styles[0].background) ? styles[0].background : '';
+    return backgroundColor().slice(0, 7);
   }
   if (styleColorTab === 'fill') {
     const shape = selectedForStyle().find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow');
@@ -299,6 +313,7 @@ function currentPanelColor(): string {
 
 /** Выбор цвета: применяется к выделению (если есть) и становится текущим. */
 function chooseColor(c: string): void {
+  if (textColorMode === 'background' && c) c = backgroundWithOpacity(c, backgroundOpacity(backgroundColor()));
   if (styleColorTab === 'fill') {
     applyStyleToSelection({ fill: c });
     const sp = panelOf('style');
@@ -369,6 +384,21 @@ function chooseWidth(w: number, first = true): void {
 
 /** Выбор непрозрачности: к выделению (у картинок — к рамке) и как текущая. */
 function chooseOpacity(v: number, first: boolean): void {
+  if (textColorMode === 'background') {
+    const color = backgroundColor();
+    if (!color) return;
+    const next = backgroundWithOpacity(color, v);
+    const rich = textColorEditor();
+    if (rich) rich.format('background', next, true, first);
+    else {
+      const targets = textTargets();
+      if (!targets.length) return;
+      if (first) pushHistory(state.board.elements);
+      replaceElements(state.board.elements.map(el => targets.some(t => t.id === el.id) && (el.type === 'text' || el.type === 'shape') ? { ...el, runs: formatRange(el, el.text?.length ?? 0, 0, el.text?.length ?? 0, { background: next }) } : el));
+      refresh();
+    }
+    return;
+  }
   if (styleColorTab === 'fill') {
     applyStyleToSelection({ fillOpacity: v }, first);
     return;
@@ -600,7 +630,7 @@ function positionShapeEditor(ta: HTMLElement, s: ShapeEl): void {
   ta.style.textAlign = c.align;
   ta.style.lineHeight = String(SHAPE_TEXT_LH);
   ta.style.color = s.color;
-  ta.style.opacity = String(s.opacity ?? 1);
+  ta.style.opacity = '1';
   ta.style.height = 'auto';
   const h = ta.offsetHeight;
   const left = (box.x - cam.x) * z;
@@ -1379,9 +1409,9 @@ function buildStylePanel(cp: CtxPanel): void {
   mine.append(myHeader, pickerHost, custom); dropZone(mine, true);
   const allSection = document.createElement('div'); allSection.append(allHeader, allWrap); dropZone(allSection, false);
   // прозрачность — в самом низу «Всех цветов»; не в сворачиваемой обёртке, чтобы не пропадала при сворачивании
-  if (styleColorTab !== 'text' && styleNeedsOpacity(cp.source)) {
+  if ((textColors && textColorMode === 'background') || (styleColorTab !== 'text' && styleNeedsOpacity(cp.source))) {
     allSection.appendChild(buildRange({
-      kind: 'opacity', title: 'Прозрачность', min: OPACITY_MIN, max: 1, step: 0.01, value: styleColorTab === 'fill' ? ((selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')?.fillOpacity) ?? (selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')?.opacity) ?? 1) : (state.style.opacity ?? 1),
+      kind: 'opacity', title: 'Прозрачность', min: OPACITY_MIN, max: 1, step: 0.01, value: textColors && textColorMode === 'background' ? backgroundOpacity(backgroundColor()) : styleColorTab === 'fill' ? ((selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')?.fillOpacity) ?? (selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')?.opacity) ?? 1) : (state.style.opacity ?? 1),
       format: v => `${Math.round(v * 100)}%`, icon: () => OPACITY_ICON, onChange: chooseOpacity,
     }));
   }

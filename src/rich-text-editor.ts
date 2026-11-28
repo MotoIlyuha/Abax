@@ -92,10 +92,10 @@ export class RichTextEditor {
     return styledSegments(this.style, start, end || 1).map(seg => seg.style);
   }
 
-  format(key: TextFlag | 'color' | 'background', value: boolean | string, asRange = false): void {
+  format(key: TextFlag | 'color' | 'background', value: boolean | string, asRange = false, history = true): void {
     this.range = this.selection();
     const { from, to } = this.range;
-    this.remember();
+    if (history) this.remember();
     if (from !== to || asRange) {
       this.draft = {
         ...this.draft,

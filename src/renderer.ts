@@ -310,7 +310,12 @@ function drawShapeEl(ctx: CanvasRenderingContext2D, el: ShapeEl, text: Caption |
     ctx.globalAlpha = borderAlpha;
   }
   ctx.stroke();
-  if (text) drawShapeText(ctx, el, text);
+  if (text) {
+    const borderAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = 1;
+    drawShapeText(ctx, el, text);
+    ctx.globalAlpha = borderAlpha;
+  }
   if (rot) ctx.restore();
 }
 
@@ -349,11 +354,11 @@ function drawShapeText(ctx: CanvasRenderingContext2D, el: ShapeEl, c: Caption): 
   ctx.textBaseline = 'alphabetic';
 }
 
-/** Только надпись фигуры (контур уже нарисован) — с её поворотом и прозрачностью. */
+/** Только надпись фигуры (контур уже нарисован) — с её поворотом. */
 function drawShapeCaption(ctx: CanvasRenderingContext2D, el: ShapeEl): void {
   if (!el.text) return;
   ctx.save();
-  ctx.globalAlpha = el.opacity ?? 1;
+  ctx.globalAlpha = 1;
   if (el.rot) rotateShape(ctx, el, el.rot);
   drawShapeText(ctx, el, shapeCaption(el));
   ctx.restore();
