@@ -1,6 +1,32 @@
 import { expect, test } from './fixtures';
 import { devices } from '@playwright/test';
 
+test('при увеличении панели временная полоса прокрутки не появляется', async ({ page }) => {
+  const panel = page.locator('#tips-panel');
+  await panel.getByRole('button', { name: /Исчезающий маркер$/ }).click();
+  await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {}))));
+  const during = await panel.evaluate(el => {
+    const nav = el.querySelector<HTMLElement>('.tips-navigation')!;
+    const before = nav.getBoundingClientRect().top;
+    const dot = Array.from(el.querySelectorAll<HTMLButtonElement>('.tips-dot'))
+      .find(button => button.getAttribute('aria-label')?.endsWith('Лазерная указка'))!;
+    dot.click();
+    const card = el.querySelector<HTMLElement>('.tips-current')!;
+    const animations = el.getAnimations({ subtree: true }).filter(animation => animation.effect instanceof KeyframeEffect
+      && [el, nav, card, el.querySelector('.tips-actions')].includes(animation.effect.target as Element));
+    animations.forEach(animation => { animation.pause(); animation.currentTime = 120; });
+    const clip = getComputedStyle(card).clipPath;
+    return { overflow: getComputedStyle(el).overflowY, animations: animations.length, before, middle: nav.getBoundingClientRect().top, clip };
+  });
+  expect(during.overflow).toBe('hidden');
+  expect(during.animations).toBe(4);
+  expect(during.clip).toMatch(/^inset\(0px 0px [1-9]/);
+  expect(during.middle).toBeCloseTo(during.before, 0);
+  await panel.evaluate(el => el.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+  expect((await panel.locator('.tips-navigation').boundingBox())!.y).toBeCloseTo(during.before, 0);
+  await expect(panel).toHaveCSS('overflow-y', 'auto');
+});
+
 test.describe('советы после Cookie', () => {
   test.use({ analyticsPrompt: true });
 
@@ -18,6 +44,7 @@ test.describe('советы после Cookie', () => {
     const laser = panel.getByRole('button', { name: /Лазерная указка$/ });
     await laser.click();
     await expect(visibleTip).toHaveAttribute('data-tip-id', 'laser');
+    await panel.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => {}))));
     const title = await panel.getByRole('heading', { name: 'Лазерная указка' }).boundingBox();
     const dismiss = await panel.getByRole('button', { name: 'Скрыть советы до конца сеанса' }).boundingBox();
     const tryButton = panel.getByRole('button', { name: 'Попробовать' });

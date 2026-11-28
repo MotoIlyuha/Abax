@@ -330,6 +330,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
   const panel = document.getElementById('tips-panel')!;
   const card = panel.querySelector<HTMLElement>('.tips-current')!;
   const nav = panel.querySelector<HTMLElement>('.tips-navigation')!;
+  const actions = panel.querySelector<HTMLElement>('.tips-actions')!;
   const count = panel.querySelector<HTMLElement>('.tips-count')!;
   const heading = panel.querySelector<HTMLElement>('.tips-heading h3')!;
   const close = button('Скрыть советы до конца сеанса', 'tips-icon', CLOSE_ICON);
@@ -371,6 +372,9 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
   let activeAction: TipAction | undefined;
   let demo: DemoView | undefined;
   let scheduled = 0;
+  let heightAnimation: Animation | undefined;
+  let footerAnimations: Animation[] = [];
+  let cardClipAnimation: Animation | undefined;
 
   function nextAction(tip: Tip, current: TipContext): TipAction | undefined {
     return tried.has(tip.id) || !tipAvailable(tip, current) ? undefined : tip.action;
@@ -418,12 +422,21 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
     index = found < 0 ? Math.min(index, visibleTips.length - 1) : found;
     const tip = visibleTips[index];
     selected = tip.id;
+    const previousHeight = !panel.hidden && rendered ? panel.getBoundingClientRect().height : 0;
+    const footerPositions = [nav, actions].map(element => element.getBoundingClientRect().top);
     panel.hidden = false;
     activeAction = nextAction(tip, current);
     const actionText = activeAction ? actionLabel(activeAction) : 'Теперь я знаю';
     if (activate.textContent !== actionText) activate.textContent = actionText;
+    activate.classList.toggle('is-known-action', !activeAction);
     const key = typeof tip.text === 'function' ? tip.id + tip.text(current) : tip.id;
     if (key !== rendered) {
+      heightAnimation?.cancel();
+      heightAnimation = undefined;
+      footerAnimations.forEach(animation => animation.cancel());
+      footerAnimations = [];
+      cardClipAnimation?.cancel();
+      cardClipAnimation = undefined;
       demo?.dispose();
       card.replaceChildren();
       if (card.dataset.tipId !== tip.id) {
@@ -433,6 +446,28 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
       heading.textContent = tip.title;
       demo = mountTip(card, tip, current, true, () => {});
       rendered = key;
+      const nextHeight = panel.getBoundingClientRect().height;
+      if (previousHeight && Math.abs(previousHeight - nextHeight) > 1 && !uiAnimOff() && !reduceMotion()) {
+        heightAnimation = panel.animate([
+          { height: `${previousHeight}px`, overflowY: 'hidden' },
+          { height: `${nextHeight}px`, overflowY: 'hidden' },
+        ], {
+          duration: 240, easing: 'ease-in-out',
+        });
+        footerAnimations = [nav, actions].map((element, i) => {
+          const offset = footerPositions[i] - element.getBoundingClientRect().top;
+          return element.animate([{ transform: `translateY(${offset}px)` }, { transform: 'translateY(0)' }], {
+            duration: 240, easing: 'ease-in-out',
+          });
+        });
+        const overlap = Math.max(0, card.getBoundingClientRect().bottom - footerPositions[0] + 8);
+        if (overlap > 0) {
+          cardClipAnimation = card.animate([
+            { clipPath: `inset(0 0 ${overlap}px 0)` },
+            { clipPath: 'inset(0 0 0 0)' },
+          ], { duration: 240, easing: 'ease-in-out' });
+        }
+      }
     }
     const position = `${index + 1} / ${visibleTips.length}`;
     if (count.textContent !== position) count.textContent = position;
@@ -551,6 +586,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
           action.hidden = known;
           available = nextAction(tip, current);
           action.textContent = available ? actionLabel(available) : 'Теперь я знаю';
+          action.classList.toggle('is-known-action', !available);
         });
         if (preview) demos.push(preview);
         list.append(item);
