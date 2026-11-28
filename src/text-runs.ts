@@ -3,10 +3,10 @@ import type { TextEl, TextRun } from './types';
 /** Стиль фрагмента: значения уже с учётом стиля блока. */
 export const TEXT_FLAGS = ['bold', 'italic', 'underline', 'strike'] as const;
 export type TextFlag = typeof TEXT_FLAGS[number];
-export type RunStyle = Record<TextFlag, boolean> & { color: string };
+export type RunStyle = Record<TextFlag, boolean> & { color: string; background: string };
 export type TextStyle = Pick<TextEl, TextFlag | 'color' | 'runs'>;
 
-const STYLE_FIELDS = [...TEXT_FLAGS, 'color'] as const;
+const STYLE_FIELDS = [...TEXT_FLAGS, 'color', 'background'] as const;
 const sameRun = (a: TextRun, b: TextRun) => STYLE_FIELDS.every(key => a[key] === b[key]);
 
 /** Склеивает соседние одинаковые фрагменты, убирает пустые и «пустые» по стилю хвосты; undefined — форматирование не нужно. */
@@ -21,6 +21,7 @@ export function normalizeRuns(runs: readonly TextRun[] | undefined, len: number)
     const next: TextRun = { n };
     for (const key of TEXT_FLAGS) if (r[key] !== undefined) next[key] = r[key];
     if (r.color !== undefined) next.color = r.color;
+    if (r.background !== undefined) next.background = r.background;
     const last = out[out.length - 1];
     if (last && sameRun(last, next)) last.n += n; else out.push(next);
   }
@@ -58,14 +59,14 @@ export function remapRuns(runs: readonly TextRun[] | undefined, oldText: string,
 
 /** Стиль каждого символа не разворачиваем: отдаём кусок [from, to) строки в виде отрезков одного стиля. */
 export function styledSegments(el: TextStyle, from: number, to: number): { from: number; to: number; style: RunStyle }[] {
-  const base: RunStyle = { bold: !!el.bold, italic: !!el.italic, underline: !!el.underline, strike: !!el.strike, color: el.color };
+  const base: RunStyle = { bold: !!el.bold, italic: !!el.italic, underline: !!el.underline, strike: !!el.strike, color: el.color, background: '' };
   const out: { from: number; to: number; style: RunStyle }[] = [];
   let pos = 0;
   for (const r of el.runs ?? []) {
     const a = Math.max(from, pos);
     const b = Math.min(to, pos + r.n);
     if (b > a) {
-      const style = { ...base, color: r.color ?? base.color };
+      const style = { ...base, color: r.color ?? base.color, background: r.background ?? base.background };
       for (const key of TEXT_FLAGS) style[key] = r[key] ?? base[key];
       out.push({ from: a, to: b, style });
     }
@@ -98,6 +99,7 @@ export function sanitizeRuns(raw: unknown, len: number): TextRun[] | undefined {
     const run: TextRun = { n: o.n };
     for (const key of TEXT_FLAGS) if (typeof o[key] === 'boolean') run[key] = o[key];
     if (typeof o.color === 'string' && o.color.length <= 32) run.color = o.color;
+    if (typeof o.background === 'string' && o.background.length <= 32) run.background = o.background;
     runs.push(run);
   }
   return normalizeRuns(runs, len);
@@ -111,6 +113,7 @@ export function formatRange(el: TextStyle, len: number, from: number, to: number
       const run: TextRun = { n: seg.to - seg.from };
       for (const key of TEXT_FLAGS) if (style[key] !== !!el[key]) run[key] = style[key];
       if (style.color !== el.color) run.color = style.color;
+      if (style.background) run.background = style.background;
       return run;
     });
   return normalizeRuns([...part(0, from), ...part(from, to, patch), ...part(to, len)], len);

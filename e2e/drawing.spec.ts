@@ -438,7 +438,7 @@ test.describe('текст и липкие стикеры', () => {
     expect((await board.state()).tool).toBe('select');
     expect((await board.state()).selection).toEqual([]);
     expect(await board.count('stikyNote')).toBe(1);
-    const editor = page.locator('textarea.inplace-edit.stikyNote');
+    const editor = page.locator('[contenteditable].inplace-edit.stikyNote');
     await expect(editor).toBeFocused();
     await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(editor).toHaveCSS('box-shadow', 'none');
@@ -457,7 +457,7 @@ test.describe('текст и липкие стикеры', () => {
     await expect(ghost).toHaveCount(0);
     await board.click({ x: 500, y: 400 });
     expect(await board.count()).toBe(0);
-    await expect(page.locator('textarea.inplace-edit.stikyNote')).toHaveCount(0);
+    await expect(page.locator('[contenteditable].inplace-edit.stikyNote')).toHaveCount(0);
   });
 
   test('двойной клик по липкому стикеру - редактирование', async ({ board, page }) => {
@@ -466,8 +466,8 @@ test.describe('текст и липкие стикеры', () => {
     await page.keyboard.type('1');
     await page.keyboard.press('Enter');
     await board.dblclick({ x: 500, y: 400 });
-    const ta = page.locator('textarea.inplace-edit.stikyNote');
-    await expect(ta).toHaveValue('1');
+    const ta = page.locator('[contenteditable].inplace-edit.stikyNote');
+    await expect(ta).toHaveText('1');
     await ta.fill('2');
     await ta.press('Enter');
     expect((await board.elements())[0].text).toBe('2');

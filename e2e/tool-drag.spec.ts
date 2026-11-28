@@ -73,7 +73,7 @@ test.describe('перетаскивание инструментов на хол
     expect(preview.height).toBeCloseTo(note.h * camera.zoom, 1);
     expect(preview.x).toBeCloseTo(placed.x, 1);
     expect(preview.y).toBeCloseTo(placed.y, 1);
-    await page.locator('textarea.inplace-edit.stikyNote').press('Enter');
+    await page.locator('[contenteditable].inplace-edit.stikyNote').press('Enter');
     expect(await board.elements()).toEqual([note]);
   });
 

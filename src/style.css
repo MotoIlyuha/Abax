@@ -2614,7 +2614,7 @@ body.collab-guest.readonly-mode #toolbar.can-comment > :not(.tool-group:first-ch
 body.collab-guest.readonly-mode #toolbar.can-comment .tool-group:first-child > :not(.readonly-comment) { display: none; }
 body.collab-guest.readonly-mode #toolbar.can-comment .readonly-comment { display: grid; }
 body.comment-tool #task-overlay .task-foot { pointer-events: none; }
-#overlay textarea.inplace-edit.stikyNote {
+#overlay :is(textarea, [contenteditable]).inplace-edit.stikyNote {
   background: transparent;
   box-shadow: none;
   min-width: 0;

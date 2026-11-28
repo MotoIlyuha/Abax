@@ -99,6 +99,7 @@ export interface TextRun {
   underline?: boolean;
   strike?: boolean;
   color?: string;
+  background?: string;
 }
 
 export interface TextEl extends BaseEl {
@@ -119,6 +120,7 @@ export interface TextEl extends BaseEl {
   runs?: TextRun[];
 }
 export interface StikyNoteEl extends BaseEl {
+  runs?: TextRun[];
   type: 'stikyNote';
   x: number; y: number; w: number; h: number;
   text: string;

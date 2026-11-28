@@ -92,7 +92,7 @@ export class RichTextEditor {
     return styledSegments(this.style, start, end || 1).map(seg => seg.style);
   }
 
-  format(key: TextFlag | 'color', value: boolean | string, asRange = false): void {
+  format(key: TextFlag | 'color' | 'background', value: boolean | string, asRange = false): void {
     this.range = this.selection();
     const { from, to } = this.range;
     this.remember();
@@ -177,6 +177,7 @@ export class RichTextEditor {
       const span = document.createElement('span');
       span.textContent = this.text.slice(seg.from, seg.to);
       if (seg.style.color !== style.color) span.style.color = seg.style.color;
+      if (seg.style.background) span.style.backgroundColor = seg.style.background;
       span.style.fontWeight = seg.style.bold ? '700' : '400';
       span.style.fontStyle = seg.style.italic ? 'italic' : 'normal';
       span.style.textDecorationLine = [seg.style.underline && 'underline', seg.style.strike && 'line-through'].filter(Boolean).join(' ');

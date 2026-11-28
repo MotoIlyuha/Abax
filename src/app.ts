@@ -24,7 +24,7 @@ import {
   canCopyCurrentBoard, canCloneCurrentProject, canAddPageTo, PAGE_LIMIT_TEXT, projectPlan,
 } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
-import { remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
+import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { RichTextEditor } from './rich-text-editor';
 import type { PresetKind, StylePatch, StyleValue } from './state';
 import { doskaApi, storage } from './storage';
@@ -270,20 +270,26 @@ function applyUndoRedoVisibility(animate = false): void {
 }
 
 let styleColorTab: 'border' | 'fill' | 'text' = 'border';
+let textColorMode: 'text' | 'background' = 'text';
 
 function textColorEditor(): RichTextEditor | null {
-  if (editing?.target === 'text' || (styleColorTab === 'text' && editing?.target === 'shape')) return editing.rich;
+  if (editing?.target === 'text' || editing?.target === 'stikyNote' || (styleColorTab === 'text' && editing?.target === 'shape')) return editing.rich;
   return null;
 }
 
 function editedTextColor(): string | undefined {
   const styles = textColorEditor()?.styles();
   if (!styles) return undefined;
-  const first = styles[0]?.color;
-  return styles.every(s => s.color === first) ? first : '';
+  const key = textColorMode === 'background' ? 'background' : 'color';
+  const first = styles[0]?.[key];
+  return styles.every(s => s[key] === first) ? first : '';
 }
 
 function currentPanelColor(): string {
+  if (textColorMode === 'background' && (textColorEditor() || selectedForStyle().some(e => e.type === 'text'))) {
+    const styles = textColorEditor()?.styles() ?? selectedForStyle().filter((e): e is TextEl => e.type === 'text').flatMap(e => styledSegments(e, 0, e.text.length).map(x => x.style));
+    return styles.length && styles.every(x => x.background === styles[0].background) ? styles[0].background : '';
+  }
   if (styleColorTab === 'fill') {
     const shape = selectedForStyle().find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow');
     return shape?.fill ?? '';
@@ -305,7 +311,16 @@ function chooseColor(c: string): void {
   }
   const rich = textColorEditor();
   if (rich) {
-    if (editedTextColor() !== c) rich.format('color', c, styleColorTab === 'text');
+    if (editedTextColor() !== c) rich.format(textColorMode === 'background' ? 'background' : 'color', c, textColorMode === 'background' || styleColorTab === 'text' || editing?.target === 'stikyNote');
+    return;
+  }
+  if (textColorMode === 'background') {
+    const targets = textTargets();
+    if (targets.length) {
+      pushHistory(state.board.elements);
+      replaceElements(state.board.elements.map(el => targets.some(t => t.id === el.id) && (el.type === 'text' || el.type === 'shape') ? { ...el, runs: formatRange(el, el.text?.length ?? 0, 0, el.text?.length ?? 0, { background: c }) } : el));
+      refresh();
+    }
     return;
   }
   if (state.selection.size > 0 && state.tool !== 'laser') applyStyleToSelection({ color: c });
@@ -378,7 +393,6 @@ interface Editing {
   /** shape — надпись внутри прямоугольника, эллипса или треугольника. */
   target: 'text' | 'stikyNote' | 'shape';
   field: HTMLElement;
-  textarea: HTMLTextAreaElement | null;
   rich: RichTextEditor | null;
   size: number;
 }
@@ -404,20 +418,16 @@ export function beginTextEdit(opts: { el?: TextEl | StikyNoteEl | ShapeEl; at?: 
   const target: Editing['target'] = el ? (el.type === 'stikyNote' ? 'stikyNote' : el.type === 'shape' ? 'shape' : 'text') : (opts.target ?? 'text');
   const before = el?.text ?? '';
   const text = opts.backspace ? Array.from(before).slice(0, -1).join('') : before + (opts.append ?? '');
-  const source = el?.type === 'text' || el?.type === 'shape' ? el : null;
+  const source = el ?? null;
   const changed = () => { syncLiveText(); update(); };
-  const rich = target === 'stikyNote' ? null : new RichTextEditor(text, remapRuns(source?.runs, before, text), () => {
-    const current = source && state.board.elements.find(el => el.id === source.id);
-    return current?.type === 'text' || current?.type === 'shape' ? current : source ?? { color: state.style.color };
+  const rich = new RichTextEditor(text, remapRuns(source?.runs, before, text), () => {
+    const current = source && state.board.elements.find(item => item.id === source.id);
+    if (current?.type === 'text' || current?.type === 'shape') return current;
+    if (source?.type === 'text' || source?.type === 'shape') return source;
+    return { color: target === 'stikyNote' ? STIKY_NOTE_TEXT_COLOR : state.style.color };
   }, changed);
-  const textarea = target === 'stikyNote' ? document.createElement('textarea') : null;
-  if (textarea) {
-    textarea.rows = 1;
-    textarea.value = text;
-    textarea.setAttribute('aria-label', 'Текст липкого стикера');
-    textarea.addEventListener('input', changed);
-  }
-  const field: HTMLElement = rich?.el ?? textarea!;
+  const field: HTMLElement = rich.el;
+  if (target === 'stikyNote') field.setAttribute('aria-label', 'Текст липкого стикера');
   if (target === 'shape') field.setAttribute('aria-label', 'Надпись фигуры');
   field.spellcheck = false;
   field.className = target === 'text' ? 'inplace-edit' : 'inplace-edit ' + target;
@@ -439,14 +449,10 @@ export function beginTextEdit(opts: { el?: TextEl | StikyNoteEl | ShapeEl; at?: 
     setSelection([el.id]);
   }
   document.getElementById('overlay')!.appendChild(field);
-  editing = { el, at: opts.at ?? null, target, field, textarea, rich, size: TEXT_SIZE };
+  editing = { el, at: opts.at ?? null, target, field, rich, size: TEXT_SIZE };
   positionEditor();
   changed();
   if (rich) rich.focus();
-  if (textarea) {
-    textarea.focus();
-    textarea.setSelectionRange(text.length, text.length);
-  }
   field.addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.isComposing || e.keyCode === 229) return;
@@ -525,10 +531,10 @@ function syncLiveText(): void {
   } else if (e.target === 'text') {
     state.liveText = draftTextBlock(e);
   } else if (e.el) {
-    state.liveText = { ...editedEl<StikyNoteEl>(e), text: e.textarea!.value };
+    state.liveText = { ...editedEl<StikyNoteEl>(e), text: e.rich!.text, runs: e.rich!.style.runs };
   } else {
     const n = state.liveStikyNote;
-    state.liveText = n ? { id: '', type: 'stikyNote', ...n, text: e.textarea!.value } : null;
+    state.liveText = n ? { id: '', type: 'stikyNote', ...n, text: e.rich!.text, runs: e.rich!.style.runs } : null;
   }
 }
 
@@ -626,15 +632,16 @@ export function closeEditor(commit: boolean): void {
     } else update();
     return;
   }
-  const text = e.textarea!.value.replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
-  if (cur?.type === 'stikyNote') commitEditorChange(cur, text || cur.text === '' ? { ...cur, text } : null);
-  else if (liveStikyNote && text) addElement({ id: uid(), type: 'stikyNote', ...liveStikyNote, text });
+  const text = e.rich!.text.replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
+  const runs = remapRuns(e.rich!.style.runs, e.rich!.text, text);
+  if (cur?.type === 'stikyNote') commitEditorChange(cur, text || cur.text === '' ? { ...cur, text, runs } : null);
+  else if (liveStikyNote && text) addElement({ id: uid(), type: 'stikyNote', ...liveStikyNote, text, runs });
   else update();
 }
 
 function commitEditorChange(cur: TextEl | ShapeEl | StikyNoteEl, next: TextEl | ShapeEl | StikyNoteEl | null): void {
   if (next && cur.text === next.text && (
-    cur.type === 'stikyNote' || (next.type !== 'stikyNote' && cur.color === next.color
+    (cur.type === 'stikyNote' && next.type === 'stikyNote' && JSON.stringify(cur.runs) === JSON.stringify(next.runs)) || (cur.type !== 'stikyNote' && next.type !== 'stikyNote' && cur.color === next.color
       && TEXT_FLAGS.every(key => !!cur[key] === !!next[key])
       && JSON.stringify(cur.runs) === JSON.stringify(next.runs))
   )) { update(); return; }
@@ -824,7 +831,7 @@ export function closeCtxPanel(): void {
 }
 
 function openCtxPanel(kind: CtxKind, source: CtxSource): void {
-  if (kind === 'style') styleColorTab = source === 'quick' && editing?.target === 'shape' ? 'text' : 'border';
+  if (kind === 'style') { styleColorTab = source === 'quick' && editing?.target === 'shape' ? 'text' : 'border'; textColorMode = 'text'; }
   // пристыкованное место одно, а вид панели не дублируется
   closeCtxPanel();
   const same = panelOf(kind);
@@ -1276,13 +1283,35 @@ function buildStylePanel(cp: CtxPanel): void {
       button.textContent = label;
       button.className = tab === styleColorTab ? 'active' : '';
       button.setAttribute('aria-pressed', String(tab === styleColorTab));
-      button.addEventListener('click', () => { styleColorTab = tab; rebuildPanel(cp); });
+      button.addEventListener('click', () => { styleColorTab = tab; textColorMode = 'text'; rebuildPanel(cp); });
+      tabs.appendChild(button);
+    }
+    p.appendChild(tabs);
+  }
+  const textColors = cp.source === 'quick' && (editing?.target === 'text' || editing?.target === 'stikyNote' || (editing?.target === 'shape' && styleColorTab === 'text') || (!editing && selected.length > 0 && selected.every(e => e.type === 'text')));
+  if (textColors) {
+    const tabs = document.createElement('div');
+    tabs.className = 'ctx-color-tabs';
+    for (const [mode, label] of [['text', 'Цвет текста'], ['background', 'Выделение']] as const) {
+      const button = document.createElement('button');
+      button.textContent = label;
+      button.classList.toggle('active', textColorMode === mode);
+      button.setAttribute('aria-pressed', String(textColorMode === mode));
+      button.addEventListener('click', () => { textColorMode = mode; rebuildPanel(cp); });
       tabs.appendChild(button);
     }
     p.appendChild(tabs);
   }
   const scroll = document.createElement('div');
   scroll.className = 'ctx-scroll';
+  if (textColors && textColorMode === 'background') {
+    const clear = document.createElement('button');
+    clear.className = 'ctx-fill-clear';
+    clear.textContent = 'Без выделения';
+    clear.classList.toggle('active', !currentPanelColor());
+    clear.addEventListener('click', () => { chooseColor(''); rebuildPanel(cp); });
+    scroll.appendChild(clear);
+  }
   if (hasFill && styleColorTab === 'fill') {
     const clear = document.createElement('button');
     clear.className = 'ctx-fill-clear';
@@ -1998,7 +2027,7 @@ function updateQuickMenu(): void {
   if (fontEdit && !qm.hidden) { positionQuickMenu(); return; }
   const selEls = state.board.elements.filter(e => state.selection.has(e.id));
   // при вводе текста меню остаётся (у нового текста — над редактором); у липкого стикера — нет: оформлять нечего
-  if (state.view !== 'board' || (selEls.length === 0 && !editingNewText()) || editing?.target === 'stikyNote') {
+  if (state.view !== 'board' || (selEls.length === 0 && !editingNewText() && editing?.target !== 'stikyNote')) {
     qm.hidden = true;
     return;
   }
@@ -2019,7 +2048,7 @@ function updateQuickMenu(): void {
   // цвет и толщина — одна кнопка и одна панель; толщина — только для «линейных» элементов и рамок картинок
   const hasInk = selEls.some(e => e.type === 'stroke' || e.type === 'shape' || e.type === 'poly' || e.type === 'solid' || e.type === 'image');
   // у задания нет ни цвета, ни толщины: кнопка «Цвет» ничего бы не делала
-  if (editingNewText() || !selEls.every(e => e.type === 'task')) {
+  if (editingNewText() || editing?.target === 'stikyNote' || !selEls.every(e => e.type === 'task')) {
     const sBtn = document.createElement('button');
     sBtn.className = 'qm-btn qm-style' + (ctxOpenFrom('style', 'quick') ? ' active' : '');
     sBtn.dataset.ctx = 'style';
@@ -2150,7 +2179,7 @@ function updateQuickMenu(): void {
 
 /** Где на экране то, над чем стоит меню: выделенное или (у нового текста) редактор. */
 function quickMenuTarget(wr: DOMRect): { sx: number; sy: number; sw: number; topGap: number } | null {
-  if (editing && editingNewText()) {
+  if (editing && (editingNewText() || editing.target === 'stikyNote')) {
     const r = editing.field.getBoundingClientRect();
     return { sx: r.left - wr.left, sy: r.top - wr.top, sw: r.width, topGap: 10 };
   }

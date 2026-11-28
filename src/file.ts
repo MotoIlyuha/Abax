@@ -72,7 +72,7 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
   },
   stikyNote: {
     req: { x: isNum, y: isNum, w: isNum, h: isNum, text: isStr, color: isStr },
-    opt: { baseId: baseIdCheck },
+    opt: { baseId: baseIdCheck, runs: Array.isArray },
   },
   image: {
     req: { x: isNum, y: isNum, w: isNum, h: isNum, src: isStr },
@@ -139,7 +139,7 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     if (!pts) return null;
     out.pts = pts;
   }
-  if ((raw.type === 'text' || raw.type === 'shape') && 'runs' in out) {
+  if ((raw.type === 'text' || raw.type === 'shape' || raw.type === 'stikyNote') && 'runs' in out) {
     const runs = sanitizeRuns(out.runs, isStr(out.text) ? out.text.length : 0);
     if (runs) out.runs = runs;
     else delete out.runs;

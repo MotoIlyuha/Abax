@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearRunField, normalizeRuns, remapRuns, sanitizeRuns, styledSegments } from '../../src/text-runs';
+import { clearRunField, formatRange, normalizeRuns, remapRuns, sanitizeRuns, styledSegments } from '../../src/text-runs';
 import { parseClipboardHtml } from '../../src/paste-text';
 import { sanitizeElement } from '../../src/file';
 
@@ -20,9 +20,20 @@ describe('фрагменты текста', () => {
   it('styledSegments: отрезки наследуют стиль блока', () => {
     const segs = styledSegments({ bold: false, italic: true, color: '#111111', runs: [{ n: 2, bold: true, color: '#ff0000' }] }, 0, 5);
     expect(segs).toEqual([
-      { from: 0, to: 2, style: { bold: true, italic: true, underline: false, strike: false, color: '#ff0000' } },
-      { from: 2, to: 5, style: { bold: false, italic: true, underline: false, strike: false, color: '#111111' } },
+      { from: 0, to: 2, style: { bold: true, italic: true, underline: false, strike: false, color: '#ff0000', background: '' } },
+      { from: 2, to: 5, style: { bold: false, italic: true, underline: false, strike: false, color: '#111111', background: '' } },
     ]);
+  });
+
+  it('фон выделенного фрагмента сохраняется и снимается без изменения цвета текста', () => {
+    const base = { color: '#111111' };
+    const runs = formatRange(base, 5, 1, 4, { background: '#ffff00' });
+    expect(runs).toEqual([{ n: 1 }, { n: 3, background: '#ffff00' }]);
+    expect(formatRange({ ...base, runs }, 5, 2, 3, { background: '' })).toEqual([
+      { n: 1 }, { n: 1, background: '#ffff00' }, { n: 1 }, { n: 1, background: '#ffff00' },
+    ]);
+    const note = sanitizeElement({ id: 'n', type: 'stikyNote', x: 0, y: 0, w: 100, h: 100, text: 'abcde', color: '#fff', runs });
+    expect(note && 'runs' in note ? note.runs : null).toEqual(runs);
   });
 
   it('clearRunField снимает поле у всех фрагментов', () => {

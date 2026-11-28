@@ -232,3 +232,52 @@ test.describe('форматирование фрагмента', () => {
     });
   });
 });
+
+
+test('фон фрагмента текста сохраняется и отменяется', async ({ board, page }) => {
+  await startText(board, 'abcde');
+  const editor = page.getByRole('textbox', { name: 'Текст', exact: true });
+  await editor.press('Shift+ArrowLeft');
+  await editor.press('Shift+ArrowLeft');
+  await board.quickMenu.locator('.qm-style').click();
+  const panel = page.locator('.ctx-panel[data-kind="style"]');
+  await panel.getByRole('button', { name: 'Выделение', exact: true }).click();
+  await panel.locator('.ctx-swatches [data-c="#ff6464"]').click();
+  await expect(editor.getByText('de', { exact: true })).toHaveCSS('background-color', 'rgb(255, 100, 100)');
+  await editor.press('Enter');
+  expect((await board.elements())[0].runs).toEqual([{ n: 3 }, { n: 2, background: '#ff6464' }]);
+  await page.keyboard.press('Control+z');
+  expect(await board.count()).toBe(0);
+});
+
+
+test('фон фрагмента надписи фигуры не меняет цвет рамки', async ({ board, page }) => {
+  const rect = await board.rect(400, 300, 640, 460);
+  await page.keyboard.type('abcde');
+  const editor = page.getByRole('textbox', { name: 'Надпись фигуры' });
+  await editor.press('Shift+ArrowLeft');
+  await editor.press('Shift+ArrowLeft');
+  await board.quickMenu.locator('.qm-style').click();
+  const panel = page.locator('.ctx-panel[data-kind="style"]');
+  await panel.getByRole('button', { name: 'Выделение', exact: true }).click();
+  await panel.locator('.ctx-swatches [data-c="#ff6464"]').click();
+  await editor.press('Enter');
+  expect((await board.elements())[0]).toMatchObject({ color: rect.color, runs: [{ n: 3 }, { n: 2, background: '#ff6464' }] });
+});
+
+test('фон фрагмента стикера сохраняется при повторном открытии', async ({ board, page }) => {
+  await board.tool('n');
+  await board.click({ x: 500, y: 400 });
+  await page.keyboard.type('abcde');
+  const editor = page.getByRole('textbox', { name: 'Текст липкого стикера' });
+  await editor.press('Shift+ArrowLeft');
+  await editor.press('Shift+ArrowLeft');
+  await board.quickMenu.locator('.qm-style').click();
+  const panel = page.locator('.ctx-panel[data-kind="style"]');
+  await panel.getByRole('button', { name: 'Выделение', exact: true }).click();
+  await panel.locator('.ctx-swatches [data-c="#ff6464"]').click();
+  await editor.press('Enter');
+  expect((await board.elements())[0].runs).toEqual([{ n: 3 }, { n: 2, background: '#ff6464' }]);
+  await board.dblclick({ x: 500, y: 400 });
+  await expect(editor.getByText('de', { exact: true })).toHaveCSS('background-color', 'rgb(255, 100, 100)');
+});

@@ -319,12 +319,16 @@ function drawStyledLine(ctx: CanvasRenderingContext2D, el: TextStyle, text: stri
   for (const { from, to, style } of styledSegments(el, start, start + text.length)) {
     const part = text.slice(from - start, to - start);
     ctx.font = TEXT_FONT(size, style.bold, style.italic);
+    const width = ctx.measureText(part).width;
+    if (style.background) {
+      ctx.fillStyle = style.background;
+      ctx.fillRect(x, y - size * (ctx.textBaseline === 'middle' ? 0.625 : 1), width, size * 1.25);
+    }
     // Некорректный Canvas-цвет оставляет прежний fillStyle.
     ctx.fillStyle = '#000000';
     ctx.fillStyle = el.color;
     ctx.fillStyle = style.color;
     ctx.fillText(part, x, y);
-    const width = ctx.measureText(part).width;
     const thickness = Math.max(0.75, size / 16);
     const middle = ctx.textBaseline === 'middle';
     if (style.underline) ctx.fillRect(x, y + size * (middle ? 0.37 : 0.09), width, thickness);
@@ -467,12 +471,11 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
       ctx.beginPath();
       ctx.rect(el.x, el.y, el.w, el.h);
       ctx.clip();
-      ctx.font = TEXT_FONT(STIKY_NOTE_FONT);
-      ctx.fillStyle = STIKY_NOTE_TEXT_COLOR;
       const lh = STIKY_NOTE_FONT * 1.35;
-      const lines = c.lines ?? [];
-      for (let i = 0; i < lines.length; i++) {
-        ctx.fillText(lines[i], el.x + STIKY_NOTE_PAD, el.y + STIKY_NOTE_PAD + STIKY_NOTE_FONT + i * lh);
+      const block = { text: el.text, runs: el.runs, color: STIKY_NOTE_TEXT_COLOR, size: STIKY_NOTE_FONT, w: el.w - STIKY_NOTE_PAD * 2 };
+      const spans = textSpans(block);
+      for (let i = 0; i < spans.length; i++) {
+        drawStyledLine(ctx, block, spans[i].text, spans[i].start, STIKY_NOTE_FONT, el.x + STIKY_NOTE_PAD, el.y + STIKY_NOTE_PAD + STIKY_NOTE_FONT + i * lh);
       }
       ctx.restore();
       break;
