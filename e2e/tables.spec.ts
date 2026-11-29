@@ -22,3 +22,21 @@ test('создание таблицы, правка ячейки, оформле
   await page.keyboard.press('Control+z');
   expect((await read()).rows).toHaveLength(3);
 });
+
+test('блокировка защищает таблицу от правки, перемещения и удаления', async ({page,board}) => {
+  await board.tool('j');
+  await board.click({x:240,y:300});
+  await page.getByRole('button',{name:'Действия с диапазоном'}).click();
+  await page.getByRole('button',{name:'Заблокировать таблицу',exact:true}).click();
+  await page.keyboard.press('Escape');
+  await board.drag([{x:300,y:300},{x:340,y:340}]);
+  await page.keyboard.press('Delete');
+  const t = (await board.elements())[0];
+  expect(t).toMatchObject({type:'table', locked:true,x:240,y:300,cells:{}});
+  await board.click({x:270,y:330},{button:'right'});
+  await page.getByRole('button',{name:'Разблокировать таблицу'}).click();
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Правка');
+  await page.keyboard.press('Tab');
+  expect(Object.values(((await board.elements())[0] as TableEl).cells)[0].text).toBe('Правка');
+});

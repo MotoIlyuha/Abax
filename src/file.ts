@@ -52,7 +52,7 @@ const COMMON_OPTIONAL: Record<string, Check> = {
 
 /** Обязательные и необязательные поля известных элементов: имя → проверка. */
 const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Check> }> = {
-  table: { req: { x: isNum, y: isNum }, opt: { radius: v => isNum(v) && v >= 0 } },
+  table: { req: { x: isNum, y: isNum }, opt: { radius: v => isNum(v) && v >= 0, locked: isBool } },
   stroke: {
     req: { tool: v => v === 'pen' || v === 'highlighter', color: isStr, width: isNum },
     opt: { opacity: isNum, baseId: baseIdCheck },

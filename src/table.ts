@@ -26,6 +26,7 @@ export interface TableEl extends BaseEl {
   cells: Record<string, TableCell>;
   merges: CellRange[];
   radius?: number;
+  locked?: boolean;
 }
 export type TableAxis = 'rows' | 'columns';
 export const MAX_TABLE_CELLS = 100_000;

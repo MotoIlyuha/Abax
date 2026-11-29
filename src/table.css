@@ -1,5 +1,5 @@
 .table-ui { position: fixed; inset: 0; pointer-events: none; z-index: 12; }
-.table-ui[hidden], .table-popup[hidden] { display: none; }
+.table-ui[hidden], .table-popup[hidden], .table-bar[hidden] { display: none; }
 .table-range, .table-current, .table-editor, .table-mark, .table-bar, .table-popup { position: absolute; box-sizing: border-box; }
 .table-range { background: rgb(66 133 235 / 8%); border: 1px solid #4989e5; }
 .table-current { border: 2px solid #4989e5; }

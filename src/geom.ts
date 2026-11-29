@@ -543,7 +543,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
       }
       return out;
     }
-    case 'table': return boxHandles(elementAABB(el), zoom, 0);
+    case 'table': return el.locked ? [] : boxHandles(elementAABB(el), zoom, 0);
     case 'stikyNote':
     case 'task': {
       // липкий стикер и задание масштабируются за края и углы, без поворота

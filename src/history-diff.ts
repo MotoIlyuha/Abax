@@ -55,6 +55,7 @@ const STIKY_NOTE = noun('липкий стикер', 'липких стикер�
 const IMAGE = noun('изображение', 'изображения', 'изображений', 'n');
 const PAGE_LINK = noun('страница на холсте', 'страницы на холсте', 'страниц на холсте', 'f');
 const SOLID = noun('тело', 'тела', 'тел', 'n');
+const TABLE = noun('таблица', 'таблицы', 'таблиц', 'f');
 const TASK = noun('задание', 'задания', 'заданий', 'n');
 
 /** Как называется элемент в подписи истории (по типу и виду). */
@@ -67,6 +68,7 @@ function nounOf(el: Element): Noun {
     case 'stikyNote': return STIKY_NOTE;
     case 'image': return el.page ? PAGE_LINK : IMAGE;
     case 'solid': return SOLID_NOUNS[el.solid] ?? SOLID;
+    case 'table': return TABLE;
     case 'task': return TASK;
     default: return OBJECT;
   }

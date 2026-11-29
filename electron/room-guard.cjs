@@ -32,6 +32,9 @@ const isForeign = (el, who) => !who.privileged && el.by !== (who.principal || un
 
 /** Элемент от участника поверх известного хабу; null — правка отклонена (зеркало guardElementPut). */
 function guardElementPut(known, incoming, who) {
+  if (known?.type === 'table' && known.locked) {
+    if (incoming.type !== 'table' || !same({ ...known, locked: undefined }, { ...incoming, locked: undefined, by: known.by })) return null;
+  }
   if (who.privileged) {
     if (!known) return incoming;
     const merged = isTask(known) && isTask(incoming) ? tasks.mergeHostTask(known, incoming) : incoming;
@@ -76,7 +79,7 @@ function guardPatch(known, patch, who) {
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
-      if (guarded && k && isForeign(k, who)) refused.ids.push(op.id);
+      if (k && ((k.type === 'table' && k.locked) || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;
@@ -108,11 +111,11 @@ function guardPageReplace(known, incoming, who) {
       if (k) els.push(k);
     }
   }
-  if (guarded) {
+  if (guarded || known.elements.some(e => e.type === 'table' && e.locked)) {
     const present = new Set(els.map(e => e.id));
     for (let i = 0; i < known.elements.length; i++) {
       const k = known.elements[i];
-      if (present.has(k.id) || !isForeign(k, who)) continue;
+      if (present.has(k.id) || (!(k.type === 'table' && k.locked) && !(guarded && isForeign(k, who)))) continue;
       refused = true;
       let at = 0;
       for (let j = i - 1; j >= 0; j--) {
@@ -123,7 +126,7 @@ function guardPageReplace(known, incoming, who) {
       present.add(k.id);
     }
     const want = foreignOrder(known.elements, who);
-    if (!sameList(foreignOrder(els, who), want)) {
+    if (guarded && !sameList(foreignOrder(els, who), want)) {
       refused = true;
       const queue = want.map(id => byId.get(id));
       for (let i = 0; i < els.length; i++) if (isForeign(els[i], who)) els[i] = queue.shift();

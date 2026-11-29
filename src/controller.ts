@@ -723,6 +723,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       if (activeTool() === 'select' && e.button === 0 && state.linkMode === null && canCopyCurrentBoard()) {
         const at = toScene(lp.x, lp.y);
         const picked = topHit(at.x, at.y);
+        if (picked?.type === 'table' && tableUI.pointer(picked, at.x, at.y, e)) return;
         setSelection(picked ? expandSelectionWithGroups(new Set([picked.id])) : []);
       }
       return;

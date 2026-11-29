@@ -394,8 +394,11 @@ export function jumpToHistory(index: number): void {
 
 // ----- Мутации сцены (элементы заменяются, никогда не правятся на месте) -----
 
-export function replaceElements(next: Element[]): void {
+export function replaceElements(next: Element[], unlockingTable?: string): void {
   const before = state.board.elements;
+  if (before.some(e => e.type === 'table' && e.locked && e.id !== unlockingTable)) {
+    next = preserveForeign(next, before, e => e.type !== 'table' || !e.locked || e.id === unlockingTable);
+  }
   // Закреплённые объекты сохраняют относительный порядок внутри своих областей.
   state.board.elements = [
     ...next.filter(e => e.layerPin === 'bottom'),
@@ -417,7 +420,8 @@ export function confirmElementDeletion(ids: ReadonlySet<string>): boolean {
 }
 
 export function deleteSelected(): boolean {
-  if (state.selection.size === 0 || !confirmElementDeletion(state.selection)) return false;
+  if (state.selection.size === 0 || selectedElements().some(e => e.type === 'table' && e.locked) ||
+      !confirmElementDeletion(state.selection)) return false;
   pushHistory(state.board.elements);
   replaceElements(state.board.elements.filter(e => !state.selection.has(e.id)));
   state.selection = new Set();

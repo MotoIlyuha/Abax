@@ -98,7 +98,7 @@ export class TableUI {
     const t = state.board.elements.find(e => e.id === this.id);
     return t?.type === 'table' ? t : null;
   }
-  private allowed(t: TableEl) { return canEditBoard() && canTouchElement(t); }
+  private allowed(t: TableEl) { return canEditBoard() && canTouchElement(t) && !t.locked; }
   write(t: TableEl | null) {
     const current = this.table;
     if (!current || !this.allowed(current)) return;
@@ -223,14 +223,24 @@ export class TableUI {
   }
   private menu(kind: string) {
     const t = this.table;
-    if (!t || !this.allowed(t)) return;
+    if (!t || !canEditBoard() || !canTouchElement(t)) return;
     this.popupKind = kind;
     this.popup.replaceChildren();
     this.popup.hidden = false;
     const b = (title: string, run: () => void) => this.popup.append(button(title, title, run));
     const r = this.range;
     const first = t.cells[cellKey(t, r.top, r.left)] ?? { text: '' };
-    if (kind === 'actions') {
+    if (t.locked) {
+      b('Разблокировать таблицу', () => {
+        if (this.table !== t || !canEditBoard() || !canTouchElement(t)) return;
+        const { locked: _locked, ...next } = t;
+        pushHistory(state.board.elements);
+        replaceElements(state.board.elements.map(el => el.id === t.id ? next : el), t.id);
+        this.popup.hidden = true;
+        this.draw();
+      });
+    } else if (kind === 'actions') {
+      b('Заблокировать таблицу', () => this.write({ ...t, locked: true }));
       b('Вставить строку выше', () => this.insert('rows', r.top));
       b('Вставить строку ниже', () => this.insert('rows', r.bottom + 1));
       b('Вставить столбец слева', () => this.insert('columns', r.left));
@@ -378,7 +388,13 @@ export class TableUI {
     const left = sx(t.x) - 16, top = sy(t.y) - 16;
     const x = sx(box.x), y = sy(box.y), w = box.w * z, h = box.h * z;
     const positions = [[left, y], [left, y+h], [x, top], [x+w, top], [left, y+h/2], [x+w/2, top], [left, top]];
-    this.controls.forEach((el, i) => frame(el, positions[i][0], positions[i][1]));
+    const editable = this.allowed(t);
+    this.controls.forEach((el, i) => {
+      el.hidden = i < 4 && !editable;
+      frame(el, positions[i][0], positions[i][1]);
+    });
+    this.bar.hidden = !canEditBoard() || !canTouchElement(t);
+    for (const [i, el] of Array.from(this.bar.children).entries()) (el as HTMLButtonElement).hidden = !editable && i < 4;
     const bx = Math.max(8, Math.min(window.innerWidth - this.bar.offsetWidth - 8, x + w / 2 - this.bar.offsetWidth / 2));
     const by = Math.max(8, top - this.bar.offsetHeight - 16);
     frame(this.bar, bx, by);
