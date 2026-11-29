@@ -1,4 +1,4 @@
-import type { TableEl } from './table';
+import type { TableEl } from './model';
 
 const fields = ['rows', 'columns', 'merges', 'x', 'y', 'radius', 'groupId', 'layerPin', 'locked'] as const;
 type Field = typeof fields[number];

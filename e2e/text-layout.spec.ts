@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import type { TableEl } from '../src/table';
+import type { TableEl } from '../src/tables/model';
 
 for (const target of ['text', 'shape', 'stikyNote', 'table'] as const) {
   test('общие настройки текста сохраняются для ' + target, async ({ board, page }) => {

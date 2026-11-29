@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { cellKey, createTable, mergeCells, singleCell } from '../../src/table';
-import { pasteRange, readTableClipboard, readTSV, wholeTable, writeTableClipboard } from '../../src/table-clipboard';
+import { cellKey, createTable, mergeCells, singleCell, wholeTable } from '../../src/tables/model';
+import { pasteRange, readTableClipboard, readTSV, writeTableClipboard } from '../../src/tables/clipboard';
 
 let id = 0;
 const uid = () => String(++id);

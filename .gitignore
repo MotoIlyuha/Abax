@@ -25,3 +25,6 @@ dist-admin/
 /SPEC_CHAT.md
 /SPEC_COMMENTS.md
 /TASKS.md
+
+# Результат сборки каталога компонентов
+storybook-static/

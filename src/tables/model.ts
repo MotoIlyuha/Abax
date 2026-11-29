@@ -1,4 +1,4 @@
-import type { BaseEl, TextLayoutStyle, TextAlign, TextRun, TextVAlign } from './types';
+import type { BaseEl, TextLayoutStyle, TextAlign, TextRun, TextVAlign } from '../types';
 
 export interface TableBand { id: string; size: number }
 export interface TableCell extends TextLayoutStyle {
@@ -43,6 +43,9 @@ export function createTable(id: string, x: number, y: number, nextId: () => stri
 
 export function cellKey(table: TableEl, row: number, column: number): string {
   return table.rows[row].id + ':' + table.columns[column].id;
+}
+export function wholeTable(table: TableEl): CellRange {
+  return { top: 0, left: 0, bottom: table.rows.length - 1, right: table.columns.length - 1 };
 }
 export function singleCell(row: number, column: number): CellRange {
   return { top: row, bottom: row, left: column, right: column };

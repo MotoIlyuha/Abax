@@ -8,7 +8,7 @@ import { requireUser } from './auth';
 import { activeCount, getActiveProject, getProjectRow, ownerPlanOf, projectOf, writeProject } from './projects';
 import { HttpError, type Ctx, type Router } from './router';
 import { lessonOf, lessonsOf, saveLesson } from './tutor-calendar';
-import { allStudents, mutation, saveStudent, studentOf } from './tutor-students';
+import { allStudents, mutation, saveStudent, studentOf } from './tutor-store';
 import { activeAliasOf, linkInviteOf } from './invites';
 import { inviteUrl, newToken } from './invite-routes';
 

@@ -1,5 +1,5 @@
-import { initTableUI, tableUI } from './table-ui';
-import { createTable } from './table';
+import { initTableUI, tableUI } from './tables/ui';
+import { createTable } from './tables/model';
 import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
 import type { Camera, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
@@ -18,7 +18,6 @@ import {
 import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
-import { cursorCss } from './cursors';
 import { myCursorId, onProfileChange } from './profile';
 import { fxForget, fxMove } from './cursor-fx';
 import { settingsDialogOpen } from './settings-dialog';
@@ -34,14 +33,14 @@ import { fitSolid, SOLID_CLICK_SIZE, solidKeepsAspect } from './solid';
 import { spreadElements, spreadTargets } from './spread';
 import {
   addDraftFromKey, addPageFromKey, beginTextEdit, canEditBoard, closeEditor, copySelectionAsImage, duplicateSelection, editTaskElement, exportPng, fitContent, openAllSettings, openPageLink,
-  placeStikyNote, saveNow, selectedTextShape, switchToPage, switchPageForDrag, toggleTextFlag, togglePages,
+  placeStikyNote, saveNow, selectedTextShape, switchToPage, switchPageForDrag, toggleTextFlag, togglePages, insideTextMenus, updateQuickMenu, syncStylePanelSelection,
 } from './app';
 import { DRAFT_KEY, comboFromEvent, pageNumberFromEvent } from './hotkeys';
 import { devModeEnabled, devPlanStep, limitsEnforced, setLimitsEnforced, setUserPlan, userPlan } from './plan';
 import { PLAN_TITLES } from './billing';
 import { showToast } from './about';
 import { canAnnotate, commentAt } from './comments-ui';
-import { COMMENT_TOOL_PATHS, ERASER_PATHS, ERASER_TIP } from './icons';
+import { cursorFor } from './tool-cursor';
 import { TOOL_DEFS, toolByKey } from './toolbar';
 import {
   arrowDirection, arrowStep, isArrowKey, NUDGE_FAST, NUDGE_HOLD_MS, NUDGE_SPEED, NUDGE_STEP, NUDGE_STEP_FAST,
@@ -51,32 +50,6 @@ const SELECT_TOL = 6; // px экрана
 const HANDLE_HIT_PX = 8;
 const POLY_SNAP_PX = 14; // радиус примагничивания к первой точке
 const OBJECT_ERASE_PX = 2; // радиус объектного ластика, px экрана
-/** Курсор объектного ластика — его иконка; белая подложка видна и на тёмном, стирает кончик. */
-const ERASER_CURSOR = (() => {
-  const paths = ERASER_PATHS.map(d => `<path d="${d}"/>`).join('');
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">'
-    + `<g fill="#fff" stroke="#fff" stroke-width="4">${paths}</g><g stroke="#1f2329" stroke-width="1.8">${paths}</g></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${ERASER_TIP.x} ${ERASER_TIP.y}, crosshair`;
-})();
-const COMMENT_CURSOR = (() => {
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">'
-    + `<g stroke="#fff" stroke-width="4">${COMMENT_TOOL_PATHS}</g><g stroke="#1f2329" stroke-width="1.8">${COMMENT_TOOL_PATHS}</g></svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
-})();
-const CURSORS: Record<ToolId, string> = {
-  table: 'crosshair',
-  comment: COMMENT_CURSOR,
-  select: 'default', pen: 'crosshair', highlighter: 'crosshair', eraser: ERASER_CURSOR, partEraser: 'none',
-  pan: 'grab', text: 'text', stikyNote: 'crosshair', task: 'default', spread: 'row-resize', rect: 'crosshair',
-  ellipse: 'crosshair', triangle: 'crosshair', line: 'crosshair', arrow: 'crosshair', poly: 'crosshair',
-  laser: 'none', fadePen: 'crosshair', flash: 'default',
-  cube: 'crosshair', box: 'crosshair', prism: 'crosshair', pyramid: 'crosshair', truncPyramid: 'crosshair',
-  cylinder: 'crosshair', cone: 'crosshair', truncCone: 'crosshair', sphere: 'crosshair',
-};
-/** Курсор инструмента над холстом: у «Выделения» — персональный курсор пользователя (SPEC_NIGHT4 §4). */
-function cursorFor(tool: ToolId): string {
-  return tool === 'select' ? cursorCss(myCursorId()) : CURSORS[tool];
-}
 const MOVE_THRESHOLD_PX = 3;
 const INK_HOLD_MS = 500;
 const INK_HOLD_SLOP_PX = 3;
@@ -135,7 +108,14 @@ interface InkHold {
 }
 
 export function initController(canvas: HTMLCanvasElement): void {
-  initTableUI(canvas);
+  initTableUI(canvas, {
+    canEditBoard,
+    insideTextMenus,
+    refreshBoardMenus() {
+      updateQuickMenu();
+      syncStylePanelSelection();
+    },
+  });
   const pointers = new Map<number, Ptr>();
   let gesture: { dist: number; mx: number; my: number; cam: Camera } | null = null;
   let penDown = false;

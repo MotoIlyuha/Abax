@@ -246,10 +246,13 @@ test.describe('окно «Все настройки»', () => {
     await expect(about.locator('.sd-about-name')).toHaveText('Abaxἄβαξ');
     await expect(about.locator('.sd-about-logo')).toHaveJSProperty('naturalWidth', 256);
     await expect(about.locator('.sd-about-version')).toHaveText(/^Версия \d+\.\d+\.\d+$/);
-    const links = about.locator('a.sd-about-link');
-    await expect(links).toHaveCount(2);
-    await expect(links.first()).toHaveAttribute('href', 'https://github.com/MotoIlyuha/Abax');
-    await expect(links.first()).toHaveAttribute('target', '_blank');
+    const source = about.getByRole('link', { name: 'Исходный код на GitHub' });
+    await expect(source).toHaveAttribute('href', 'https://github.com/MotoIlyuha/Abax');
+    await expect(source).toHaveAttribute('target', '_blank');
+    await expect(about.getByRole('link', { name: 'Сообщить о проблеме' }))
+      .toHaveAttribute('href', 'https://github.com/MotoIlyuha/Abax/issues');
+    await expect(about.getByRole('link', { name: 'Контакты и реквизиты' }))
+      .toHaveAttribute('href', /\/contacts\/index\.html$/);
   });
 
   test('«О проекте»: если нажать и задержать логотип, всплывает тост', async ({ page }) => {

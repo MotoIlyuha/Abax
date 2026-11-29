@@ -1,6 +1,18 @@
 import { expect, it, vi } from 'vitest';
-import { cellKey, createTable, mergeCells } from '../../src/table';
-import { drawTable } from '../../src/table-layout';
+import { cellKey, createTable, mergeCells } from '../../src/tables/model';
+import { drawTable } from '../../src/tables/render';
+import { tableLayout } from '../../src/tables/geometry';
+
+it('рассчитывает координаты и определяет ячейку без зависимости от Canvas', () => {
+  let id = 0;
+  const table = createTable('table', 10, 20, () => String(++id), 2, 2);
+  table.columns[0].size = 100;
+  table.rows[1].size = 80;
+  const layout = tableLayout(table);
+  expect(layout.rect({ top: 0, left: 0, bottom: 1, right: 1 })).toEqual({ x: 10, y: 20, w: 340, h: 140 });
+  expect(layout.locate(110, 80)).toEqual({ top: 1, bottom: 1, left: 1, right: 1 });
+  expect(layout.locate(350, 160)).toBeNull();
+});
 
 it('рисует дуги рамками четырёх угловых ячеек с учётом объединений', () => {
   let id = 0;

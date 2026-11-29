@@ -1,4 +1,4 @@
-import type { TableEl } from './table';
+import type { TableEl } from './tables/model';
 import type { TaskIllustration } from './task-illustration';
 
 /** Стереометрические тела (id инструмента совпадает с видом тела). */

@@ -1,15 +1,15 @@
-import { fontFamily } from './text-layout-style';
-import type { TextLayoutStyle } from './types';
-import { canEditBoard, insideTextMenus, updateQuickMenu, syncStylePanelSelection } from './app';
-import { GRIP_ICON, ICONS, svg } from './icons';
-import { showToast } from './about';
-import { onBoardFrame } from './renderer';
-import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from './state';
-import { RichTextEditor } from './rich-text-editor';
-import { clearRunField, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
-import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, moveBands, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
-import { drawTable, tableLayout } from './table-layout';
-import { tableTextLines } from './table-text';
+import { fontFamily } from '../text-layout-style';
+import type { TextLayoutStyle } from '../types';
+import { GRIP_ICON, ICONS, svg } from '../icons';
+import { showToast } from '../about';
+import { onBoardFrame } from '../renderer';
+import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from '../state';
+import { RichTextEditor } from '../rich-text-editor';
+import { clearRunField, styledSegments, TEXT_FLAGS, type TextFlag } from '../text-runs';
+import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, moveBands, singleCell, splitCells, wholeTable, type CellRange, type TableAxis, type TableCell, type TableEl } from './model';
+import { drawTable } from './render';
+import { tableLayout } from './geometry';
+import { tableTextLines } from './text';
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '') {
   const el = document.createElement(tag);
@@ -49,9 +49,15 @@ export function fitTableText(table: TableEl, range: CellRange): TableEl {
 
 export type TableColorField = 'fill' | 'border' | 'color' | 'background';
 
+interface TableUIOptions {
+  canEditBoard: () => boolean;
+  insideTextMenus: (target: EventTarget | null) => boolean;
+  refreshBoardMenus: () => void;
+}
+
 export let tableUI: TableUI;
-export function initTableUI(canvas: HTMLCanvasElement) {
-  tableUI = new TableUI(canvas);
+export function initTableUI(canvas: HTMLCanvasElement, options: TableUIOptions) {
+  tableUI = new TableUI(canvas, options);
 }
 
 export class TableUI {
@@ -79,7 +85,7 @@ export class TableUI {
   private dragPreview = node('canvas', 'table-drag-preview');
   private popupTable: TableEl | null = null;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(private canvas: HTMLCanvasElement, private options: TableUIOptions) {
     const mark = (label: string, title: string, click: () => void) => {
       const el = button(label, title, click);
       el.className = 'table-mark';
@@ -122,7 +128,7 @@ export class TableUI {
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
     document.addEventListener('pointerdown', e => {
-      if (!this.layer.contains(e.target as Node) && !insideTextMenus(e.target)) {
+      if (!this.layer.contains(e.target as Node) && !this.options.insideTextMenus(e.target)) {
         this.closeEditor(true);
         this.popup.hidden = true;
       }
@@ -130,7 +136,7 @@ export class TableUI {
   }
 
   mountQuickMenu(menu: HTMLElement, table: TableEl, textControls: HTMLElement[]) {
-    if (!canEditBoard() || !canTouchElement(table)) return false;
+    if (!this.options.canEditBoard() || !canTouchElement(table)) return false;
     if (table.locked) { menu.append(this.moreButton); return true; }
     const range = this.range;
     const mergedCell = table.merges.some(m => m.top === range.top && m.bottom === range.bottom &&
@@ -364,7 +370,7 @@ export class TableUI {
     const t = state.board.elements.find(e => e.id === this.id);
     return t?.type === 'table' ? t : null;
   }
-  private allowed(t: TableEl) { return canEditBoard() && canTouchElement(t) && !t.locked; }
+  private allowed(t: TableEl) { return this.options.canEditBoard() && canTouchElement(t) && !t.locked; }
   write(t: TableEl | null, first = true) {
     const current = this.table;
     if (!current || !this.allowed(current)) return;
@@ -389,21 +395,19 @@ export class TableUI {
     this.resize = null;
     this.dropLine.hidden = this.dragPreview.hidden = true;
     this.popup.hidden = this.layer.hidden = true;
-    updateQuickMenu();
-    syncStylePanelSelection();
+    this.options.refreshBoardMenus();
   }
   private select(t: TableEl, range: CellRange, axis?: TableAxis | 'table') {
     this.selectionAxis = axis;
     this.selection = expandRange(t, range);
-    updateQuickMenu();
-    syncStylePanelSelection();
+    this.options.refreshBoardMenus();
     this.draw();
   }
   private selectWholeTable() {
     this.closeEditor(true);
     const table = this.table;
     if (!table) return;
-    this.activate(table, { top: 0, left: 0, bottom: table.rows.length - 1, right: table.columns.length - 1 }, 'table');
+    this.activate(table, wholeTable(table), 'table');
   }
   private extend(axis: TableAxis) {
     const t = this.table;
@@ -526,7 +530,7 @@ export class TableUI {
   }
   private menu() {
     const t = this.table;
-    if (!t || !canEditBoard() || !canTouchElement(t)) return;
+    if (!t || !this.options.canEditBoard() || !canTouchElement(t)) return;
     this.popupTable = t;
     this.popup.replaceChildren();
     this.popup.hidden = false;
@@ -534,7 +538,7 @@ export class TableUI {
     const r = this.range;
     if (t.locked) {
       b('Разблокировать таблицу', () => {
-        if (this.table !== t || !canEditBoard() || !canTouchElement(t)) return;
+        if (this.table !== t || !this.options.canEditBoard() || !canTouchElement(t)) return;
         const { locked: _locked, ...next } = t;
         pushHistory(state.board.elements);
         replaceElements(state.board.elements.map(el => el.id === t.id ? next : el), t.id);
@@ -637,7 +641,7 @@ export class TableUI {
     const r = this.selection;
     if (r.right >= t.columns.length || r.bottom >= t.rows.length) { this.activate(t); return; }
     if (!this.popup.hidden) {
-      if (!canEditBoard() || !canTouchElement(t)) this.popup.hidden = true;
+      if (!this.options.canEditBoard() || !canTouchElement(t)) this.popup.hidden = true;
       else if (this.popupTable !== t) { this.menu(); return; }
     }
     const layout = tableLayout(t), cam = state.camera, z = cam.zoom, rect = this.canvas.getBoundingClientRect();

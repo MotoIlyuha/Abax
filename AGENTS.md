@@ -13,17 +13,21 @@
    - `drawElementBody` в `src/renderer.ts`.
 4. **Безопасность (Strict CSP)**: никогда не используй `innerHTML` для данных пользователя или сетевых пакетов. Используй `document.createElement` и `textContent`.
 5. **Язык**: весь текст интерфейса и комментарии — на русском языке. В текстах интерфейса не используй длинное тире: заменяй его дефисом или перестраивай фразу.
-6. **Стили** — в `src/style.css`, разметка каркаса — в `index.html`.
+6. **Стили** подключаются через `src/style.css`. Стили таблиц находятся рядом с их кодом в `src/tables/style.css`. Разметка каркаса находится в `index.html`.
 
 ## 2. Команды проверки качества
 После каждого изменения запускай:
 - `npm run typecheck` — проверка типов фронтенда (`tsconfig.json`)
 - `npm run typecheck:tests` — проверка типов тестов (`tsconfig.test.json`)
 - `npm test` — все unit и серверные тесты (Vitest)
+- `npm run check:boundaries` — граница прямых импортов сервера
+- `npm run format:check` — формат файлов, подключённых к Prettier
 
-Задача НЕ считается выполненной, если хотя бы одна из этих трёх команд завершается с ошибкой. Сквозные тесты (`npm run test:e2e`, Playwright) — на последней задаче ночи и для затронутых спеков.
+Задача НЕ считается выполненной, если какая-либо из этих проверок завершается с ошибкой. Сквозные тесты (`npm run test:e2e`, Playwright) — на последней задаче ночи и для затронутых спеков.
 
 **Зависимости**: новые npm-пакеты (`dependencies` и `devDependencies`) и вендорные библиотеки не добавляются без явного решения пользователя в Locked Decisions (Ночь №6: «0 новых зависимостей»).
+
+Для поэтапного упорядочивания проекта согласованы Prettier и пилот Storybook с HTML/Vite и дополнением для доступности. Соглашения о стиле и коммитах находятся в `CONTRIBUTING.md`.
 
 ## 3. Автономный ночной режим
 - В ночном режиме НЕ задавай вопросов пользователю.
@@ -32,7 +36,7 @@
 - Старт ночи (ветка, журнал, первый коммит) — по п. 0.1 Locked Decisions текущей спецификации. Журнал прошлой ночи переименовывается в `NIGHT_LOG_NIGHT<N>.md`.
 
 ## 4. Сервер (`server/`, Ночи №3–6)
-- Каталог `server/` — Node + TypeScript + `better-sqlite3`; он импортирует из `src/` только чистые модули без DOM (`types`, `file`, `delta`, `limits`, `task-element`, `room-host`, `asset-store`, `project-access`, `cursors`, `sync-conflict`, `room-chat`, `board-url`, `comments`, `collab-transport`, `access`, `element-guard`, `avatar-value`, `tutor-model`, `tutor-lessons`, `tutor-board`, `tutor-analytics`). Паритет пакета `attention` и поля `noteId` хабов — `tests/server/room-attention.test.ts`. Зеркала для `electron/room.cjs`: `electron/room-access.cjs`, `electron/room-guard.cjs` (паритет — `tests/server/room-pointer.test.ts`), `electron/room-avatar.cjs` (паритет — `tests/unit/avatar-value.test.ts`), `electron/room-chat-att.cjs` (вложения чата, паритет — `tests/server/room-chat-att.test.ts`).
+- Каталог `server/` — Node + TypeScript + `better-sqlite3`; разрешённые прямые импорты из `src/` перечислены и проверяются в `scripts/check-boundaries.mjs`. Перед расширением списка проверь транзитивные зависимости на совместимость с Node.js. Паритет пакета `attention` и поля `noteId` хабов — `tests/server/room-attention.test.ts`. Зеркала для `electron/room.cjs`: `electron/room-access.cjs`, `electron/room-guard.cjs` (паритет — `tests/server/room-pointer.test.ts`), `electron/room-avatar.cjs` (паритет — `tests/unit/avatar-value.test.ts`), `electron/room-chat-att.cjs` (вложения чата, паритет — `tests/server/room-chat-att.test.ts`).
 - Клиент без настроенного адреса API (`apiUrl`) не делает сетевых запросов: все старые тесты работают как раньше.
 - Серверные тесты — `tests/server/*.test.ts` (`createAppServer({ dbPath: ':memory:' })`); типы сервера проверяет `npm run typecheck:tests`.
 

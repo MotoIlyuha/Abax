@@ -1,6 +1,6 @@
-import { fontFamily, listMarker } from './text-layout-style';
-import type { TableCell } from './table';
-import { styledSegments } from './text-runs';
+import { fontFamily, listMarker } from '../text-layout-style';
+import type { TableCell } from './model';
+import { styledSegments } from '../text-runs';
 
 interface TextPart { text: string; font: string; width: number; color: string; background: string; underline: boolean; strike: boolean }
 interface TextLine { width: number; parts: TextPart[] }

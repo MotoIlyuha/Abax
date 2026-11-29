@@ -3,7 +3,7 @@ import type { PlanTier } from '../src/types';
 import { PLAN_LIMITS, isPlanTier } from '../src/limits';
 import { DEFAULT_CURSOR_ID, isCursorId } from '../src/cursors';
 import { cleanAvatar } from '../src/avatar-value';
-import { DAY_MS } from '../src/billing';
+import { DAY_MS, extendPlan, type PaidPlan } from '../src/billing';
 import type { Db, UserRow } from './db';
 
 export const sha256Hex = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -113,6 +113,13 @@ export function mergeUsers(db: Db, fromId: string, toId: string, now: number): v
 export function setUserPlanRow(db: Db, userId: string, plan: PlanTier, now: number, days?: number): boolean {
   const expires = days !== undefined && days > 0 ? now + days * DAY_MS : null;
   return db.prepare('UPDATE users SET plan = ?, plan_expires_at = ?, plan_trial = 0, updated_at = ? WHERE id = ?').run(plan, expires, now, userId).changes > 0;
+}
+
+/** Выдать тариф на срок (покупка, промокод, пробный период): см. extendPlan. */
+export function grantPlan(db: Db, user: UserRow, grant: { plan: PaidPlan; days: number }, now: number, trial = false): void {
+  const next = extendPlan({ plan: effectivePlan(user, now), expiresAt: user.plan_expires_at }, grant, now);
+  db.prepare('UPDATE users SET plan = ?, plan_expires_at = ?, plan_trial = ?, updated_at = ? WHERE id = ?')
+    .run(next.plan, next.expiresAt, trial ? 1 : 0, now, user.id);
 }
 
 export function validPlanDays(days: unknown, now: number): days is number {

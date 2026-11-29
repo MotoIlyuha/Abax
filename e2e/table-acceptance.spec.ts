@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures';
-import { cellKey, type TableEl } from '../src/table';
+import { cellKey, type TableEl } from '../src/tables/model';
 
 for (const percent of [50, 100, 200]) {
   test('попадание, вставка с четырёх сторон и перенос при масштабе ' + percent + '%', async ({board,page}) => {

@@ -216,11 +216,11 @@ test.describe('панель цвета и толщины', () => {
     await board.quickMenu.locator('[data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     await panel.locator('.ctx-swatches:not(.custom) [data-c="#2dc75c"]').click();
-    await panel.getByRole('button', { name: 'Заливка' }).click();
+    await panel.getByRole('tab', { name: 'Заливка' }).click();
     await expect(panel).toHaveCSS('--ink', 'transparent');
     await panel.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]').click();
     await expect(panel).toHaveCSS('--ink', '#ff6464');
-    await panel.getByRole('button', { name: 'Рамка' }).click();
+    await panel.getByRole('tab', { name: 'Рамка' }).click();
     await expect(panel).toHaveCSS('--ink', '#2dc75c');
   });
 

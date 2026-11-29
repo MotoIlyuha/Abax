@@ -1,5 +1,5 @@
 import type { TextLayoutStyle } from './types';
-import { drawTable } from './table-layout';
+import { drawTable } from './tables/render';
 import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_H, TASK_STATUS_LABEL, TASK_W, taskStatus } from './task-element';
@@ -16,50 +16,15 @@ import { ribbonPath, trimStrokeStart } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
 import { fitSolid, solidGeometry, type SolidPrim } from './solid';
 import { FADE_STROKE_DELAY_MS, state } from './state';
-import { assetHashOf } from './asset-store';
+import { createRenderImages } from './render-images';
 import type { TaskIllustration } from './task-illustration';
 import { ERASER_PATHS, ERASER_TIP } from './icons';
 import { eraserRadius, eraserSettled } from './eraser-size';
 import { SpatialIndex } from './spatial-index';
 import { atRest, clamp, reduceMotion, S, spring, step, type Spring } from './motion';
 
-/** Сколько картинок догрузилось: кэш сцены, собранный с заглушкой, устаревает. */
-let imgEpoch = 0;
-
-/** Превью, снятое при меньшем значении, могло нарисоваться с незагруженными картинками. */
-export function imageEpoch(): number {
-  return imgEpoch;
-}
-
-// Кэш загруженных картинок (импортированные PDF-страницы).
-const imgCache = new WeakMap<ImageEl | TaskIllustration, HTMLImageElement>();
-
-function imageOf(el: ImageEl | TaskIllustration): HTMLImageElement {
-  let img = imgCache.get(el);
-  if (!img) {
-    img = new Image();
-    img.onload = () => {
-      imgEpoch++;
-      requestRender();
-    };
-    // ссылка asset://… ещё не заменена картинкой (загрузка с сервера идёт) — пока рисуется заглушка, запрос не делаем
-    if (!assetHashOf(el.src)) img.src = el.src;
-    imgCache.set(el, img);
-  }
-  return img;
-}
-
-/** Ждёт картинок среди элементов, которые ещё грузятся; null — все уже готовы. */
-export function imagesLoaded(els: readonly Element[]): Promise<void> | null {
-  const images: (ImageEl | TaskIllustration)[] = [];
-  for (const el of els) {
-    if (el.type === 'image' && !el.page) images.push(el);
-    if (el.type === 'task' && el.statementImages) images.push(...el.statementImages);
-  }
-  const pending = images.map(imageOf).filter(img => !img.complete);
-  if (pending.length === 0) return null;
-  return Promise.all(pending.map(img => img.decode().catch(() => undefined))).then(() => undefined);
-}
+const { imageOf, imageEpoch, imagesLoaded, invalidateImages } = createRenderImages(requestRender);
+export { imageEpoch, imagesLoaded };
 
 interface ElCacheEntry {
   aabb: { x0: number; y0: number; x1: number; y1: number };
@@ -1062,7 +1027,7 @@ class SceneCache {
       this.stale = true;
     }
     if ((this.board.backgroundColor ?? '#ffffff') !== this.backgroundColor || this.board.grid !== this.grid || (this.board.coordLabels !== false) !== this.coordLabels || state.liveEdit !== this.liveEdit
-      || this.recursionEpoch !== recursionEpoch || this.recursionEnabled !== state.settings.recursionEnabled || state.hideElId !== this.hideId || state.dragHidden !== this.dragHidden || this.pageId !== this.dragPage || state.hideTextId !== this.hideTextId || imgEpoch !== this.imgEpoch) this.stale = true;
+      || this.recursionEpoch !== recursionEpoch || this.recursionEnabled !== state.settings.recursionEnabled || state.hideElId !== this.hideId || state.dragHidden !== this.dragHidden || this.pageId !== this.dragPage || state.hideTextId !== this.hideTextId || imageEpoch() !== this.imgEpoch) this.stale = true;
     // страницы на холсте показывают другие страницы: те поменялись — перерисовать
     if (!sameStamp(linkStamp(this.board.elements), this.links)) this.stale = true;
     const arr = this.board.elements;
@@ -1100,7 +1065,7 @@ class SceneCache {
     this.dragHidden = state.dragHidden;
     this.dragPage = this.pageId;
     this.hideTextId = state.hideTextId;
-    this.imgEpoch = imgEpoch;
+    this.imgEpoch = imageEpoch();
     this.recursionEpoch = recursionEpoch;
     this.recursionEnabled = state.settings.recursionEnabled;
     this.links = linkStamp(this.board.elements);
@@ -1199,7 +1164,7 @@ function resize(): void {
 }
 
 export function refreshBoardFonts(): void {
-  imgEpoch++;
+  invalidateImages();
   elCache = new WeakMap();
   sceneIndexes = new WeakMap();
   requestRender();

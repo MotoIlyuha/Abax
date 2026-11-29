@@ -11,7 +11,7 @@ import {
 import { integer, record, key, type Student } from '../src/tutor-model';
 import { requireUser } from './auth';
 import { HttpError, type Ctx, type Router } from './router';
-import { mutation, saveStudent, studentOf } from './tutor-students';
+import { mutation, saveStudent, studentOf } from './tutor-store';
 
 type Row = Lesson & { tutor_id: string };
 function lessonRow({ tutor_id: _owner, ...l }: Row): Lesson {

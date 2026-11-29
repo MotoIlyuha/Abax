@@ -1,5 +1,5 @@
 import { test, expect } from './host';
-import { type TableEl } from '../src/table';
+import { type TableEl } from '../src/tables/model';
 
 test('два участника редактируют разные ячейки во время вставки строки', async ({ host, join }) => {
   await host.board.tool('j');

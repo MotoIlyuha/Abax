@@ -3,8 +3,7 @@ import { PERIOD_DAYS, PLAN_TITLES, PRICES, type BillingPeriod, type PaidPlan } f
 import type { AppContext } from './context';
 import type { PaymentRow, UserRow } from './db';
 import { HttpError } from './router';
-import { grantPlan } from './billing';
-import { getUser } from './users';
+import { getUser, grantPlan } from './users';
 
 interface CheckoutRow extends PaymentRow {
   provider_id: string | null;

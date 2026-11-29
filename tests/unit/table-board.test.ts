@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createTable, singleCell } from '../../src/table';
-import { tableLayout } from '../../src/table-layout';
+import { createTable, singleCell } from '../../src/tables/model';
+import { tableLayout } from '../../src/tables/geometry';
 import { applyHandle, elementAABB, hitTest } from '../../src/geom';
 import { sanitizeElement } from '../../src/file';
 

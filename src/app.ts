@@ -1,20 +1,22 @@
+import { loadCustomColors, saveCustomColors, persistStyle, restoreStyle, restoreSettings, persistSettings } from './board-preferences';
+import { documentText } from './document-text';
+import { renderPdfPages } from './pdf-pages';
 import { BOARD_FONTS, fontFamily } from './text-layout-style';
 import { createSpringSelect, type SpringSelect } from './spring-select';
 import type { TextLayoutStyle } from './types';
-import { tableLayout } from './table-layout';
-import { tableUI, fitTableText, type TableColorField } from './table-ui';
-import { readTableClipboard, writeTableClipboard, pasteRange, wholeTable } from './table-clipboard';
-import { changeCells } from './table';
+import { tableLayout } from './tables/geometry';
+import { tableUI, fitTableText, type TableColorField } from './tables/ui';
+import { readTableClipboard, writeTableClipboard, pasteRange } from './tables/clipboard';
+import { changeCells, wholeTable } from './tables/model';
 import { openOnboarding } from './onboarding';
 import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
 import type {
-  BoardSettings, Camera, Element, GridMode, ImageEl, StikyNoteEl, Page, Project, ProjectMeta, ShapeEl, TaskEl, TextAlign, TextEl, TextVAlign,
+  Camera, Element, GridMode, ImageEl, StikyNoteEl, Page, Project, ProjectMeta, ShapeEl, TaskEl, TextAlign, TextEl, TextVAlign,
   ToolId, ToolbarPos,
 } from './types';
 import { setStickyTool, stickyTool } from './sticky-tool';
-import { resolveAnimationMode } from './motion';
 import { setZoomCounter } from './zoom-counter';
 import { createValueCounter } from './value-counter';
 import { createTabPill, type TabPill } from './tab-pill';
@@ -27,14 +29,14 @@ import {
   applyStyleToSelection, colorElement, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection,
   openProject, blankProject, blankPage, projectMeta, groupSelected, ungroupSelected, movePage,
   bringForward, sendBackward, moveSelectionLayer, selectionLayerOrder, pinSelectionLayer, deleteSelected, setSolidSides, removeImageFrames, removeShapeBorders, selectInserted,
-  clampOpacity, opacityField, OPACITY_MIN, parseZoomPercent,
+  opacityField, OPACITY_MIN, parseZoomPercent,
   addDraft, deleteDraft, onDraft, realPageId,
   canCopyCurrentBoard, canCloneCurrentProject, canAddPageTo, PAGE_LIMIT_TEXT, projectPlan,
 } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { RichTextEditor } from './rich-text-editor';
-import type { PresetKind, StylePatch, StyleValue } from './state';
+import type { StylePatch, StyleValue } from './state';
 import { doskaApi, storage } from './storage';
 import { isNativeApp, sharePng } from './native';
 import { RELEASES_URL, openDesktopApp } from './desktop-app';
@@ -42,15 +44,12 @@ import { bankTaskHeight, renderScene, contentBBox, imageEpoch, imagesLoaded, lin
 import { easeInOut, linkCameras, lockInput, newPageLink, zoomDuration, zoomPath } from './page-links';
 import { makeSortable, reordering } from './reorder';
 import { capturePageTransition } from './page-transition';
-import { PAGE_TRANSITIONS, boardSettingsLabel, renderBoardMotionSettings } from './board-settings';
+import { boardSettingsLabel, renderBoardMotionSettings } from './board-settings';
 import { hasBaseSides, SIDES_MAX, SIDES_MIN, solidSides } from './solid';
 import {
   type AABB, aabbUnion, elementAABB, hitTest, imageFrame, parseTextSize, shapeCaption, shapeHoldsText, stepTextSize,
   STIKY_NOTE_W, STIKY_NOTE_H, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR, SHAPE_TEXT_LH, TEXT_SIZE, TEXT_SIZE_MAX, TEXT_SIZE_MIN, TEXT_SIZES,
 } from './geom';
-import * as pdfjsLib from 'pdfjs-dist';
-// ?worker&inline: воркер инлайнится в бандл и работает из file:// (Electron)
-import PdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
 import { initNotifyButton } from './notify-button';
 import { initNotifyStack } from './notify-stack';
 import { allPagesHidden, canTouchElement, collabActive, collabUsers, isHost, myCollabCaps, myCollabId, myColor, noteSelection, PRESENCE_EVENT, readOnly, startHostConnection, stopCollab, type CollabGotoDetail, type CollabSummonDetail } from './collab';
@@ -69,9 +68,9 @@ import {
 } from './settings-dialog';
 import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperimentsShown, setRecursionDiscovered } from './experimental';
 import { renderToolbarEditor } from './toolbar-editor';
-import { GRIP_ROOM, clampFloat, dragFloat, floatSide, orientOfPos, rotateFloat, sanitizeToolbarFloat, type Area, type ToolbarFloat } from './toolbar-float';
+import { GRIP_ROOM, clampFloat, dragFloat, floatSide, orientOfPos, rotateFloat, type Area, type ToolbarFloat } from './toolbar-float';
 import { renderHotkeysSettings } from './hotkeys-settings';
-import { DEFAULT_NEW_PAGE_KEY, DRAFT_KEY, comboLabel, macKeys, newPageKeyProblem } from './hotkeys';
+import { DRAFT_KEY, comboLabel, macKeys } from './hotkeys';
 import { renderAbout, showToast } from './about';
 import { closeIconPicker } from './icon-picker';
 import { createIconButton, paintIcon, type IconButton } from './icon-button';
@@ -130,8 +129,6 @@ import {
   browserSetRights, browserShareStatus, startBrowserCloud, startBrowserHost, stopBrowserCloud, stopBrowserHost,
 } from './browser-host';
 
-pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker();
-
 /** Иконка фона; у координатной плоскости ноль виден, пока деления не скрыты. */
 function gridIcon(g: GridMode, coordLabels = true): string {
   return g === 'coord' && coordLabels ? COORD_ICON_ZERO : GRID_ICONS[g];
@@ -146,7 +143,7 @@ function toolbarGroup(id: string): ToolbarGroup | undefined {
 }
 
 /** Палитра как в Miro: строки — семейства оттенков, столбцы — светлый / яркий / тёмный / нейтральный. */
-export const PALETTE = [
+const PALETTE = [
   '#fff6b6', '#ffdc4a', '#af7e04', '#ffffff',
   '#f8d3af', '#fe9f4d', '#9b4a08', '#e7e7e7',
   '#ffc6c6', '#ff6464', '#bd0a0a', '#b0b0b0',
@@ -159,103 +156,12 @@ const STIKY_NOTE_PASTELS = [
   ['#ffe066', 'Жёлтый'], ['#ffd6a5', 'Оранжевый'], ['#ffd5d5', 'Розовый'], ['#d3f9d8', 'Салатовый'],
   ['#a9def9', 'Голубой'], ['#e4c1f9', 'Сиреневый'], ['#fde4cf', 'Персиковый'], ['#d8f3dc', 'Мятный'],
 ] as const;
-const CUSTOM_MAX = 8;
 
 let canvas: HTMLCanvasElement;
 let saveTimer = 0;
 let lastPagesKey = '';
 let lastHomeKey = '';
 let lastSelectionKey = '';
-
-// ----- Персистентность стиля и настроек -----
-
-const CUSTOM_COLORS_KEY = 'doska.customColors';
-const STYLE_KEY = 'doska.style';
-const SETTINGS_KEY = 'doska.settings';
-
-function loadCustomColors(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(CUSTOM_COLORS_KEY) || '[]');
-    return Array.isArray(v) ? v.filter(c => typeof c === 'string').slice(0, CUSTOM_MAX) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveCustomColors(list: string[]): void {
-  localStorage.setItem(CUSTOM_COLORS_KEY, JSON.stringify(list.slice(0, CUSTOM_MAX)));
-}
-
-function persistStyle(): void {
-  localStorage.setItem(STYLE_KEY, JSON.stringify({ ...state.style, stikyNoteColor: state.stikyNoteColor, presets: state.presets }));
-}
-
-function restoreStyle(): void {
-  try {
-    const v = JSON.parse(localStorage.getItem(STYLE_KEY) || 'null');
-    const styleOf = (x: unknown): StyleValue | null => {
-      const o = x as { color?: unknown; width?: unknown; opacity?: unknown } | null;
-      return o && typeof o.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(o.color) && typeof o.width === 'number'
-        ? { color: o.color, width: Math.min(14, Math.max(0.5, o.width)), ...opacityField(clampOpacity(o.opacity)) }
-        : null;
-    };
-    for (const kind of Object.keys(state.presets) as PresetKind[]) {
-      const saved = v?.presets?.[kind];
-      const set = state.presets[kind];
-      if (!saved || !Array.isArray(saved.list)) continue;
-      set.list.forEach((_, i) => { set.list[i] = styleOf(saved.list[i]) ?? set.list[i]; });
-      if (Number.isInteger(saved.active) && saved.active >= 0 && saved.active < set.list.length) set.active = saved.active;
-    }
-    // старый формат: один стиль на всё — становится пресетом «остальных» инструментов
-    const legacy = !v?.presets ? styleOf(v) : null;
-    if (legacy) state.presets.other.list[0] = legacy;
-    const set = state.presets[presetKind(state.tool)];
-    state.style = { ...set.list[set.active] };
-    const savedColor = v?.stikyNoteColor ?? v?.noteColor;
-    if (typeof savedColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(savedColor)) {
-      state.stikyNoteColor = savedColor;
-    }
-  } catch { /* нет сохранённого стиля — дефолт */ }
-}
-
-function restoreSettings(): void {
-  try {
-    const v = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null');
-    const pos = ['left', 'right', 'top', 'bottom'] as const;
-    if (v && pos.includes(v.toolbarPos)) {
-      state.settings = {
-        toolbarPos: v.toolbarPos as ToolbarPos,
-        toolbarDetachable: v.toolbarDetachable === true,
-        toolbarFloat: v.toolbarDetachable === true ? sanitizeToolbarFloat(v.toolbarFloat) : null,
-        snapToGrid: typeof v.snapToGrid === 'boolean' ? v.snapToGrid : false,
-        wheelMode: v.wheelMode === 'scroll' ? 'scroll' : 'zoom',
-        pageTransition: PAGE_TRANSITIONS.some(t => t.mode === v.pageTransition) ? v.pageTransition : 'slide',
-        pageKeyMod: v.pageKeyMod === 'ctrl' ? 'ctrl' : 'alt',
-        mouseMode: v.mouseMode === 'history' || v.mouseMode === 'custom' ? v.mouseMode : 'pages',
-        mouseBindings: Object.fromEntries(['1', '3', '4'].map(key => { const b = v.mouseBindings?.[key]; return [key, b && typeof b.action === 'string' && typeof b.label === 'string' ? { action: b.action, label: b.label } : null]; })) as BoardSettings['mouseBindings'],
-        newPageKey: DEFAULT_NEW_PAGE_KEY,
-        animationMode: resolveAnimationMode(v),
-        hideUndoRedo: typeof v.hideUndoRedo === 'boolean' ? v.hideUndoRedo : false,
-        showPresentInMenu: typeof v.showPresentInMenu === 'boolean' ? v.showPresentInMenu : true,
-        keepImageAspect: typeof v.keepImageAspect === 'boolean' ? v.keepImageAspect : true,
-        smoothPan: typeof v.smoothPan === 'boolean' ? v.smoothPan : true,
-        alignGuides: typeof v.alignGuides === 'boolean' ? v.alignGuides : true,
-        closePagesOnPick: typeof v.closePagesOnPick === 'boolean' ? v.closePagesOnPick : false,
-        thumbViewport: typeof v.thumbViewport === 'boolean' ? v.thumbViewport : true,
-        pageLinks: typeof v.pageLinks === 'boolean' ? v.pageLinks : false,
-        recursionEnabled: typeof v.recursionEnabled === 'boolean' ? v.recursionEnabled : false,
-      };
-      // null — пользователь снял сочетание; занятое или битое значение — снова по умолчанию
-      const k = v.newPageKey;
-      if (k === null) state.settings.newPageKey = null;
-      else if (typeof k === 'string' && !newPageKeyProblem(k, state.settings.pageKeyMod)) state.settings.newPageKey = k;
-    }
-  } catch { /* дефолт */ }
-}
-
-function persistSettings(): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
-}
 
 /**
  * Режим анимаций на классах body: «выкл» гасит появление панелей (no-ui-anim) и пружины (no-motion);
@@ -3139,88 +3045,6 @@ export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): 
 
 // ----- Импорт PDF -----
 
-function pickPdfViaInput(): Promise<string | null> {
-  const { promise, resolve } = Promise.withResolvers<string | null>();
-  const inp = document.createElement('input');
-  inp.type = 'file';
-  inp.accept = 'application/pdf';
-  inp.onchange = () => {
-    const f = inp.files?.[0];
-    if (!f) { resolve(null); return; }
-    const fr = new FileReader();
-    fr.onload = () => resolve(String(fr.result));
-    fr.onerror = () => resolve(null);
-    fr.readAsDataURL(f);
-  };
-  inp.click();
-  return promise;
-}
-
-// Форматы Office и OpenDocument представляют собой ZIP-архивы с XML.
-async function documentXmlFiles(data: ArrayBuffer): Promise<Map<string, string>> {
-  const view = new DataView(data);
-  const bytes = new Uint8Array(data);
-  let end = bytes.length - 22;
-  while (end >= Math.max(0, bytes.length - 65557) && view.getUint32(end, true) !== 0x06054b50) end--;
-  if (end < 0) throw new Error('Некорректный архив документа');
-  let offset = view.getUint32(end + 16, true);
-  const count = view.getUint16(end + 10, true);
-  const files = new Map<string, string>();
-  for (let i = 0; i < count; i++) {
-    if (view.getUint32(offset, true) !== 0x02014b50) throw new Error('Некорректный архив документа');
-    const method = view.getUint16(offset + 10, true), size = view.getUint32(offset + 20, true);
-    const nameLen = view.getUint16(offset + 28, true), extra = view.getUint16(offset + 30, true), comment = view.getUint16(offset + 32, true);
-    const name = new TextDecoder().decode(bytes.slice(offset + 46, offset + 46 + nameLen));
-    const local = view.getUint32(offset + 42, true);
-    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
-    if (name.endsWith('.xml')) {
-      const chunk = bytes.slice(start, start + size);
-      let content: ArrayBuffer;
-      if (method === 0) content = chunk.buffer;
-      else if (method === 8) content = await new Response(new Blob([chunk]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
-      else throw new Error('Неподдерживаемое сжатие документа');
-      files.set(name, new TextDecoder().decode(content));
-    }
-    offset += 46 + nameLen + extra + comment;
-  }
-  return files;
-}
-
-function xmlDocument(xml: string): Document {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) throw new Error('Некорректное содержимое документа');
-  return doc;
-}
-
-async function documentText(file: File): Promise<string> {
-  const ext = file.name.split('.').pop()?.toLowerCase();
-  if (['txt', 'csv', 'tsv', 'md'].includes(ext || '')) return file.text();
-  const files = await documentXmlFiles(await file.arrayBuffer());
-  if (ext === 'docx') {
-    const xml = files.get('word/document.xml');
-    if (!xml) throw new Error('Не найден текст документа');
-    return Array.from(xmlDocument(xml).getElementsByTagNameNS('*', 'p')).map(p => Array.from(p.getElementsByTagNameNS('*', 't')).map(t => t.textContent).join('')).join('\n');
-  }
-  if (ext === 'odt' || ext === 'ods') {
-    const xml = files.get('content.xml');
-    if (!xml) throw new Error('Не найдено содержимое документа');
-    const doc = xmlDocument(xml);
-    return Array.from(doc.getElementsByTagNameNS('*', 'p')).map(p => p.textContent || '').join('\n');
-  }
-  if (ext === 'xlsx') {
-    const shared = files.get('xl/sharedStrings.xml');
-    const strings = shared ? Array.from(xmlDocument(shared).getElementsByTagNameNS('*', 'si')).map(si => si.textContent || '') : [];
-    return Array.from(files.entries()).filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name)).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([name, xml]) => {
-      const rows = Array.from(xmlDocument(xml).getElementsByTagNameNS('*', 'row')).map(row => Array.from(row.getElementsByTagNameNS('*', 'c')).map(cell => {
-        const value = cell.getElementsByTagNameNS('*', 'v')[0]?.textContent || cell.getElementsByTagNameNS('*', 'is')[0]?.textContent || '';
-        return cell.getAttribute('t') === 's' ? (strings[Number(value)] || '') : value;
-      }).join('\t'));
-      return name.match(/sheet(\d+)/)?.[1] ? `Лист ${name.match(/sheet(\d+)/)![1]}\n${rows.join('\n')}` : rows.join('\n');
-    }).join('\n\n');
-  }
-  throw new Error('Формат не поддерживается');
-}
-
 /** Документ с диска: PDF — страницами-картинками, Word/Excel/OpenDocument/текст — текстом на доске. */
 async function importDocumentFile(file: File): Promise<void> {
   try {
@@ -3252,48 +3076,10 @@ export async function importDocument(): Promise<void> {
   input.click();
 }
 
-const PDF_PAGE_W = 900; // юниты сцены
-const PDF_PAGE_GAP = 48;
-const PDF_MAX_PAGES = 30;
-
-/** Импортирует PDF: каждая страница — картинка-фон на доске. */
-export async function importPdf(): Promise<void> {
-  if (!canEditBoard()) return;
-  const dataUrl = (window as { doskaAPI?: { pickPdf(): Promise<string | null> } }).doskaAPI
-    ? await (window as unknown as { doskaAPI: { pickPdf(): Promise<string | null> } }).doskaAPI.pickPdf()
-    : await pickPdfViaInput();
-  if (dataUrl) await importPdfFromDataUrl(dataUrl);
-}
-
 /** Рендерит страницы PDF в картинки и добавляет их на доску. */
 export async function importPdfFromDataUrl(dataUrl: string): Promise<void> {
   try {
-    const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-    const bin = atob(base64);
-    const u8 = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    // без eval: CSP запрещает его, а pdf.js иначе пробует new Function для шрифтов
-    const pdf = await pdfjsLib.getDocument({ data: u8, isEvalSupported: false }).promise;
-    const x = state.camera.x + 40;
-    let y = state.camera.y + 40;
-    const imgs: ImageEl[] = [];
-    const pages = Math.min(pdf.numPages, PDF_MAX_PAGES);
-    for (let p = 1; p <= pages; p++) {
-      const page = await pdf.getPage(p);
-      const vp0 = page.getViewport({ scale: 1 });
-      const scale = PDF_PAGE_W / vp0.width;
-      const vp = page.getViewport({ scale: scale * 2 }); // 2x для чёткости
-      const cv = document.createElement('canvas');
-      cv.width = Math.ceil(vp.width);
-      cv.height = Math.ceil(vp.height);
-      const c2 = cv.getContext('2d')!;
-      c2.fillStyle = '#ffffff';
-      c2.fillRect(0, 0, cv.width, cv.height);
-      await page.render({ canvasContext: c2, viewport: vp }).promise;
-      const h = vp0.height * scale;
-      imgs.push({ id: uid(), type: 'image', src: cv.toDataURL('image/jpeg', 0.9), x, y, w: PDF_PAGE_W, h });
-      y += h + PDF_PAGE_GAP;
-    }
+    const imgs = await renderPdfPages(dataUrl, () => ({ x: state.camera.x + 40, y: state.camera.y + 40 }), uid);
     pushHistory(state.board.elements);
     replaceElements([...state.board.elements, ...imgs]);
     selectInserted(...imgs.map(i => i.id));

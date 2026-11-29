@@ -27,7 +27,12 @@
     "server:build": "esbuild server/index.ts server/plan-cli.ts server/promo-cli.ts --bundle --platform=node --format=esm --packages=external --target=node22 --outdir=dist-server --out-extension:.js=.mjs --log-level=warning",
     "server": "npm run server:build && node dist-server/index.mjs",
     "server:plan": "npm run server:build && node dist-server/plan-cli.mjs",
-    "server:promo": "npm run server:build && node dist-server/promo-cli.mjs"
+    "server:promo": "npm run server:build && node dist-server/promo-cli.mjs",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "format": "prettier --write .storybook stories scripts/check-boundaries.mjs src/board-preferences.ts src/document-text.ts src/pdf-pages.ts src/render-images.ts src/tool-cursor.ts src/tables/geometry.ts server/tutor-store.ts .prettierrc.json",
+    "format:check": "prettier --check .storybook stories scripts/check-boundaries.mjs src/board-preferences.ts src/document-text.ts src/pdf-pages.ts src/render-images.ts src/tool-cursor.ts src/tables/geometry.ts server/tutor-store.ts .prettierrc.json",
+    "storybook": "storybook dev -p 6006 --no-open",
+    "build-storybook": "storybook build"
   },
   "devDependencies": {
     "@capacitor/android": "^8.5.3",
@@ -36,6 +41,8 @@
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/share": "^8.0.3",
     "@playwright/test": "1.56.1",
+    "@storybook/addon-a11y": "10.6.9",
+    "@storybook/html-vite": "10.6.9",
     "@types/better-sqlite3": "^9.6.0",
     "@vitest/coverage-v8": "^3.2.4",
     "better-sqlite3": "^13.2.0",
@@ -44,6 +51,8 @@
     "emojibase-data": "16.0.3",
     "esbuild": "^0.21.5",
     "jsdom": "^25.0.1",
+    "prettier": "3.10.1",
+    "storybook": "10.6.9",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vitest": "^3.2.4"

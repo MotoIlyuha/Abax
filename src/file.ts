@@ -1,4 +1,4 @@
-import { readTableFields } from './table-file';
+import { readTableFields } from './tables/file';
 import { MAX_GUESTS_LIMIT } from './limits';
 import { isPrincipal } from './access';
 import type { TaskAttempt, CommentMessage, CommentThread, Element, GridMode, Page, PageRight, Project, ProjectPermissions, Pt } from './types';

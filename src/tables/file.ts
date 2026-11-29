@@ -1,5 +1,5 @@
-import { type TableBand, type TableCell, type CellRange, validTableSize } from './table';
-import { sanitizeRuns } from './text-runs';
+import { type TableBand, type TableCell, type CellRange, validTableSize } from './model';
+import { sanitizeRuns } from '../text-runs';
 
 const record = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 function bands(input: unknown[]): TableBand[] | null {

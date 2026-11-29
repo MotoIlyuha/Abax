@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import type { TableEl } from '../src/table';
+import type { TableEl } from '../src/tables/model';
 
 test('создание таблицы, правка ячейки, оформление диапазона и вставка строки', async ({ page, board }) => {
   const read = async () => (await board.elements()).find(e => e.type === 'table') as unknown as TableEl;

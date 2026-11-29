@@ -1,4 +1,4 @@
-import { applyTableEdit } from './table-sync';
+import { applyTableEdit } from './tables/sync';
 import { sanitizeElement } from './file';
 import type { Element, Page, TaskEl } from './types';
 import { same, type BoardPatch, type ElementOp } from './delta';

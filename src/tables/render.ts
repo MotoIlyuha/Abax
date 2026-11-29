@@ -1,29 +1,12 @@
-import { cellKey, singleCell, type CellRange, type TableBand, type TableEl } from './table';
-import { tableTextLines } from './table-text';
+import { cellKey, singleCell, wholeTable, type CellRange, type TableEl } from './model';
+import { tableTextLines } from './text';
+import { tableLayout } from './geometry';
 
 const defaultBorder = '#cbd0d6';
 
-function edges(start: number, bands: TableBand[]): number[] {
-  const result = [start];
-  for (const band of bands) result.push(result[result.length - 1] + band.size);
-  return result;
-}
-export function tableLayout(t: TableEl) {
-  const xs = edges(t.x, t.columns), ys = edges(t.y, t.rows);
-  function rect(range: CellRange) {
-    const x = xs[range.left], y = ys[range.top];
-    return { x, y, w: xs[range.right + 1] - x, h: ys[range.bottom + 1] - y };
-  }
-  function locate(x: number, y: number) {
-    const r = ys.findIndex(v => v > y) - 1, c = xs.findIndex(v => v > x) - 1;
-    return r >= 0 && c >= 0 ? singleCell(r, c) : null;
-  }
-  return { xs, ys, rect, locate };
-}
-
 export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
   const layout = tableLayout(table);
-  const outer = layout.rect({ top: 0, left: 0, bottom: table.rows.length - 1, right: table.columns.length - 1 });
+  const outer = layout.rect(wholeTable(table));
   const radius = Math.min(table.radius ?? 0, outer.w / 2, outer.h / 2);
   ctx.save();
   if (radius > 0) {

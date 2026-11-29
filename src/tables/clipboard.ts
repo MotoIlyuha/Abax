@@ -1,11 +1,10 @@
-import { cellKey, changeCells, createTable, intersects, type CellRange, type TableCell, type TableEl, validTableSize } from './table';
-import type { TextRun } from './types';
-import { normalizeRuns, styledSegments } from './text-runs';
-import { sanitizeElement } from './file';
+import { cellKey, changeCells, createTable, intersects, type CellRange, type TableCell, type TableEl, validTableSize } from './model';
+import type { TextRun } from '../types';
+import { normalizeRuns, styledSegments } from '../text-runs';
+import { sanitizeElement } from '../file';
 
 export const RANGE_MIME = 'application/x-abax-table-range';
 const limit = () => new RangeError('Диапазон слишком велик для таблицы');
-export const wholeTable = (t: TableEl): CellRange => ({ top: 0, left: 0, bottom: t.rows.length - 1, right: t.columns.length - 1 });
 
 /** Поля в кавычках могут содержать табуляции, переносы и удвоенные кавычки. */
 export function readTSV(raw: string): string[][] {

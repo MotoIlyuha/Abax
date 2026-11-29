@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellKey, changeCells, createTable, deleteBands, expandRange, insertBand, mergeCells, singleCell, splitCells } from '../../src/table';
+import { cellKey, changeCells, createTable, deleteBands, expandRange, insertBand, mergeCells, singleCell, splitCells } from '../../src/tables/model';
 
 function fixture() {
   let id = 0;
@@ -31,7 +31,7 @@ describe('Структура таблицы', () => {
 
 describe('перемещение строк и столбцов', () => {
   it('сохраняет содержимое и целые объединения, запрещая разрывать их', async () => {
-    const { createTable, cellKey, moveBands } = await import('../../src/table');
+    const { createTable, cellKey, moveBands } = await import('../../src/tables/model');
     let id = 0;
     const table = createTable('t', 0, 0, () => String(++id), 4, 3);
     table.cells[cellKey(table, 0, 0)] = { text: 'Значение', fill: '#abcdef' };

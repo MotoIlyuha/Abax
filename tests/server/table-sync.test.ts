@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
-import { cellKey, changeCells, createTable, insertBand, singleCell } from '../../src/table';
+import { cellKey, changeCells, createTable, insertBand, singleCell } from '../../src/tables/model';
 import { applyBoardPatch, diffElements } from '../../src/delta';
 import { guardPatch } from '../../src/element-guard';
 import type { Page } from '../../src/types';

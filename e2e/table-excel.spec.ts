@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 import { expect, test } from './fixtures';
-import { cellKey, type TableEl } from '../src/table';
+import { cellKey, type TableEl } from '../src/tables/model';
 
 test('системный буфер установленного Excel и Chromium в обе стороны', async ({ page, board }) => {
   test.skip(process.env.ABAX_TEST_EXCEL !== '1', 'Требуются настольный Excel и Chromium с окном');

@@ -1,4 +1,4 @@
-import { diffTable, isTableEdit, type TableEdit } from './table-sync';
+import { diffTable, isTableEdit, type TableEdit } from './tables/sync';
 import type { Element, GridMode, Page } from './types';
 import { sanitizeElement } from './file';
 

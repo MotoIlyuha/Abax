@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
-  DAY_MS, DEV_PROMO_CODES, PERIOD_DAYS, PRICES, TRIAL_DAYS, TRIAL_PLAN, extendPlan, isBillingPeriod, isPaidPlan, normalizePromoCode,
+  DAY_MS, DEV_PROMO_CODES, PERIOD_DAYS, PRICES, TRIAL_DAYS, TRIAL_PLAN, isBillingPeriod, isPaidPlan, normalizePromoCode,
   type BillingInfo, type PaidPlan, type PaymentInfo, type PromoEffect, type PromoRedemptionInfo,
 } from '../src/billing';
 import type { AppContext } from './context';
@@ -8,7 +8,7 @@ import type { Db, PaymentRow, PromoCodeRow, PromoRedemptionRow, UserRow } from '
 import { DEV_GOOGLE, DEV_TELEGRAM } from './auth-flows';
 import { requireUser } from './auth';
 import { HttpError, type Ctx, type Router } from './router';
-import { effectivePlan, getUser, isAnonymousUser, meResponse, validPlanDays } from './users';
+import { effectivePlan, getUser, grantPlan, isAnonymousUser, meResponse, validPlanDays } from './users';
 import { createCheckout, paymentNotification, refreshPayments, yookassaEnabled } from './yookassa';
 
 // Подписка (окно подписки и раздел настроек «Подписка»): сведения, покупка, пробный период Tutor и промокоды.
@@ -35,13 +35,6 @@ function requireAccount(ctx: Ctx): UserRow {
   const user = requireUser(ctx);
   if (isAnonymousUser(user)) throw new HttpError(403, 'login-required');
   return user;
-}
-
-/** Выдать тариф на срок (покупка, промокод, пробный период): см. extendPlan. */
-export function grantPlan(db: Db, user: UserRow, grant: { plan: PaidPlan; days: number }, now: number, trial = false): void {
-  const next = extendPlan({ plan: effectivePlan(user, now), expiresAt: user.plan_expires_at }, grant, now);
-  db.prepare('UPDATE users SET plan = ?, plan_expires_at = ?, plan_trial = ?, updated_at = ? WHERE id = ?')
-    .run(next.plan, next.expiresAt, trial ? 1 : 0, now, user.id);
 }
 
 export function billingInfo(app: AppContext, user: UserRow): BillingInfo {
