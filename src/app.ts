@@ -26,7 +26,7 @@ import {
   setStyleWidth, setStyleOpacity, pickTool, setStikyNoteColor, selectPreset, presetKind, addElement, replaceElements, pushHistory, uid,
   applyStyleToSelection, colorElement, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection,
   openProject, blankProject, blankPage, projectMeta, groupSelected, ungroupSelected, movePage,
-  bringForward, sendBackward, moveSelectionLayer, selectionLayerOrder, pinSelectionLayer, deleteSelected, setSolidSides, removeImageFrames, selectInserted,
+  bringForward, sendBackward, moveSelectionLayer, selectionLayerOrder, pinSelectionLayer, deleteSelected, setSolidSides, removeImageFrames, removeShapeBorders, selectInserted,
   clampOpacity, opacityField, OPACITY_MIN, parseZoomPercent,
   addDraft, deleteDraft, onDraft, realPageId,
   canCopyCurrentBoard, canCloneCurrentProject, canAddPageTo, PAGE_LIMIT_TEXT, projectPlan,
@@ -1361,14 +1361,14 @@ function cornerIcon(v: number): string {
   return svg(`<path d="M5 19V${(5 + r).toFixed(2)}${arc}H19"/>`);
 }
 
-function hasFramedImage(): boolean {
-  return selectedForStyle().some(e => e.type === 'image' && !!imageFrame(e));
+function hasVisibleBorder(): boolean {
+  return selectedForStyle().some(e => (e.type === 'image' && !!imageFrame(e)) || (e.type === 'shape' && e.color !== 'transparent'));
 }
 
 /** Состояние отсутствия рамки обновляется после изменения цвета, толщины и отмены. */
 function syncFrameOff(): void {
   const off = panelOf('style')?.el.querySelector<HTMLElement>('.ctx-frame-off');
-  if (off) off.classList.toggle('active', !hasFramedImage());
+  if (off) off.classList.toggle('active', !hasVisibleBorder());
 }
 
 /** Толщина подписью: до десятых, с запятой. */
@@ -1484,7 +1484,7 @@ function buildStylePanel(cp: CtxPanel): void {
     : (table || hasFill) && styleColorTab === 'fill' ? 'Без заливки'
     : table && styleColorTab === 'border' ? 'Сбросить цвет рамки'
     : table && styleColorTab === 'text' ? 'Сбросить цвет текста'
-    : sel.some(e => e.type === 'image') && styleColorTab === 'border' && !textColors ? 'Убрать рамку' : null;
+    : sel.some(e => e.type === 'image' || e.type === 'shape') && styleColorTab === 'border' && !textColors ? 'Убрать рамку' : null;
   if (clearLabel) {
     const clear = document.createElement('button');
     const frame = clearLabel === 'Убрать рамку';
@@ -1492,9 +1492,9 @@ function buildStylePanel(cp: CtxPanel): void {
     clear.title = clearLabel;
     clear.setAttribute('aria-label', clearLabel);
     if (!frame) clear.dataset.c = '';
-    clear.classList.toggle('active', frame ? !hasFramedImage() : !currentPanelColor());
+    clear.classList.toggle('active', frame ? !hasVisibleBorder() : !currentPanelColor());
     clear.addEventListener('click', () => {
-      if (frame) removeImageFrames();
+      if (frame) { removeImageFrames(); removeShapeBorders(); }
       else if (!table && clearLabel === 'Без заливки') applyStyleToSelection({ fill: null });
       else chooseColor('');
       rebuildPanel(cp);

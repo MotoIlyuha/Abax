@@ -759,6 +759,15 @@ export function removeImageFrames(): void {
   }));
 }
 
+/** Убирает рамку у выделенных фигур, сохраняя заливку и текст (запись в историю). */
+export function removeShapeBorders(): void {
+  const bordered = (e: Element) => state.selection.has(e.id) && e.type === 'shape' && e.color !== 'transparent';
+  if (!state.board.elements.some(bordered)) return;
+  pushHistory(state.board.elements);
+  replaceElements(state.board.elements.map(el =>
+    bordered(el) && el.type === 'shape' ? { ...el, color: 'transparent' } : el));
+}
+
 /** Число сторон основания у выделенных призм и пирамид (запись в историю). */
 export function setSolidSides(n: number): void {
   const sides = Math.min(SIDES_MAX, Math.max(SIDES_MIN, Math.round(n)));

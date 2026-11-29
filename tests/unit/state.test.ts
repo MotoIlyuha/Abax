@@ -5,7 +5,7 @@ import {
   moveItem, movePage, moveSelectionLayer, selectionLayerOrder, pinSelectionLayer, onChange, openProject, projectMeta, pushHistory, redo, renamePage, replaceElements, sendBackward, setGrid,
   presetKind, selectAll, selectPreset, setStikyNoteColor, setSelection, setSettings, setSolidSides, setStyleColor, setStyleWidth, setTool, setView, state,
   switchPage, uid, undo, ungroupSelected, update, clampOpacity, opacityField, parseZoomPercent, removeImageFrames, setStyleOpacity,
-  pickTool, zoomAtPoint, ZOOM_MAX, ZOOM_MIN, addDraft, deleteDraft, isDraftId, onDraft, realPageId,
+  pickTool, zoomAtPoint, ZOOM_MAX, ZOOM_MIN, addDraft, deleteDraft, isDraftId, onDraft, realPageId, removeShapeBorders,
 } from '../../src/state';
 import type { Element, ImageEl, ShapeEl, SolidEl, TextEl } from '../../src/types';
 
@@ -277,6 +277,18 @@ describe('выделение и стиль', () => {
     expect(state.board.elements[0]).toEqual(img);
     undo();
     expect(state.board.elements[0]).toMatchObject({ color: '#305bab', width: 6 });
+  });
+
+  it('убирает рамку только у выделенных фигур, сохраняя заливку и восстанавливая её отменой', () => {
+    const shape = rect('a', { fill: '#ff0000' });
+    const stroke = { id: 's', type: 'stroke' as const, tool: 'pen' as const, color: '#000000', width: 2, pts: [{ x: 0, y: 0, p: 0.5 }, { x: 10, y: 10, p: 0.5 }] };
+    replaceElements([shape, stroke]);
+    setSelection(['a', 's']);
+    removeShapeBorders();
+    expect(state.board.elements[0]).toMatchObject({ color: 'transparent', fill: '#ff0000' });
+    expect(state.board.elements[1]).toEqual(stroke);
+    undo();
+    expect(state.board.elements[0]).toEqual(shape);
   });
 
   it('removeImageFrames без рамок - без записи в историю', () => {
