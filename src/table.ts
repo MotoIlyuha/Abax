@@ -11,6 +11,8 @@ export interface TableCell {
   size?: number;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
   align?: TextAlign;
   valign?: TextVAlign;
   vertical?: boolean;

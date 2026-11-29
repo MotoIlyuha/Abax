@@ -105,3 +105,58 @@ test('штатная панель цвета независимо оформля
     expect(cell.background).toBeUndefined();
   }
 });
+
+test('штатные форматирование, выравнивание и размер применяются к выделенным ячейкам', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  await board.drag([{ x: 250, y: 300 }, { x: 520, y: 365 }]);
+  const menu = page.locator('#quick-menu');
+  const format = menu.getByRole('button', { name: 'Форматирование', exact: true });
+  await format.click();
+  const formatting = page.getByRole('group', { name: 'Форматирование текста' });
+  for (const flag of ['bold', 'italic', 'underline', 'strike']) {
+    const toggle = formatting.locator('[data-text-flag="' + flag + '"]');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  }
+  await format.click();
+  await menu.getByRole('button', { name: 'Выравнивание текста', exact: true }).click();
+  const align = page.locator('.ctx-panel[data-kind=align]');
+  await align.getByTitle('По центру').click();
+  await align.getByTitle('Снизу').click();
+  const size = menu.getByRole('textbox', { name: 'Размер текста' });
+  await size.fill('42');
+  await size.press('Enter');
+  await expect(size).toHaveValue('42');
+  const read = async () => (await board.elements())[0] as TableEl;
+  const cells = Object.values((await read()).cells);
+  expect(cells).toHaveLength(4);
+  for (const cell of cells) {
+    expect(cell).toMatchObject({
+      bold: true, italic: true, underline: true, strike: true, size: 42, align: 'center', valign: 'bottom',
+    });
+  }
+  await page.keyboard.press('Control+z');
+  for (const cell of Object.values((await read()).cells)) {
+    expect(cell.size).toBeUndefined();
+    expect(cell.align).toBe('center');
+  }
+});
+
+test('штатное форматирование применяет подчёркивание только к выбранному слову', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  await page.keyboard.press('Enter');
+  await page.keyboard.insertText('Первое второе');
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 'Первое'.length; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.locator('#quick-menu').getByRole('button', { name: 'Форматирование', exact: true }).click();
+  await page.getByRole('group', { name: 'Форматирование текста' }).locator('[data-text-flag="underline"]').click();
+  await page.locator('.table-editor').press('Tab');
+  const table = (await board.elements())[0] as TableEl;
+  expect(Object.values(table.cells)[0].runs?.[0]).toMatchObject({ n: 6, underline: true });
+  await page.keyboard.press('Control+s');
+  await page.reload();
+  await board.ready();
+  expect(((await board.elements())[0] as TableEl).cells).toEqual(table.cells);
+});

@@ -815,6 +815,7 @@ interface TextProps {
 
 /** Оформление того, что сейчас правят (новый текст — по черновику) или выделено. null — текста нет. */
 function textProps(): TextProps | null {
+  if (tableUI?.table) return { ...tableUI.textProps(), auto: false, shapes: false, vertical: true };
   const e = editing;
   if (e && !e.el && (e.target === 'text' || e.target === 'stikyNote')) return { size: e.size, auto: false, shapes: false, vertical: e.target === 'stikyNote', align: e.align ?? 'left', valign: e.valign ?? 'top' };
   const els = textTargets();
@@ -833,6 +834,15 @@ function textProps(): TextProps | null {
 
 /** Оформление: у нового текста — в черновик, иначе — выделенным (среди них и правящийся элемент). */
 function setTextProps(patch: StylePatch, history = true): void {
+  if (tableUI?.table) {
+    const { size, align, valign } = patch;
+    tableUI.setTextProps({
+      ...(size !== undefined && { size }),
+      ...(align !== undefined && { align }),
+      ...(valign !== undefined && { valign }),
+    }, history);
+    return;
+  }
   const e = editing;
   if (e && !e.el && (e.target === 'text' || e.target === 'stikyNote')) {
     if (patch.size) e.size = patch.size;
@@ -848,6 +858,10 @@ function setTextProps(patch: StylePatch, history = true): void {
 }
 
 function activeTextFlags(els = textTargets()): Record<TextFlag, boolean> {
+  if (tableUI?.table) return {
+    bold: tableUI.textFlag('bold'), italic: tableUI.textFlag('italic'),
+    underline: tableUI.textFlag('underline'), strike: tableUI.textFlag('strike'),
+  };
   const rich = editing?.rich;
   const styles = rich ? rich.styles() : els.flatMap(el => styledSegments(el, 0, el.text?.length || 1).map(seg => seg.style));
   const all = (key: TextFlag) => styles.length > 0 && styles.every(style => style[key]);
@@ -857,6 +871,12 @@ function activeTextFlags(els = textTargets()): Record<TextFlag, boolean> {
 const TEXT_SHORTCUTS: Partial<Record<string, TextFlag>> = { KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' };
 
 export function toggleTextFlag(key: TextFlag): void {
+  if (tableUI?.table) {
+    tableUI.toggleTextFlag(key);
+    const panel = panelOf('format');
+    if (panel) syncFormatPanel(panel);
+    return;
+  }
   const rich = editing?.rich;
   if (rich) rich.format(key, !activeTextFlags()[key]);
   else if (textTargets().length) setTextProps({ [key]: !activeTextFlags()[key] });
@@ -1803,6 +1823,7 @@ function finishFontEdit(size: number | null): void {
   if (size !== null && cur && (size !== Math.round(cur.size) || (size === 0) !== cur.auto)) setTextProps({ size });
   // ввод текста продолжается с того же места
   if (editing) { if (editing.rich) editing.rich.focus(); else editing.field.focus(); }
+  else if (tableUI?.textEditor) tableUI.textEditor.focus();
   else f.input.blur();
   refresh();
 }
@@ -2107,12 +2128,14 @@ function syncFormatPanel(cp: CtxPanel): void {
 }
 
 document.addEventListener('selectionchange', () => {
-  if (!editing?.rich) return;
-  editing.rich.rememberSelection();
+  const editor = editing?.rich ?? tableUI?.textEditor;
+  if (!editor) return;
+  editor.rememberSelection();
   const format = panelOf('format');
   if (format) syncFormatPanel(format);
   const panel = panelOf('style');
   if (panel) updateSwatchActive(panel.el, currentPanelColor());
+  if (!editing) return;
   const indicator = quickMenuEl().querySelector<HTMLElement>('.qm-style .style-ind');
   const color = editedTextColor();
   if (indicator && color !== undefined) (indicator.firstElementChild as HTMLElement).style.background = color || 'transparent';
@@ -2146,6 +2169,18 @@ function quickColorButton(title: string, hasInk: boolean, color: string): HTMLBu
   return button;
 }
 
+function buildAlignButton(align: TextAlign): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.className = 'qm-btn qm-align' + (ctxOpenFrom('align', 'quick') ? ' active' : '');
+  button.dataset.ctx = 'align';
+  button.title = 'Выравнивание текста';
+  button.setAttribute('aria-label', button.title);
+  button.innerHTML = ALIGN_ICONS[align];
+  button.addEventListener('mousedown', event => event.preventDefault());
+  button.addEventListener('click', () => toggleCtxPanel('align', 'quick'));
+  return button;
+}
+
 export function updateQuickMenu(): void {
   const qm = quickMenuEl();
   // кегль набирают в поле меню — меню не пересобираем, иначе поле пропадёт из-под курсора
@@ -2174,7 +2209,13 @@ export function updateQuickMenu(): void {
   qm.classList.toggle('qm-table', !!table);
   if (table) {
     const color = tableUI.rangeColor('fill');
-    qm.hidden = !tableUI.mountQuickMenu(qm, table, quickColorButton('Цвет ячеек, рамки и текста', false, color));
+    const props = textProps()!;
+    qm.hidden = !tableUI.mountQuickMenu(qm, table, [
+      quickColorButton('Цвет ячеек, рамки и текста', false, color),
+      buildFormatButton(), fontSizeControl(props), buildAlignButton(props.align),
+    ]);
+    const format = panelOf('format');
+    if (format) syncFormatPanel(format);
     if (!qm.hidden) positionQuickMenu();
     return;
   }
@@ -2211,16 +2252,7 @@ export function updateQuickMenu(): void {
     if (editing?.target !== 'stikyNote' && !(selEls.length > 0 && selEls.every(e => e.type === 'stikyNote'))) qm.append(buildFormatButton(), fontSizeControl(tp));
     const format = panelOf('format');
     if (format) syncFormatPanel(format);
-    {
-      const aBtn = document.createElement('button');
-      aBtn.className = 'qm-btn qm-align' + (ctxOpenFrom('align', 'quick') ? ' active' : '');
-      aBtn.dataset.ctx = 'align';
-      aBtn.title = 'Выравнивание текста';
-      aBtn.innerHTML = ALIGN_ICONS[tp.align];
-      aBtn.addEventListener('mousedown', e => e.preventDefault());
-      aBtn.addEventListener('click', () => toggleCtxPanel('align', 'quick'));
-      qm.appendChild(aBtn);
-    }
+    qm.appendChild(buildAlignButton(tp.align));
   }
   // при вводе — только оформление: слои, группы и удаление — когда ввод закончат
   if (editing) {
@@ -6770,7 +6802,7 @@ export function initApp(c: HTMLCanvasElement): void {
   // пока правят текст (или кегль в поле меню), клики по меню выделения и панелям не забирают фокус
   for (const host of [quickMenuEl(), ctxLayerEl()]) {
     host.addEventListener('mousedown', e => {
-      if ((editing || fontEdit) && !isTypingField(e.target)) e.preventDefault();
+      if ((editing || tableUI?.textEditor || fontEdit) && !isTypingField(e.target)) e.preventDefault();
     }, { capture: true });
   }
   // фокус ушёл из редактора текста не в меню и не в панели (в название страницы и т. п.) — ввод закончен

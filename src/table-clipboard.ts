@@ -51,6 +51,8 @@ function htmlCell(td: HTMLTableCellElement, classes: Map<string, CSSStyleDeclara
     if (style.fontSize) cell.size = parseFloat(style.fontSize) * (style.fontSize.endsWith('pt') ? 4/3 : 1);
     if (style.fontWeight) cell.bold = style.fontWeight === 'bold' || Number(style.fontWeight) >= 600;
     if (style.fontStyle) cell.italic = style.fontStyle === 'italic';
+    if (style.textDecorationLine.includes('underline')) cell.underline = true;
+    if (style.textDecorationLine.includes('line-through')) cell.strike = true;
     if (style.textAlign === 'left' || style.textAlign === 'right' || style.textAlign === 'center') cell.align = style.textAlign;
     if (style.verticalAlign === 'top' || style.verticalAlign === 'middle' || style.verticalAlign === 'bottom') cell.valign = style.verticalAlign;
   }

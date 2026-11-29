@@ -1,10 +1,10 @@
 import { canEditBoard, insideTextMenus, updateQuickMenu, syncStylePanelSelection } from './app';
-import { ALIGN_ICONS, GRIP_ICON, ICONS, svg } from './icons';
+import { GRIP_ICON, ICONS, svg } from './icons';
 import { showToast } from './about';
 import { onBoardFrame } from './renderer';
 import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from './state';
 import { RichTextEditor } from './rich-text-editor';
-import { clearRunField } from './text-runs';
+import { clearRunField, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, moveBands, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
 import { drawTable, tableLayout } from './table-layout';
 import { tableTextLines } from './table-text';
@@ -24,6 +24,11 @@ function button(label: string, title: string, click: () => void) {
   el.onclick = click;
   return el;
 }
+function isInlineFormat(key: keyof TableCell): key is TextFlag | 'color' | 'background' {
+  return key === 'color' || key === 'background' || key === 'bold' || key === 'italic' || key === 'underline' || key === 'strike';
+}
+
+const textShortcuts: Partial<Record<string, TextFlag>> = { KeyB: 'bold', KeyI: 'italic', KeyU: 'underline' };
 const bound = (value: number, count: number) => Math.max(0, Math.min(value, count - 1));
 export function fitTableText(table: TableEl, range: CellRange): TableEl {
   const layout = tableLayout(table), rows = table.rows.slice();
@@ -60,18 +65,15 @@ export class TableUI {
   private outline = node('div', 'table-range');
   private current = node('div', 'table-current');
   private menuControls: HTMLElement[];
-  private moreButton = button('⋯', 'Действия с диапазоном', () => this.menu('actions'));
+  private moreButton = button('⋯', 'Действия с диапазоном', () => this.menu());
   private mergeButton: HTMLButtonElement;
   private splitButton: HTMLButtonElement;
   private popup = node('div', 'table-popup');
   private controls: HTMLButtonElement[] = [];
   private dropLine = node('div', 'table-drop-line');
   private dragPreview = node('canvas', 'table-drag-preview');
-  private popupKind = '';
   private popupTable: TableEl | null = null;
   private face = node('select');
-  private pointSize = node('select');
-  private boldButton = button('B', 'Полужирный текст', () => this.toggleBold());
 
   constructor(private canvas: HTMLCanvasElement) {
     const mark = (label: string, title: string, click: () => void) => {
@@ -117,19 +119,15 @@ export class TableUI {
       el.onchange = () => change(el.value);
     };
     setup(this.face, 'Шрифт ячеек', ['Inter','Arial','Georgia','Verdana'], v => this.format('font',v));
-    setup(this.pointSize, 'Размер текста ячеек', ['12','14','16','18','20','24','32','48','64'], v => this.format('size',Number(v)));
-    this.boldButton.classList.add('table-bold');
-    const format = button('', 'Оформление текста', () => this.menu('text'));
-    format.innerHTML = ALIGN_ICONS.left;
     const list = button('', 'Маркированный список в ячейках', () => {
       const t = this.table;
       if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
     });
     list.innerHTML = ICONS.list;
-    for (const el of [addRow, addColumn, this.mergeButton, this.splitButton, this.boldButton, format, list, this.moreButton]) {
+    for (const el of [addRow, addColumn, this.mergeButton, this.splitButton, list, this.moreButton]) {
       el.classList.add('qm-btn');
     }
-    this.menuControls = [addRow, addColumn, this.mergeButton, this.splitButton, this.face, this.boldButton, format, list, this.pointSize];
+    this.menuControls = [addRow, addColumn, this.mergeButton, this.splitButton, this.face, list];
     this.layer.hidden = this.popup.hidden = true;
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
@@ -141,7 +139,7 @@ export class TableUI {
     }, true);
   }
 
-  mountQuickMenu(menu: HTMLElement, table: TableEl, colorButton: HTMLButtonElement) {
+  mountQuickMenu(menu: HTMLElement, table: TableEl, textControls: HTMLElement[]) {
     if (!canEditBoard() || !canTouchElement(table)) return false;
     if (table.locked) { menu.append(this.moreButton); return true; }
     const range = this.range;
@@ -151,7 +149,7 @@ export class TableUI {
     this.mergeButton.hidden = singleCell || mergedCell;
     this.splitButton.hidden = !mergedCell;
     this.syncToolbar(table);
-    menu.append(colorButton, ...this.menuControls, this.moreButton);
+    menu.append(...textControls, ...this.menuControls, this.moreButton);
     return true;
   }
 
@@ -161,9 +159,37 @@ export class TableUI {
     if (table && this.allowed(table)) this.write(operation(table, this.range));
   }
 
-  private toggleBold() {
-    const t = this.table;
-    if (t) this.format('bold', this.editor ? !this.editor.styles().every(s => s.bold) : !t.cells[cellKey(t,this.range.top,this.range.left)]?.bold);
+  get textEditor() { return this.editor; }
+
+  textProps() {
+    const table = this.table;
+    const cell = table?.cells[cellKey(table, this.range.top, this.range.left)];
+    return { size: cell?.size ?? 16, align: cell?.align ?? 'left', valign: cell?.valign ?? 'top' } as const;
+  }
+
+  setTextProps(patch: Pick<TableCell, 'size' | 'align' | 'valign'>, history: boolean) {
+    const table = this.table;
+    if (!table) return;
+    this.write(fitTableText(changeCells(table, this.range, cell => ({ ...cell, ...patch })), this.range), history);
+  }
+
+  textFlag(flag: TextFlag): boolean {
+    if (this.editor) return this.editor.styles().every(style => style[flag]);
+    const table = this.table;
+    if (!table) return false;
+    const { top, left, bottom, right } = this.range;
+    for (let row = top; row <= bottom; row++) {
+      for (let col = left; col <= right; col++) {
+        const cell = table.cells[cellKey(table, row, col)];
+        if (!cell || !styledSegments({ ...cell, color: cell.color ?? '#20242a' }, 0, cell.text.length || 1)
+          .every(segment => segment.style[flag])) return false;
+      }
+    }
+    return true;
+  }
+
+  toggleTextFlag(flag: TextFlag) {
+    this.format(flag, !this.textFlag(flag));
   }
 
   private toolbarState: { table: TableEl; range: CellRange } | null = null;
@@ -172,18 +198,13 @@ export class TableUI {
     if (this.toolbarState?.table === t && this.toolbarState.range === r) return;
     this.toolbarState = {table:t,range:r};
     const base = t.cells[cellKey(t,r.top,r.left)] ?? {text:''};
-    let font = base.font ?? 'Inter', size = String(base.size ?? 16), bold = String(!!base.bold);
+    let font = base.font ?? 'Inter';
     for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) {
       const cell = t.cells[cellKey(t,row,col)];
       if ((cell?.font ?? 'Inter') !== font) font = '';
-      if (String(cell?.size ?? 16) !== size) size = '';
-      if (String(!!cell?.bold) !== bold) bold = 'mixed';
     }
-    for (const [el,value] of [[this.face,font],[this.pointSize,size]] as const) {
-      if (value && !Array.from(el.options).some(o => o.value === value)) el.add(new Option(value,value));
-      el.value = value;
-    }
-    this.boldButton.setAttribute('aria-pressed',bold);
+    if (font && !Array.from(this.face.options).some(option => option.value === font)) this.face.add(new Option(font, font));
+    this.face.value = font;
   }
 
   private bindBandGrip(grip: HTMLButtonElement, axis: TableAxis) {
@@ -398,7 +419,7 @@ export class TableUI {
     if (!at) return false;
     const r = this.range;
     if (this.table?.id !== t.id || at.top < r.top || at.top > r.bottom || at.left < r.left || at.left > r.right) this.activate(t, at);
-    this.menu('actions');
+    this.menu();
     return true;
   }
   private insert(axis: TableAxis, index: number) {
@@ -445,7 +466,7 @@ export class TableUI {
     const t = this.table;
     if (!t || !this.allowed(t)) return;
     this.popup.hidden = true;
-    if (this.editor && (key === 'bold' || key === 'italic' || key === 'color' || key === 'background')) {
+    if (this.editor && (isInlineFormat(key))) {
       this.editor.format(key, typeof value === 'boolean' || typeof value === 'string' ? value : '', key === 'background', first);
       this.editor.focus();
       return;
@@ -453,14 +474,13 @@ export class TableUI {
     this.write(fitTableText(changeCells(t, this.range, cell => {
       const next = { ...cell, [key]: value };
       if (value === undefined) delete next[key];
-      if (key === 'color' || key === 'background' || key === 'bold' || key === 'italic') next.runs = clearRunField(cell.runs, key, cell.text.length);
+      if (isInlineFormat(key)) next.runs = clearRunField(cell.runs, key, cell.text.length);
       return next;
     }), this.range), first);
   }
-  private menu(kind: string) {
+  private menu() {
     const t = this.table;
     if (!t || !canEditBoard() || !canTouchElement(t)) return;
-    this.popupKind = kind;
     this.popupTable = t;
     this.popup.replaceChildren();
     this.popup.hidden = false;
@@ -476,7 +496,7 @@ export class TableUI {
         this.popup.hidden = true;
         this.draw();
       });
-    } else if (kind === 'actions') {
+    } else {
       b('Заблокировать таблицу', () => { const current = this.table; if (current) this.write({ ...current, locked: true }); });
       b('Вставить строку выше', () => this.insert('rows', r.top));
       b('Вставить строку ниже', () => this.insert('rows', r.bottom + 1));
@@ -491,15 +511,6 @@ export class TableUI {
       radius.onchange = () => { const current = this.table; if (current && radius.validity.valid) this.write({ ...current, radius: radius.valueAsNumber || 0 }); };
       this.popup.append(radiusLabel);
       b('Выделить таблицу', () => this.clear());
-    } else {
-      b('Полужирный', () => this.format('bold', this.editor ? !this.editor.styles().every(s => s.bold) : !first.bold));
-      b('Курсив', () => this.format('italic', this.editor ? !this.editor.styles().every(s => s.italic) : !first.italic));
-      b('По левому краю', () => this.format('align', 'left'));
-      b('По центру', () => this.format('align', 'center'));
-      b('По правому краю', () => this.format('align', 'right'));
-      b('Сверху', () => this.format('valign', 'top'));
-      b('Посередине', () => this.format('valign', 'middle'));
-      b('Снизу', () => this.format('valign', 'bottom'));
       b('Вертикальный текст', () => this.format('vertical', !first.vertical));
       b('Маркированный список', () => this.format('list', first.list === 'bullet' ? undefined : 'bullet'));
       b('Нумерованный список', () => this.format('list', first.list === 'number' ? undefined : 'number'));
@@ -513,7 +524,7 @@ export class TableUI {
     this.activate(t, singleCell(top, left));
     this.editAddress = [t.rows[top].id, t.columns[left].id];
     const rich = new RichTextEditor(initial ?? cell.text, initial === undefined ? cell.runs : undefined,
-      () => ({ color: cell.color || '#20242a', bold: cell.bold, italic: cell.italic }), () => {});
+      () => ({ color: cell.color || '#20242a', bold: cell.bold, italic: cell.italic, underline: cell.underline, strike: cell.strike }), () => {});
     this.editor = rich;
     rich.el.className = 'table-editor';
     rich.el.setAttribute('aria-label', 'Текст ячейки');
@@ -522,10 +533,10 @@ export class TableUI {
     });
     rich.el.onkeydown = e => {
       if (e.isComposing) return;
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === 'KeyB' || e.code === 'KeyI')) {
+      const flag = textShortcuts[e.code];
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && flag) {
         e.preventDefault(); e.stopPropagation();
-        const key = e.code === 'KeyB' ? 'bold' : 'italic';
-        rich.format(key, !rich.styles().every(s => s[key]));
+        this.toggleTextFlag(flag);
         return;
       }
       if (e.key === 'Escape' || e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
@@ -549,7 +560,7 @@ export class TableUI {
     const range = singleCell(row, col), old = t.cells[cellKey(t, row, col)] ?? { text: '' };
     const cell = { ...old, ...rich.style, text: rich.text };
     if (cell.text === old.text && JSON.stringify(cell.runs) === JSON.stringify(old.runs)
-      && cell.color === (old.color || '#20242a') && cell.bold === old.bold && cell.italic === old.italic) return;
+      && cell.color === (old.color || '#20242a') && TEXT_FLAGS.every(flag => cell[flag] === old[flag])) return;
     this.write(fitTableText(changeCells(t, range, () => cell), range));
   }
   private navigate(dr: number, dc: number, extend: boolean, wrap = false) {
@@ -566,9 +577,9 @@ export class TableUI {
     const t = this.table;
     if (!t || e.altKey || this.editor) return false;
     if (e.ctrlKey || e.metaKey) {
-      if (e.shiftKey || (e.code !== 'KeyB' && e.code !== 'KeyI')) return false;
-      const key = e.code === 'KeyB' ? 'bold' : 'italic';
-      this.format(key, !t.cells[cellKey(t, this.range.top, this.range.left)]?.[key]);
+      const flag = textShortcuts[e.code];
+      if (e.shiftKey || !flag) return false;
+      this.toggleTextFlag(flag);
       return true;
     }
     switch (e.key) {
@@ -591,7 +602,7 @@ export class TableUI {
     if (r.right >= t.columns.length || r.bottom >= t.rows.length) { this.activate(t); return; }
     if (!this.popup.hidden) {
       if (!canEditBoard() || !canTouchElement(t)) this.popup.hidden = true;
-      else if (this.popupTable !== t) { this.menu(this.popupKind); return; }
+      else if (this.popupTable !== t) { this.menu(); return; }
     }
     const layout = tableLayout(t), cam = state.camera, z = cam.zoom, rect = this.canvas.getBoundingClientRect();
     const sx = (x: number) => (x - cam.x) * z + rect.left;
@@ -610,7 +621,6 @@ export class TableUI {
     const x = sx(box.x), y = sy(box.y), w = box.w * z, h = box.h * z;
     const positions = [[left, y], [left, y+h], [x, top], [x+w, top], [left, y+h/2], [x+w/2, top], [left, top]];
     const editable = this.allowed(t);
-    if (!editable && this.popupKind !== 'actions') this.popup.hidden = true;
     this.controls.forEach((el, i) => {
       el.hidden = i < 4 && !editable;
       frame(el, positions[i][0], positions[i][1]);

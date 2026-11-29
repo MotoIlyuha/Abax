@@ -46,4 +46,12 @@ describe('Обмен диапазонами', () => {
     const html = new DOMParser().parseFromString(out.getData('text/html'),'text/html');
     expect(html.querySelector('span[style*="bold"]')?.textContent).toBe('важно');
   });
+  it('переносит подчёркивание и зачёркивание ячейки через HTML', () => {
+    const t = createTable('t', 0, 0, uid, 1, 1);
+    t.cells[cellKey(t, 0, 0)] = { text: 'Важное', underline: true, strike: true };
+    const out = clipboard({});
+    writeTableClipboard(out, t, wholeTable(t), false);
+    const restored = readTableClipboard(out, false, uid)!;
+    expect(restored.cells[cellKey(restored, 0, 0)].runs).toMatchObject([{ n: 6, underline: true, strike: true }]);
+  });
 });

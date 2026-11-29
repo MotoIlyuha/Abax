@@ -30,7 +30,7 @@ export function readTableFields(raw: Record<string, unknown>) {
     }
     if (typeof value.font === 'string' && /^[\p{L}\d -]{1,80}$/u.test(value.font)) cell.font = value.font;
     if (typeof value.size === 'number' && value.size >= 1 && value.size <= 512) cell.size = value.size;
-    for (const k of ['bold', 'italic', 'vertical'] as const) if (typeof value[k] === 'boolean') cell[k] = value[k];
+    for (const k of ['bold', 'italic', 'underline', 'strike', 'vertical'] as const) if (typeof value[k] === 'boolean') cell[k] = value[k];
     if (value.align === 'left' || value.align === 'center' || value.align === 'right') cell.align = value.align;
     if (value.valign === 'top' || value.valign === 'middle' || value.valign === 'bottom') cell.valign = value.valign;
     if (value.list === 'bullet' || value.list === 'number') cell.list = value.list;
