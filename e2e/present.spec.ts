@@ -155,3 +155,22 @@ test.describe('окно демонстрации', () => {
     await expect.poll(() => countColor(popup, '#bd0a0a', around(at, 40))).toBe(0);
   });
 });
+
+test('заливка таблицы видна в миниатюре и в демонстрации', async ({page,board}) => {
+  await board.tool('j');
+  await board.click({x:280,y:300});
+  await page.getByRole('button',{name:'Цвет ячеек и текста'}).click();
+  await page.getByRole('button',{name:'#bd0a0a',exact:true}).click();
+  const popup = await openPresent(page);
+  await expect.poll(() => countColor(popup,'#bd0a0a')).toBeGreaterThan(500);
+  await expect(popup.locator('.table-ui')).toHaveCount(0);
+  await popup.close();
+  await page.keyboard.press('Escape');
+  await board.openPages();
+  await expect.poll(() => page.locator('#pages-list .page-thumb canvas').first().evaluate(canvas => {
+    const c = canvas as HTMLCanvasElement;
+    const data = c.getContext('2d')!.getImageData(0,0,c.width,c.height).data;
+    for (let i=0; i<data.length; i+=4) if (data[i]===189 && data[i+1]===10 && data[i+2]===10) return true;
+    return false;
+  })).toBe(true);
+});

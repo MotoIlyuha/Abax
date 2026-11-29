@@ -6027,6 +6027,7 @@ body.toolbar-detachable #toolbar .tb-grip {
 body.toolbar-detachable #toolbar:hover .tb-grip, body.toolbar-detachable #toolbar.tb-dragging .tb-grip {
   opacity: 1; pointer-events: auto; transform: translate(-50%, 0);
 }
+body.toolbar-detachable #toolbar:is(:hover, .tb-dragging) { z-index: 13; }
 body.toolbar-detachable #toolbar .tb-grip:hover { color: var(--fg); }
 body.toolbar-detachable #toolbar.tb-dragging .tb-grip { cursor: grabbing; color: var(--fg); }
 #toolbar .tb-grip svg { width: 14px; height: 14px; transform: rotate(90deg); }

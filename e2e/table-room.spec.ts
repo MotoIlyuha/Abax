@@ -26,3 +26,24 @@ test('два участника редактируют разные ячейки
     }).toEqual([4,'Значение автора','Значение гостя']);
   }
 });
+
+test('запрет копирования охватывает диапазоны таблицы у гостя',async ({host,join}) => {
+  await host.board.tool('j');
+  await host.board.click({x:260,y:290});
+  await host.page.evaluate(() => {
+    const s = (window as any).__doska.state;
+    s.project.ownerPlan = 'pro';
+    s.project.permissions = {allowCopy:false};
+  });
+  const guest = await join(await host.share(),'Читатель');
+  await guest.board.tool('v');
+  await guest.board.drag([{x:290,y:320},{x:550,y:390}]);
+  expect((await guest.board.state()).selection).toEqual([]);
+  expect(await guest.page.locator('.table-range').isVisible()).toBe(false);
+  const written = await guest.page.evaluate(() => {
+    const data = new DataTransfer();
+    document.dispatchEvent(new ClipboardEvent('copy',{clipboardData:data,bubbles:true,cancelable:true}));
+    return data.types;
+  });
+  expect(written).toEqual([]);
+});

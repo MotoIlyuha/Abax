@@ -1,8 +1,8 @@
 import { canEditBoard, PALETTE } from './app';
-import { GRIP_ICON, svg } from './icons';
+import { ALIGN_ICONS, GRIP_ICON, ICONS, svg } from './icons';
 import { showToast } from './about';
 import { onBoardFrame } from './renderer';
-import { canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from './state';
+import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from './state';
 import { RichTextEditor } from './rich-text-editor';
 import { clearRunField } from './text-runs';
 import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
@@ -61,6 +61,10 @@ export class TableUI {
   private popup = node('div', 'table-popup');
   private controls: HTMLButtonElement[] = [];
   private popupKind = '';
+  private face = node('select');
+  private pointSize = node('select');
+  private boldButton = button('B', 'Полужирный текст', () => this.toggleBold());
+  private colorButton = button('', 'Цвет ячеек и текста', () => this.menu('color'));
   private colorTarget: 'fill' | 'background' | 'color' | 'border' = 'fill';
 
   constructor(private canvas: HTMLCanvasElement) {
@@ -82,14 +86,31 @@ export class TableUI {
     grip.innerHTML = GRIP_ICON;
     grip.classList.add('table-grip');
     this.bindGrip(grip);
-    this.bar.append(button('+', 'Добавить строку вниз', () => this.insert('rows', this.table!.rows.length)),
-      button('+', 'Добавить столбец справа', () => this.insert('columns', this.table!.columns.length)),
-      button('Цвет', 'Цвет ячеек и текста', () => this.menu('color')),
-      button('Текст', 'Оформление текста', () => this.menu('text')),
-      button('⋯', 'Действия с диапазоном', () => this.menu('actions')));
-    const [addRow, addColumn] = this.bar.children;
+    const addRow = button('', 'Добавить строку вниз', () => this.insert('rows', this.table!.rows.length));
+    const addColumn = button('', 'Добавить столбец справа', () => this.insert('columns', this.table!.columns.length));
     addRow.innerHTML = svg('<rect x="3" y="4" width="18" height="7" rx="1"/><path d="M12 14v7m-3.5-3.5h7"/>');
     addColumn.innerHTML = svg('<rect x="3" y="3" width="7" height="18" rx="1"/><path d="M13 12h8m-4-4v8"/>');
+    const setup = (el: HTMLSelectElement, label: string, values: string[], change: (v:string) => void) => {
+      el.setAttribute('aria-label', label);
+      el.title = label;
+      el.add(new Option('Разные', ''));
+      el.options[0].disabled = true;
+      for (const value of values) el.add(new Option(value,value));
+      el.onchange = () => change(el.value);
+    };
+    setup(this.face, 'Шрифт ячеек', ['Inter','Arial','Georgia','Verdana'], v => this.format('font',v));
+    setup(this.pointSize, 'Размер текста ячеек', ['12','14','16','18','20','24','32','48','64'], v => this.format('size',Number(v)));
+    this.boldButton.className = 'table-bold';
+    this.colorButton.className = 'table-color';
+    const format = button('', 'Оформление текста', () => this.menu('text'));
+    format.innerHTML = ALIGN_ICONS.left;
+    const list = button('', 'Маркированный список в ячейках', () => {
+      const t = this.table;
+      if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
+    });
+    list.innerHTML = ICONS.list;
+    const more = button('⋯', 'Действия с диапазоном', () => this.menu('actions'));
+    this.bar.append(addRow,addColumn,this.colorButton,this.face,this.boldButton,format,list,this.pointSize,more);
     this.bar.setAttribute('role','toolbar');
     this.bar.setAttribute('aria-label','Таблица');
     this.layer.hidden = this.popup.hidden = true;
@@ -101,6 +122,33 @@ export class TableUI {
         this.popup.hidden = true;
       }
     }, true);
+  }
+
+  private toggleBold() {
+    const t = this.table;
+    if (t) this.format('bold', this.editor ? !this.editor.styles().every(s => s.bold) : !t.cells[cellKey(t,this.range.top,this.range.left)]?.bold);
+  }
+
+  private toolbarState: { table: TableEl; range: CellRange } | null = null;
+  private syncToolbar(t: TableEl) {
+    const r = this.range;
+    if (this.toolbarState?.table === t && this.toolbarState.range === r) return;
+    this.toolbarState = {table:t,range:r};
+    const base = t.cells[cellKey(t,r.top,r.left)] ?? {text:''};
+    let font = base.font ?? 'Inter', size = String(base.size ?? 16), bold = String(!!base.bold), fill = base.fill ?? '#ffffff';
+    for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) {
+      const cell = t.cells[cellKey(t,row,col)];
+      if ((cell?.font ?? 'Inter') !== font) font = '';
+      if (String(cell?.size ?? 16) !== size) size = '';
+      if (String(!!cell?.bold) !== bold) bold = 'mixed';
+      if ((cell?.fill ?? '#ffffff') !== fill) fill = '';
+    }
+    for (const [el,value] of [[this.face,font],[this.pointSize,size]] as const) {
+      if (value && !Array.from(el.options).some(o => o.value === value)) el.add(new Option(value,value));
+      el.value = value;
+    }
+    this.boldButton.setAttribute('aria-pressed',bold);
+    this.colorButton.style.setProperty('--cell-fill',fill || 'linear-gradient(135deg,#fff 48%,#78818f 50%,#d6dce4 52%)');
   }
 
   private bindGrip(grip: HTMLButtonElement) {
@@ -136,7 +184,8 @@ export class TableUI {
   write(t: TableEl | null) {
     const current = this.table;
     if (!current || !this.allowed(current)) return;
-    if (!t) { deleteSelected(); this.clear(); return; }
+    if (!t) { if (deleteSelected()) this.clear(); return; }
+    if (t === current) return;
     pushHistory(state.board.elements);
     replaceElements(state.board.elements.map(el => el.id === current.id ? t : el));
     this.draw();
@@ -245,7 +294,7 @@ export class TableUI {
     if (!t || !this.allowed(t)) return;
     this.popup.hidden = true;
     if (this.editor && (key === 'bold' || key === 'italic' || key === 'color' || key === 'background')) {
-      this.editor.format(key, value as boolean | string || '', key === 'background');
+      this.editor.format(key, typeof value === 'boolean' || typeof value === 'string' ? value : '', key === 'background');
       this.editor.focus();
       return;
     }
@@ -291,7 +340,12 @@ export class TableUI {
       b('Удалить строки', () => this.remove('rows'));
       b('Удалить столбцы', () => this.remove('columns'));
       b('Цвет границ', () => { this.colorTarget = 'border'; this.menu('color'); });
-      b('Скруглить углы', () => this.write({ ...t, radius: t.radius ? 0 : 12 }));
+      const radius = node('input'), radiusLabel = node('label');
+      radius.type = 'number'; radius.min = '0'; radius.max = '240'; radius.value = String(t.radius ?? 0);
+      radiusLabel.textContent = 'Радиус углов';
+      radiusLabel.append(radius);
+      radius.onchange = () => { const current = this.table; if (current && radius.validity.valid) this.write({ ...current, radius: radius.valueAsNumber || 0 }); };
+      this.popup.append(radiusLabel);
       b('Выделить таблицу', () => this.clear());
     } else if (kind === 'color') {
       const target = (label: string, key: typeof this.colorTarget, active: boolean) => {
@@ -317,17 +371,6 @@ export class TableUI {
       this.popup.append(custom);
       b('Сбросить цвет', () => this.format(this.colorTarget, undefined));
     } else {
-      const select = (label: string, choices: string[], selected: string, choose: (v: string) => void) => {
-        const el = node('select');
-        el.setAttribute('aria-label', label);
-        for (const value of choices) el.add(new Option(value, value));
-        if (selected === 'Разные') el.add(new Option('Разные','Разные'));
-        el.value = selected;
-        el.onchange = () => choose(el.value);
-        this.popup.append(el);
-      };
-      select('Шрифт', ['Inter', 'Arial', 'Georgia', 'Verdana'], mixed('font') ? 'Разные' : first.font ?? 'Inter', v => this.format('font', v));
-      select('Размер', ['12','14','16','18','20','24','32','48','64'], mixed('size') ? 'Разные' : String(first.size ?? 16), v => this.format('size', Number(v)));
       b('Полужирный', () => this.format('bold', this.editor ? !this.editor.styles().every(s => s.bold) : !first.bold));
       b('Курсив', () => this.format('italic', this.editor ? !this.editor.styles().every(s => s.italic) : !first.italic));
       b('По левому краю', () => this.format('align', 'left'));
@@ -353,6 +396,9 @@ export class TableUI {
     this.editor = rich;
     rich.el.className = 'table-editor';
     rich.el.setAttribute('aria-label', 'Текст ячейки');
+    for (const type of ['copy','cut']) rich.el.addEventListener(type, e => {
+      if (!canCopyCurrentBoard()) { e.preventDefault(); e.stopPropagation(); }
+    });
     rich.el.onkeydown = e => {
       if (e.isComposing) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.code === 'KeyB' || e.code === 'KeyI')) {
@@ -439,12 +485,14 @@ export class TableUI {
     const x = sx(box.x), y = sy(box.y), w = box.w * z, h = box.h * z;
     const positions = [[left, y], [left, y+h], [x, top], [x+w, top], [left, y+h/2], [x+w/2, top], [left, top]];
     const editable = this.allowed(t);
+    if (!editable && this.popupKind !== 'actions') this.popup.hidden = true;
     this.controls.forEach((el, i) => {
       el.hidden = i < 4 && !editable;
       frame(el, positions[i][0], positions[i][1]);
     });
     this.bar.hidden = !canEditBoard() || !canTouchElement(t);
-    for (const [i, el] of Array.from(this.bar.children).entries()) (el as HTMLButtonElement).hidden = !editable && i < 4;
+    this.syncToolbar(t);
+    for (const el of this.bar.children) (el as HTMLElement).hidden = !editable && el !== this.bar.lastElementChild;
     const bx = Math.max(8, Math.min(window.innerWidth - this.bar.offsetWidth - 8, x + w / 2 - this.bar.offsetWidth / 2));
     const by = Math.max(8, top - this.bar.offsetHeight - 16);
     frame(this.bar, bx, by);

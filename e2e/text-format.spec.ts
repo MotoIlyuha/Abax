@@ -201,6 +201,7 @@ test.describe('форматирование фрагмента', () => {
     await board.ready();
     await board.dblclick({ x: 410, y: 297 });
     await expect(word).toHaveCSS('color', 'rgb(189, 10, 10)');
+    await editor.press('End');
     await editor.press('ArrowLeft');
     await editor.press('Shift+ArrowLeft');
     await editor.press('Control+u');
@@ -222,7 +223,7 @@ test.describe('форматирование фрагмента', () => {
     for (let i = 0; i < 4; i++) await editor.press('Shift+ArrowLeft');
     await editor.press('Control+u');
     await board.quickMenu.locator('.qm-style').click();
-    await expect(page.getByRole('button', { name: 'Текст', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('tab', { name: 'Текст', exact: true })).toHaveAttribute('aria-selected', 'true');
     await page.locator('.ctx-swatches [data-c="#305bab"]').click();
     await editor.press('Enter');
     expect((await board.elements())[0]).toMatchObject({
@@ -241,7 +242,7 @@ test('фон фрагмента текста сохраняется и отме�
   await editor.press('Shift+ArrowLeft');
   await board.quickMenu.locator('.qm-style').click();
   const panel = page.locator('.ctx-panel[data-kind="style"]');
-  await panel.getByRole('button', { name: 'Выделение', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Выделение', exact: true }).click();
   await panel.locator('.ctx-swatches [data-c="#ff6464"]').click();
   await expect(editor.getByText('de', { exact: true })).toHaveCSS('background-color', 'rgb(255, 100, 100)');
   await editor.press('Enter');
@@ -259,7 +260,7 @@ test('фон фрагмента надписи фигуры не меняет ц
   await editor.press('Shift+ArrowLeft');
   await board.quickMenu.locator('.qm-style').click();
   const panel = page.locator('.ctx-panel[data-kind="style"]');
-  await panel.getByRole('button', { name: 'Выделение', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Выделение', exact: true }).click();
   await panel.locator('.ctx-swatches [data-c="#ff6464"]').click();
   await editor.press('Enter');
   expect((await board.elements())[0]).toMatchObject({ color: rect.color, runs: [{ n: 3 }, { n: 2, background: '#ff6464' }] });
@@ -274,7 +275,7 @@ test('фон фрагмента стикера сохраняется при п�
   await editor.press('Shift+ArrowLeft');
   await board.quickMenu.locator('.qm-style').click();
   const panel = page.locator('.ctx-panel[data-kind="style"]');
-  await panel.getByRole('button', { name: 'Выделение', exact: true }).click();
+  await panel.getByRole('tab', { name: 'Выделение', exact: true }).click();
   await panel.locator('.ctx-swatches [data-c="#ff6464"]').click();
   await editor.press('Enter');
   expect((await board.elements())[0].runs).toEqual([{ n: 3 }, { n: 2, background: '#ff6464' }]);

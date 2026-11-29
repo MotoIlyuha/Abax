@@ -19,3 +19,10 @@
 .table-editor { border: 0; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; line-height: 1.25; }
 body:has(.table-ui:not([hidden])) #quick-menu { visibility: hidden; }
 
+
+.table-bar { align-items: center; max-width: calc(100vw - 16px); overflow-x: auto; scrollbar-width: thin; }
+.table-bar select { border: 0; border-radius: 4px; padding: 4px 0; background-color: transparent; color: inherit; font: inherit; }
+.table-bar .table-bold { font-weight: 700; }
+.table-color::before { content: ''; display: block; width: 17px; height: 17px; border-radius: 50%; border: 1px solid #aeb5bf; background: var(--cell-fill, white); }
+.table-popup label { display: flex; align-items: center; gap: 6px; padding: 4px; }
+.table-popup input[type=number] { width: 4em; }
