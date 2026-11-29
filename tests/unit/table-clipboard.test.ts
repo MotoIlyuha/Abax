@@ -35,4 +35,15 @@ describe('Обмен диапазонами', () => {
     const scalar = readTableClipboard(clipboard({'text/plain':'00123'}),true,uid)!;
     expect(Object.values(pasteRange(t,wholeTable(t),scalar,uid).next.cells).map(c => c.text)).toEqual(Array(9).fill('00123'));
   });
+  it('сохраняет стиль отдельного слова при переносе через HTML', () => {
+    const input = clipboard({'text/html':'<table><tr><td>До <b style="color:red">важно</b> после</td></tr></table>'});
+    const t = readTableClipboard(input,false,uid)!;
+    const cell = t.cells[cellKey(t,0,0)];
+    expect(cell.text).toBe('До важно после');
+    expect(cell.runs).toEqual([{n:3},{n:5,bold:true,color:'red'}]);
+    const out = clipboard({});
+    writeTableClipboard(out,t,wholeTable(t),false);
+    const html = new DOMParser().parseFromString(out.getData('text/html'),'text/html');
+    expect(html.querySelector('span[style*="bold"]')?.textContent).toBe('важно');
+  });
 });

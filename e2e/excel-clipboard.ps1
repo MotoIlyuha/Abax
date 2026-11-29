@@ -30,6 +30,8 @@ try {
     [Console]::WriteLine((@{
       code = $dest.Range('A1').Text
       result = $dest.Range('B1').Text
+      fill = [int]$dest.Range('B2').Interior.Color
+      date = $dest.Range('D1').Text
       percent = $dest.Range('C1').Text
       multiline = $dest.Range('A2').Value2
       merged = [bool]$dest.Range('B2:C2').MergeCells

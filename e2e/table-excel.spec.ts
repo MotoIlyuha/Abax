@@ -30,6 +30,6 @@ test('системный буфер установленного Excel и Chromi
     excel.stdin.end('paste\n');
     const result = await lines.next();
     expect(result.done,errors.join('')).toBe(false);
-    expect(JSON.parse(result.value!)).toMatchObject({ code:'00123',result:'15',percent:'25%',multiline:'Стоимость\nруб.',merged:true,total:'Итого' });
+    expect(JSON.parse(result.value!)).toMatchObject({ code:'00123',result:'15',percent:'25%',multiline:'Стоимость\nруб.',merged:true,total:'Итого',fill:65535,date:value(0,3) });
   } finally { if (!excel.stdin.writableEnded) excel.stdin.end('close\n'); }
 });

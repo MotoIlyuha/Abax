@@ -1,4 +1,6 @@
 import { cellKey, changeCells, createTable, intersects, type CellRange, type TableCell, type TableEl, validTableSize } from './table';
+import type { TextRun } from './types';
+import { normalizeRuns, styledSegments } from './text-runs';
 import { sanitizeElement } from './file';
 
 export const RANGE_MIME = 'application/x-abax-table-range';
@@ -40,11 +42,10 @@ function htmlCell(td: HTMLTableCellElement, classes: Map<string, CSSStyleDeclara
   const cell: TableCell = { text: (copy.textContent || '').replace(/\r\n?/g, '\n') };
   const styles = [...td.classList].map(k => classes.get(k)).filter((s): s is CSSStyleDeclaration => !!s);
   styles.push(td.style);
-  const child = td.querySelector<HTMLElement>('span,font,b,strong,i,em');
-  if (child) styles.push(child.style);
+  if (td.align === 'left' || td.align === 'center' || td.align === 'right') cell.align = td.align;
   for (const style of styles) {
     if (style.color) cell.color = style.color;
-    if (style.backgroundColor) { if (child && style === child.style) cell.background = style.backgroundColor; else cell.fill = style.backgroundColor; }
+    if (style.backgroundColor) cell.fill = style.backgroundColor;
     if (style.borderColor) cell.border = style.borderTopColor || style.borderColor;
     if (style.fontFamily) cell.font = style.fontFamily.split(',')[0].replace(/["']/g, '').trim();
     if (style.fontSize) cell.size = parseFloat(style.fontSize) * (style.fontSize.endsWith('pt') ? 4/3 : 1);
@@ -53,8 +54,31 @@ function htmlCell(td: HTMLTableCellElement, classes: Map<string, CSSStyleDeclara
     if (style.textAlign === 'left' || style.textAlign === 'right' || style.textAlign === 'center') cell.align = style.textAlign;
     if (style.verticalAlign === 'top' || style.verticalAlign === 'middle' || style.verticalAlign === 'bottom') cell.valign = style.verticalAlign;
   }
-  if (td.querySelector('b,strong')) cell.bold = true;
-  if (td.querySelector('i,em')) cell.italic = true;
+  const runs: TextRun[] = [];
+  const walker = copy.ownerDocument.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const parents: HTMLElement[] = [];
+    for (let el = n.parentElement; el && el !== copy; el = el.parentElement) parents.push(el);
+    const run: TextRun = { n: n.textContent?.length ?? 0 };
+    for (const el of parents.reverse()) {
+      if (/^(B|STRONG)$/.test(el.tagName)) run.bold = true;
+      if (/^(I|EM)$/.test(el.tagName)) run.italic = true;
+      if (el.tagName === 'U') run.underline = true;
+      if (el.tagName === 'S') run.strike = true;
+      for (const st of [...Array.from(el.classList, k => classes.get(k)), el.style]) {
+        if (!st) continue;
+        if (st.color) run.color = st.color;
+        if (st.backgroundColor) run.background = st.backgroundColor;
+        if (st.fontWeight) run.bold = st.fontWeight === 'bold' || Number(st.fontWeight) >= 600;
+        if (st.fontStyle) run.italic = st.fontStyle === 'italic';
+        if (st.textDecorationLine.includes('underline')) run.underline = true;
+        if (st.textDecorationLine.includes('line-through')) run.strike = true;
+      }
+    }
+    runs.push(run);
+  }
+  const rich = normalizeRuns(runs,cell.text.length);
+  if (rich) cell.runs = rich;
   return cell;
 }
 function readHTML(html: string, nextId: () => string): TableEl | null {
@@ -151,10 +175,18 @@ export function writeTableClipboard(data: DataTransfer, t: TableEl, range: CellR
         Object.assign(td.style, { color: cell.color || '', backgroundColor: cell.fill || '', fontSize: cell.size ? cell.size + 'px' : '',
           fontFamily: cell.font || '', fontWeight: cell.bold ? 'bold' : '', fontStyle: cell.italic ? 'italic' : '',
           verticalAlign: cell.valign || '', textAlign: cell.align || '', whiteSpace: 'pre-wrap' });
-        const span = document.createElement('span');
-        if (cell.background) span.style.backgroundColor = cell.background;
-        text.split('\n').forEach((part, i) => { if (i) span.append(document.createElement('br')); span.append(part); });
-        td.append(span);
+        td.setAttribute('data-sheets-value', JSON.stringify({ '1': 2, '2': text }));
+        if (cell.border) td.style.border = '1px solid ' + cell.border;
+        for (const seg of styledSegments({ ...cell, color: cell.color || '#20242a' }, 0, text.length)) {
+          const span = document.createElement('span');
+          span.style.color = seg.style.color;
+          span.style.backgroundColor = seg.style.background || cell.background || '';
+          span.style.fontWeight = seg.style.bold ? 'bold' : 'normal';
+          span.style.fontStyle = seg.style.italic ? 'italic' : 'normal';
+          span.style.textDecorationLine = [seg.style.underline && 'underline', seg.style.strike && 'line-through'].filter(Boolean).join(' ');
+          text.slice(seg.from,seg.to).split('\n').forEach((part, i) => { if (i) span.append(document.createElement('br')); span.append(part); });
+          td.append(span);
+        }
         td.setAttribute('style', (td.getAttribute('style') || '') + ';mso-number-format:"\\@";');
         for (const br of td.querySelectorAll('br')) br.setAttribute('style', 'mso-data-placement:same-cell');
       }
@@ -180,7 +212,14 @@ export function pasteRange(t: TableEl, selection: CellRange, source: TableEl, ne
   const merges = fill ? t.merges : [...t.merges.filter(m => !intersects(m, dest)), ...source.merges.map(m => ({
     top: m.top + dest.top, bottom: m.bottom + dest.top, left: m.left + dest.left, right: m.right + dest.left,
   }))];
+  const covered = new Set<number>();
+  if (fill) for (const m of t.merges.filter(m => intersects(m,dest))) {
+    for (let r = m.top; r <= m.bottom; r++) for (let c = m.left; c <= m.right; c++) {
+      if (r !== m.top || c !== m.left) covered.add(r * width + c);
+    }
+  }
   const next = changeCells({ ...t, rows, columns, merges }, dest, (cell, r, c) => {
+    if (covered.has(r * width + c)) return cell;
     const value = source.cells[cellKey(source, fill ? 0 : r - dest.top, fill ? 0 : c - dest.left)];
     return { ...cell, runs: undefined, ...value, text: value?.text || '' };
   });
