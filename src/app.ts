@@ -464,6 +464,11 @@ function chooseOpacity(v: number, first: boolean): void {
 
 /** Скругление углов выделенных прямоугольников и картинок. */
 function chooseRadius(v: number, first: boolean): void {
+  const table = tableStyleSelection();
+  if (table) {
+    if (tableUI.wholeTableSelected(table)) tableUI.write({ ...table, radius: v }, first);
+    return;
+  }
   applyStyleToSelection({ radius: v }, first);
 }
 
@@ -1376,10 +1381,10 @@ function buildStylePanel(cp: CtxPanel): void {
     p.appendChild(row);
   }
   const sel = cp.source === 'quick' || cp.detached ? selected : [];
-  const round = sel.filter(roundable);
-  if (round.length > 0) {
+  const round = table ? (tableUI.wholeTableSelected(table) ? table : undefined) : sel.find(roundable);
+  if (round) {
     p.appendChild(buildRange({
-      kind: 'radius', title: 'Скругление углов', min: 0, max: RADIUS_MAX, step: 1, value: round[0].radius ?? 0,
+      kind: 'radius', title: 'Скругление углов', min: 0, max: RADIUS_MAX, step: 1, value: round.radius ?? 0,
       format: v => String(v), icon: cornerIcon, onChange: chooseRadius,
     }));
   }
@@ -2152,6 +2157,15 @@ export function syncStylePanelSelection(): void {
     if (table || stylePanel.el.dataset.table) textColorMode = 'text';
     rebuildPanel(stylePanel);
   } else if (stylePanel) {
+    if (table) {
+      const slider = stylePanel.el.querySelector('.ctx-radius [role="slider"]');
+      const radius = tableUI.wholeTableSelected(table)
+        ? String(Math.min(RADIUS_MAX, Math.round(table.radius ?? 0))) : null;
+      if ((slider?.getAttribute('aria-valuenow') ?? null) !== radius) {
+        rebuildPanel(stylePanel);
+        return;
+      }
+    }
     updateSwatchActive(stylePanel.el, currentPanelColor());
     stylePanel.el.style.setProperty('--ink', currentPanelColor() || 'transparent');
   }

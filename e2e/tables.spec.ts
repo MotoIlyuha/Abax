@@ -227,3 +227,28 @@ test('иконка удаляет несколько выбранных поло
   await button('Удалить таблицу').click();
   expect(await board.count('table')).toBe(0);
 });
+
+test('ползунок скругления доступен в панели цвета только для всей таблицы', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  const color = page.locator('#quick-menu [data-ctx="style"]');
+  const panel = page.locator('.ctx-panel[data-kind=style]:not(.mm-closing)');
+  const radius = panel.getByRole('slider', { name: 'Скругление углов' });
+  await color.click();
+  await expect(panel).toBeVisible();
+  await expect(radius).toHaveCount(0);
+  await color.click();
+  await page.getByRole('button', { name: 'Выделить таблицу', exact: true }).click();
+  await color.click();
+  await expect(radius).toBeVisible();
+  await radius.press('End');
+  await expect(radius).toHaveAttribute('aria-valuenow', '50');
+  expect(((await board.elements())[0] as TableEl).radius).toBe(50);
+  await page.keyboard.press('Control+z');
+  expect(((await board.elements())[0] as TableEl).radius).toBeUndefined();
+  if (await panel.isVisible()) await color.click();
+  await board.click({ x: 250, y: 310 });
+  await color.click();
+  await expect(panel).toBeVisible();
+  await expect(radius).toHaveCount(0);
+});

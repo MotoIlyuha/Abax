@@ -165,6 +165,11 @@ export class TableUI {
     return true;
   }
 
+  wholeTableSelected(table: TableEl): boolean {
+    const { top, left, bottom, right } = this.range;
+    return top === 0 && left === 0 && bottom === table.rows.length - 1 && right === table.columns.length - 1;
+  }
+
   private rangeDeletion(table: TableEl): { axis?: TableAxis; title: string } | null {
     const { top, bottom, left, right } = this.range;
     if (top === bottom && left === right && !this.selectionAxis) return null;
@@ -553,12 +558,6 @@ export class TableUI {
       b('Вставить столбец справа', () => this.insert('columns', r.right + 1));
       b('Удалить строки', () => this.remove('rows'));
       b('Удалить столбцы', () => this.remove('columns'));
-      const radius = node('input'), radiusLabel = node('label');
-      radius.type = 'number'; radius.min = '0'; radius.max = '240'; radius.value = String(t.radius ?? 0);
-      radiusLabel.textContent = 'Радиус углов';
-      radiusLabel.append(radius);
-      radius.onchange = () => { const current = this.table; if (current && radius.validity.valid) this.write({ ...current, radius: radius.valueAsNumber || 0 }); };
-      this.popup.append(radiusLabel);
       b('Выделить таблицу', () => this.selectWholeTable());
       b('Вертикальный текст', () => this.format('vertical', !first.vertical));
       b('Маркированный список', () => this.format('list', first.list === 'bullet' ? undefined : 'bullet'));
