@@ -11,14 +11,20 @@ it('рисует дуги рамками четырёх угловых ячее�
   table.cells[cellKey(table, 0, 0)] = { text: '', border: '#dd0000' };
   table.cells[cellKey(table, 0, 1)] = { text: '', border: '#00dd00' };
   table.cells[cellKey(table, 2, 2)] = { text: '', border: '#0000dd' };
-  const strokes: string[] = [];
+  const paths: { color: string; commands: string[] }[] = [];
+  let commands: string[] = [];
   const ctx = {
-    strokeStyle: '', save: vi.fn(), restore: vi.fn(), beginPath: vi.fn(), roundRect: vi.fn(),
-    clip: vi.fn(), fillRect: vi.fn(), strokeRect: vi.fn(), arc: vi.fn(),
-    stroke() { strokes.push(this.strokeStyle); },
+    strokeStyle: '', save: vi.fn(), restore: vi.fn(), beginPath() { commands = []; }, roundRect: vi.fn(),
+    clip: vi.fn(), fillRect: vi.fn(), strokeRect: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo() { commands.push('line'); },
+    arc: vi.fn((..._args: number[]) => { commands.push('arc'); }),
+    stroke() { paths.push({ color: this.strokeStyle, commands }); },
   };
   drawTable(ctx as unknown as CanvasRenderingContext2D, table);
-  expect(strokes).toEqual(['#dd0000', '#00dd00', '#0000dd', '#cbd0d6']);
+  const corners = paths.filter(path => path.commands.includes('arc'));
+  expect(corners.map(path => path.color)).toEqual(['#dd0000', '#00dd00', '#0000dd', '#cbd0d6']);
+  expect(corners.every(path => path.commands.includes('line'))).toBe(true);
   expect(ctx.arc.mock.calls.map(call => call.slice(0, 3))).toEqual([
     [50, 50, 50], [670, 50, 50], [670, 130, 50], [50, 130, 50],
   ]);

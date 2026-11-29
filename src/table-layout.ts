@@ -24,10 +24,11 @@ export function tableLayout(t: TableEl) {
 export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
   const layout = tableLayout(table);
   const outer = layout.rect({ top: 0, left: 0, bottom: table.rows.length - 1, right: table.columns.length - 1 });
+  const radius = Math.min(table.radius ?? 0, outer.w / 2, outer.h / 2);
   ctx.save();
-  if (table.radius) {
+  if (radius > 0) {
     ctx.beginPath();
-    ctx.roundRect(outer.x, outer.y, outer.w, outer.h, table.radius);
+    ctx.roundRect(outer.x, outer.y, outer.w, outer.h, radius);
     ctx.clip();
   }
   const covered = new Map<number, CellRange>();
@@ -43,7 +44,15 @@ export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
     ctx.fillRect(box.x, box.y, box.w, box.h);
     ctx.strokeStyle = cell?.border || defaultBorder;
     ctx.lineWidth = 1;
-    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    if (radius > 0) {
+      const right = box.x + box.w, bottom = box.y + box.h;
+      ctx.beginPath();
+      if (box.y > outer.y) { ctx.moveTo(box.x, box.y); ctx.lineTo(right, box.y); }
+      if (right < outer.x + outer.w) { ctx.moveTo(right, box.y); ctx.lineTo(right, bottom); }
+      if (bottom < outer.y + outer.h) { ctx.moveTo(right, bottom); ctx.lineTo(box.x, bottom); }
+      if (box.x > outer.x) { ctx.moveTo(box.x, bottom); ctx.lineTo(box.x, box.y); }
+      ctx.stroke();
+    } else ctx.strokeRect(box.x, box.y, box.w, box.h);
     if (!cell?.text) continue;
     ctx.save();
     ctx.beginPath();
@@ -75,27 +84,55 @@ export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
   }
   ctx.restore();
 
-  const radius = Math.min(table.radius ?? 0, outer.w / 2, outer.h / 2);
   if (radius <= 0) return;
   const lastRow = table.rows.length - 1;
   const lastColumn = table.columns.length - 1;
-  const corners = [
-    { row: 0, column: 0, angle: Math.PI },
-    { row: 0, column: lastColumn, angle: 1.5 * Math.PI },
-    { row: lastRow, column: lastColumn, angle: 0 },
-    { row: lastRow, column: 0, angle: Math.PI / 2 },
-  ];
+  const colorAt = (row: number, column: number) => {
+    const merged = covered.get(row * table.columns.length + column);
+    return table.cells[cellKey(table, merged?.top ?? row, merged?.left ?? column)]?.border || defaultBorder;
+  };
+  const left = outer.x, top = outer.y, right = left + outer.w, bottom = top + outer.h;
+  let color: string | undefined;
+  const useColor = (next: string, x: number, y: number) => {
+    if (color === next) return;
+    if (color !== undefined) ctx.stroke();
+    color = next;
+    ctx.strokeStyle = next;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+  const corner = (row: number, column: number, x: number, y: number, quarter: number) => {
+    const angle = quarter * Math.PI / 2;
+    useColor(colorAt(row, column), x + Math.cos(angle) * radius, y + Math.sin(angle) * radius);
+    ctx.arc(x, y, radius, angle, angle + Math.PI / 2);
+  };
+  // Дуги и прямые идут одним путём до смены цвета рамки.
+  const side = (horizontal: boolean, fixed: number, band: number, reverse: boolean) => {
+    const edges = horizontal ? layout.xs : layout.ys;
+    const count = edges.length - 1;
+    const min = edges[0] + radius, max = edges[count] - radius;
+    for (let i = 0; i < count; i++) {
+      const index = reverse ? count - 1 - i : i;
+      const from = Math.max(edges[index], min), to = Math.min(edges[index + 1], max);
+      if (from >= to) continue;
+      const start = reverse ? to : from, end = reverse ? from : to;
+      const next = horizontal ? colorAt(band, index) : colorAt(index, band);
+      useColor(next, horizontal ? start : fixed, horizontal ? fixed : start);
+      ctx.lineTo(horizontal ? end : fixed, horizontal ? fixed : end);
+    }
+  };
+
   ctx.save();
   ctx.lineWidth = 1;
-  for (const [index, { row, column, angle }] of corners.entries()) {
-    const merged = covered.get(row * table.columns.length + column);
-    const cell = table.cells[cellKey(table, merged?.top ?? row, merged?.left ?? column)];
-    const x = outer.x + (index === 0 || index === 3 ? radius : outer.w - radius);
-    const y = outer.y + (index < 2 ? radius : outer.h - radius);
-    ctx.strokeStyle = cell?.border || defaultBorder;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, angle, angle + Math.PI / 2);
-    ctx.stroke();
-  }
+  ctx.lineCap = 'butt';
+  corner(0, 0, left + radius, top + radius, 2);
+  side(true, top, 0, false);
+  corner(0, lastColumn, right - radius, top + radius, 3);
+  side(false, right, lastColumn, false);
+  corner(lastRow, lastColumn, right - radius, bottom - radius, 0);
+  side(true, bottom, lastRow, true);
+  corner(lastRow, 0, left + radius, bottom - radius, 1);
+  side(false, left, 0, true);
+  ctx.stroke();
   ctx.restore();
 }
