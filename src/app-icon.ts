@@ -3,6 +3,7 @@
 // и иконку окна приложения для компьютера (Electron). Хранятся на этом устройстве.
 
 import { doskaApi } from './storage';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export interface IconColors {
   /** Круг и треугольник. */
@@ -12,6 +13,12 @@ export interface IconColors {
   /** Фон иконки. */
   bg: string;
 }
+
+interface CustomAppIconPlugin {
+  setIcon(options: { png: string }): Promise<{ changed: boolean }>;
+}
+
+const androidIcon = registerPlugin<CustomAppIconPlugin>('CustomAppIcon');
 
 /** Как в public/logo.svg. */
 export const DEFAULT_ICON_COLORS: IconColors = { main: '#315b3c', accent: '#a8600a', bg: '#f3f1e7' };
@@ -98,6 +105,10 @@ export function applyAppIcon(c: IconColors = iconColors()): void {
   if (doskaApi?.setAppIcon) {
     const api = doskaApi;
     void logoPng(c).then(png => { if (png) void api.setAppIcon?.(png); });
+  } else if (Capacitor.getPlatform() === 'android') {
+    void logoPng(c).then(png => {
+      if (png) void androidIcon.setIcon({ png }).catch(() => undefined);
+    });
   }
 }
 

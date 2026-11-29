@@ -190,8 +190,8 @@ ipcMain.handle('app:info', async () => ({
   portable: !!process.env.PORTABLE_EXECUTABLE_FILE,
 }));
 
-// Иконка окна со своими цветами логотипа (раздел «Экспериментальные»): PNG из renderer.
-// Ярлык и значок exe не меняются — только окна запущенного приложения, и новые тоже.
+// Свои цвета логотипа (раздел «Экспериментальные»): меняем окна и существующий ярлык Windows.
+// Значок exe остаётся исходным, поэтому установщик и новые ярлыки сохраняют стандартный логотип.
 let customIcon = null;
 const ICON_MAX = 2 * 1024 * 1024;
 ipcMain.handle('app:setIcon', async (_e, png) => {
@@ -200,6 +200,34 @@ ipcMain.handle('app:setIcon', async (_e, png) => {
   if (img.isEmpty()) return false;
   customIcon = img;
   for (const w of BrowserWindow.getAllWindows()) w.setIcon(img);
+  if (process.platform === 'win32') {
+    try {
+      const desktop = app.getPath('desktop');
+      const exe = path.resolve(app.getPath('exe')).toLowerCase();
+      const iconPath = path.join(app.getPath('userData'), 'custom-app-icon.ico');
+      const pngBytes = img.resize({ width: 256, height: 256 }).toPNG();
+      const icoHead = Buffer.alloc(22);
+      icoHead.writeUInt16LE(0, 0);
+      icoHead.writeUInt16LE(1, 2);
+      icoHead.writeUInt16LE(1, 4);
+      icoHead.writeUInt8(0, 6); // 256 px
+      icoHead.writeUInt8(0, 7);
+      icoHead.writeUInt16LE(1, 10);
+      icoHead.writeUInt16LE(32, 12);
+      icoHead.writeUInt32LE(pngBytes.length, 14);
+      icoHead.writeUInt32LE(22, 18);
+      await fs.writeFile(iconPath, Buffer.concat([icoHead, pngBytes]));
+      for (const name of await fs.readdir(desktop)) {
+        if (!name.toLowerCase().endsWith('.lnk')) continue;
+        const shortcut = path.join(desktop, name);
+        try {
+          const details = shell.readShortcutLink(shortcut);
+          if (path.resolve(details.target).toLowerCase() !== exe) continue;
+          shell.writeShortcutLink(shortcut, 'update', { ...details, icon: iconPath, iconIndex: 0 });
+        } catch { /* не каждый ярлык на рабочем столе принадлежит Abax или доступен для записи */ }
+      }
+    } catch { /* рабочего стола или ярлыка может не быть, значок окна всё равно обновлён */ }
+  }
   return true;
 });
 app.on('browser-window-created', (_e, win) => { if (customIcon) win.setIcon(customIcon); });

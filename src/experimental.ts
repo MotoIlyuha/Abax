@@ -111,7 +111,7 @@ export function renderExperimental(host: HTMLElement, deps: ExperimentalDeps): v
   });
   actions.append(save, reset);
   const note = el('p', 'sd-exp-note',
-    'Меняет значок вкладки и иконку окна приложения. Ярлык на рабочем столе и значок на Android остаются прежними.');
+    'Меняет значок вкладки и окна приложения. В приложении Abax для Windows обновится существующий ярлык на рабочем столе. На Android при первом сохранении система предложит добавить ярлык Abax на главный экран; последующие изменения обновят его.');
 
   const sync = () => {
     for (const [key, sw] of swatches) {
