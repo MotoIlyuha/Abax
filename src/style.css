@@ -5433,7 +5433,7 @@ body.no-ui-anim :is(.pv-row, .pv-row-icon, .hist-btn, .hist-entry, .hist-dot, .h
 .tasks-button[aria-expanded="true"] :is(.tasks-button-book, .tutor-badge) { display: none; }
 .tutor-badge {
   display: inline-flex; align-items: center; border-radius: 999px; padding: 1px 5px;
-  background: var(--tutor-soft); border: 1px solid #ffd8a8; color: #974208;
+  background: linear-gradient(135deg, var(--tutor-from), var(--tutor-to)); border: 1px solid transparent; color: #351b08;
   font: 700 10px/15px "Segoe UI", system-ui, sans-serif;
 }
 .tutor-badge[hidden] { display: none; }
@@ -6293,7 +6293,7 @@ body.quota-board-view :is(#btn-tier, #btn-help, #btn-notify, #tips-panel, .page-
   transition: background 0.3s, color 0.3s; will-change: width, transform; -webkit-tap-highlight-color: transparent;
 }
 .pl-card-pro .pl-cta { background: linear-gradient(135deg, var(--pro-from), var(--pro-to)); }
-.pl-card-tutor .pl-cta { background: linear-gradient(135deg, var(--tutor-from), var(--tutor-to)); }
+.pl-card-tutor .pl-cta { background: linear-gradient(135deg, var(--tutor-from), var(--tutor-to)); color: #351b08; }
 .pl-cta:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pl-card .pl-cta:disabled { cursor: default; background: var(--hover-strong); color: var(--fg-tertiary); }
 .pl-card .pl-cta.is-done { background: var(--success); color: #fff; }
