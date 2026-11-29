@@ -1,3 +1,4 @@
+import { attachOverlayScroll, type OverlayScroll } from './overlay-scroll';
 // Выпадающий список на пружинах (по мотивам «Spring dropdown» с designbookmark.com/motion, dropdown.js).
 // Меню выпадает из-под кнопки: высота — пружина с небольшим перелётом, строки появляются по очереди,
 // подсветка тянется между строками (край, обращённый к движению, — жёсткий, отстающий — мягкий),
@@ -21,6 +22,7 @@ import { proBadge, type ProFeature } from './pro-badge';
 export interface SelectOption {
   value: string;
   label: string;
+  fontFamily?: string;
   /** Красная строка-действие (например, «Отозвать приглашение»): отделена от остальных. */
   danger?: boolean;
   /** Недоступный пункт пропускается при выборе с клавиатуры. */
@@ -87,6 +89,7 @@ interface Row { el: HTMLElement; opt: SelectOption; s: Spring; k: Spring; wait: 
 interface Inst {
   trigger: HTMLButtonElement;
   menu: HTMLElement | null;
+  scroll?: OverlayScroll;
   rows: Row[];
   opts: SpringSelectOptions;
   value: string;
@@ -186,6 +189,8 @@ function render(): void {
 function dropMenu(it: Inst): void {
   clearTimeout(it.cssTimer);
   it.cssTimer = 0;
+  it.scroll?.destroy();
+  it.scroll = undefined;
   it.menu?.remove();
   it.menu = null;
   it.rows = [];
@@ -232,10 +237,15 @@ function buildMenu(it: Inst): HTMLElement {
   menu.id = `ss-menu-${++uid}`;
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', it.opts.label);
+  const content = it.opts.scrollable ? document.createElement('div') : menu;
+  if (content !== menu) {
+    content.className = 'ss-scroll-content';
+    menu.append(content);
+  }
   const hl = document.createElement('i');
   hl.className = 'ss-hl';
   hl.setAttribute('aria-hidden', 'true');
-  menu.append(hl);
+  content.append(hl);
   it.rows = it.opts.options.map((opt, i) => {
     const el = document.createElement('div');
     el.className = `ss-opt${opt.danger ? ' danger' : ''}`;
@@ -256,6 +266,7 @@ function buildMenu(it: Inst): HTMLElement {
     const text = document.createElement('span');
     text.className = 'ss-opt-text';
     text.textContent = opt.label;
+    if (opt.fontFamily) text.style.fontFamily = opt.fontFamily;
     el.append(text);
     const badge = document.createElement('span');
     badge.className = 'ss-opt-badge';
@@ -267,7 +278,7 @@ function buildMenu(it: Inst): HTMLElement {
     if (!opt.action) el.insertAdjacentHTML('beforeend', TICK); // константа из кода
     el.addEventListener('pointermove', () => { if (it.isOpen && !opt.disabled) setHover(it, i); });
     el.addEventListener('click', () => { if (it.isOpen) choose(it, i); });
-    menu.append(el);
+    content.append(el);
     const k = S(selected ? 1 : 0, 260, 26);
     return { el, opt, s: S(0, 300, 24), k, wait: 0, top: 0, h: 0 };
   });
@@ -317,6 +328,8 @@ function openSel(it: Inst): void {
   const host = it.trigger.closest<HTMLElement>('[role="dialog"]') ?? document.body;
   host.append(menu);
   place(it);
+  const content = menu.querySelector<HTMLElement>('.ss-scroll-content');
+  if (content) it.scroll = attachOverlayScroll(content, { axis: 'y', host: menu });
   it.trigger.setAttribute('aria-expanded', 'true');
   it.trigger.setAttribute('aria-controls', menu.id);
   const sel = it.rows.findIndex(r => !r.opt.action && !r.opt.disabled && r.opt.value === it.value);
@@ -465,6 +478,7 @@ export function createSpringSelect(o: SpringSelectOptions): SpringSelect {
     } else if ((e.key === 'Home' || e.key === 'End') && it.isOpen) {
       e.preventDefault();
       if (enabled.length) setHover(it, e.key === 'Home' ? enabled[0] : enabled[enabled.length - 1]);
+      if (it.opts.scrollable) it.rows[it.hov]?.el.scrollIntoView({ block: 'nearest' });
     } else if ((e.key === 'Enter' || e.key === ' ') && it.isOpen && it.hov >= 0) {
       e.preventDefault();
       choose(it, it.hov);

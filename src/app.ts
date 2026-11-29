@@ -2272,7 +2272,7 @@ function textLayoutControls(): HTMLElement[] {
   const mixed = fonts.some(font => font !== fonts[0]);
   const font = mixed ? '' : fonts[0];
   const values = [...new Set<string>([...BOARD_FONTS, ...fonts])];
-  const options = [...(mixed ? [{ value: '', label: 'Разные', disabled: true }] : []), ...values.map(name => ({ value: name, label: name }))];
+  const options = [...(mixed ? [{ value: '', label: 'Разные', disabled: true }] : []), ...values.map(name => ({ value: name, label: name, fontFamily: fontFamily(name) }))];
   const key = options.map(option => option.value).join('|');
   if (!boardFontSelect) {
     boardFontSelect = createSpringSelect({
@@ -2282,6 +2282,7 @@ function textLayoutControls(): HTMLElement[] {
   } else if (key !== boardFontOptions) boardFontSelect.setOptions(options, font);
   else boardFontSelect.setValue(font);
   boardFontOptions = key;
+  boardFontSelect.el.style.fontFamily = font ? fontFamily(font) : '';
 
   const list = document.createElement('button');
   list.type = 'button';

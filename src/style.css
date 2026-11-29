@@ -6733,7 +6733,8 @@ body.contacts-page {
 .qm-typeface { max-width: 150px; }
 .qm-text-direction svg { transition: transform 120ms ease; }
 .qm-text-direction[aria-pressed="true"] svg { transform: rotate(90deg); }
-.ss-menu.ss-scrollable { overflow-y: auto; overscroll-behavior: contain; }
+.ss-menu.ss-scrollable { position: fixed; display: grid; grid-template-rows: minmax(0, 1fr); }
+.ss-scroll-content { position: relative; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-right: 7px; }
 #text-list-panel { width: max-content; padding: 4px; gap: 2px; }
 #text-list-panel .qm-btn { width: auto; justify-content: flex-start; padding: 0 8px; position: relative; z-index: 1; }
 [data-list-marker]::before { content: attr(data-list-marker); white-space: pre; }

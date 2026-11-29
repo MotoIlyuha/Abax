@@ -61,3 +61,31 @@ test('при выделении ячеек с разными шрифтами Sp
   await font.press('Enter');
   await expect(font).toHaveAttribute('data-value', 'Times New Roman');
 });
+
+test('названия гарнитур используют свой шрифт и прокручиваются штатным ползунком', async ({ board, page }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  const font = page.locator('#quick-menu').getByRole('button', { name: 'Шрифт', exact: true });
+  await font.click();
+  const menu = page.getByRole('listbox', { name: 'Шрифт' });
+  const scroller = menu.locator('.ss-scroll-content');
+  const thumb = menu.locator('.oscroll-thumb-y');
+  const scrollTop = () => scroller.evaluate(el => el.scrollTop);
+  await expect(menu.getByRole('option', { name: 'Bitter', exact: true }).locator('.ss-opt-text')).toHaveCSS('font-family', /^Bitter,/);
+  await expect(menu.getByRole('option', { name: 'Shantell Sans', exact: true }).locator('.ss-opt-text')).toHaveCSS('font-family', /^"Shantell Sans",/);
+  await expect(thumb).toBeVisible();
+  await scroller.hover();
+  await page.mouse.wheel(0, 90);
+  await expect.poll(scrollTop).toBeGreaterThan(0);
+  const before = await scrollTop();
+  const box = (await thumb.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 35, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(scrollTop).toBeGreaterThan(before);
+  await font.press('End');
+  await expect(menu.getByRole('option', { name: 'Times New Roman', exact: true })).toBeInViewport();
+  await font.press('Enter');
+  await expect(font).toHaveAttribute('data-value', 'Times New Roman');
+});
