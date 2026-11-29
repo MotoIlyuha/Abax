@@ -139,7 +139,7 @@ function toolbarGroup(id: string): ToolbarGroup | undefined {
 }
 
 /** Палитра как в Miro: строки — семейства оттенков, столбцы — светлый / яркий / тёмный / нейтральный. */
-const PALETTE = [
+export const PALETTE = [
   '#fff6b6', '#ffdc4a', '#af7e04', '#ffffff',
   '#f8d3af', '#fe9f4d', '#9b4a08', '#e7e7e7',
   '#ffc6c6', '#ff6464', '#bd0a0a', '#b0b0b0',

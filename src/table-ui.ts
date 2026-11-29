@@ -1,0 +1,394 @@
+import { canEditBoard, PALETTE } from './app';
+import { showToast } from './about';
+import { onBoardFrame } from './renderer';
+import { canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from './state';
+import { RichTextEditor } from './rich-text-editor';
+import { clearRunField } from './text-runs';
+import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
+import { tableLayout } from './table-layout';
+import { wrapText } from './geom';
+
+function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '') {
+  const el = document.createElement(tag);
+  el.className = cls;
+  return el;
+}
+function button(label: string, title: string, click: () => void) {
+  const el = node('button');
+  el.type = 'button';
+  el.textContent = label;
+  el.title = title;
+  el.setAttribute('aria-label', title);
+  el.addEventListener('pointerdown', e => e.preventDefault());
+  el.onclick = click;
+  return el;
+}
+const bound = (value: number, count: number) => Math.max(0, Math.min(value, count - 1));
+export function fitTableText(table: TableEl, range: CellRange): TableEl {
+  const layout = tableLayout(table), rows = table.rows.slice();
+  for (let r = range.top; r <= range.bottom; r++) for (let c = range.left; c <= range.right; c++) {
+    const cell = table.cells[cellKey(table, r, c)];
+    if (!cell?.text) continue;
+    const m = expandRange(table, singleCell(r, c));
+    const box = layout.rect(m), size = cell.size || 16;
+    const lines = wrapText(cell.text, size, Math.max(1, box.w - 16), cell.bold, cell.italic);
+    const extra = lines.length * size * 1.25 + 16 - box.h;
+    if (extra > 0) rows[m.bottom] = { ...rows[m.bottom], size: Math.max(rows[m.bottom].size, table.rows[m.bottom].size + extra) };
+  }
+  return { ...table, rows };
+}
+
+export let tableUI: TableUI;
+export function initTableUI(canvas: HTMLCanvasElement) {
+  tableUI = new TableUI(canvas);
+}
+
+export class TableUI {
+  private id = '';
+  private anchor = singleCell(0, 0);
+  private focus = singleCell(0, 0);
+  private selection = singleCell(0, 0);
+  private drag: number | null = null;
+  private resize: { axis: TableAxis; index: number; start: number; size: number; changed: boolean } | null = null;
+  private editor: RichTextEditor | null = null;
+  private editAddress: [string, string] | null = null;
+  private layer = node('div', 'table-ui');
+  private outline = node('div', 'table-range');
+  private current = node('div', 'table-current');
+  private bar = node('div', 'table-bar');
+  private popup = node('div', 'table-popup');
+  private controls: HTMLButtonElement[] = [];
+  private popupKind = '';
+  private colorTarget: 'fill' | 'background' | 'color' | 'border' = 'fill';
+
+  constructor(private canvas: HTMLCanvasElement) {
+    const mark = (label: string, title: string, click: () => void) => {
+      const el = button(label, title, click);
+      el.className = 'table-mark';
+      this.controls.push(el);
+      this.layer.append(el);
+    };
+    this.layer.append(this.outline, this.current, this.bar, this.popup);
+    mark('+', 'Вставить строку выше', () => this.insert('rows', this.range.top));
+    mark('+', 'Вставить строку ниже', () => this.insert('rows', this.range.bottom + 1));
+    mark('+', 'Вставить столбец слева', () => this.insert('columns', this.range.left));
+    mark('+', 'Вставить столбец справа', () => this.insert('columns', this.range.right + 1));
+    mark('⋮', 'Выделить строки', () => this.extend('rows'));
+    mark('⋯', 'Выделить столбцы', () => this.extend('columns'));
+    mark('⠿', 'Выделить таблицу', () => this.clear());
+    this.bar.append(button('+', 'Добавить строку вниз', () => this.insert('rows', this.table!.rows.length)),
+      button('+', 'Добавить столбец справа', () => this.insert('columns', this.table!.columns.length)),
+      button('Цвет', 'Цвет ячеек и текста', () => this.menu('color')),
+      button('Текст', 'Оформление текста', () => this.menu('text')),
+      button('⋯', 'Действия с диапазоном', () => this.menu('actions')));
+    this.layer.hidden = this.popup.hidden = true;
+    document.body.append(this.layer);
+    onBoardFrame(() => this.draw());
+    document.addEventListener('pointerdown', e => {
+      if (!this.layer.contains(e.target as Node)) {
+        this.closeEditor(true);
+        this.popup.hidden = true;
+      }
+    }, true);
+  }
+
+  get range() { return this.selection; }
+  get table(): TableEl | null {
+    if (state.tool !== 'select' || state.view !== 'board' || state.selection.size !== 1 || !state.selection.has(this.id)) return null;
+    const t = state.board.elements.find(e => e.id === this.id);
+    return t?.type === 'table' ? t : null;
+  }
+  private allowed(t: TableEl) { return canEditBoard() && canTouchElement(t); }
+  write(t: TableEl | null) {
+    const current = this.table;
+    if (!current || !this.allowed(current)) return;
+    if (!t) { deleteSelected(); this.clear(); return; }
+    pushHistory(state.board.elements);
+    replaceElements(state.board.elements.map(el => el.id === current.id ? t : el));
+    this.draw();
+    if (!this.popup.hidden) this.menu(this.popupKind);
+  }
+  activate(t: TableEl, range = singleCell(0, 0)) {
+    this.popup.hidden = true;
+    this.id = t.id;
+    if (!state.selection.has(t.id) || state.selection.size !== 1) setSelection([t.id]);
+    this.anchor = singleCell(range.top, range.left);
+    this.focus = singleCell(range.bottom, range.right);
+    this.select(t, range);
+  }
+  clear() {
+    this.closeEditor(true);
+    this.id = '';
+    this.drag = null;
+    this.resize = null;
+    this.popup.hidden = this.layer.hidden = true;
+  }
+  private select(t: TableEl, range: CellRange) {
+    this.selection = expandRange(t, range);
+    this.draw();
+  }
+  private extend(axis: TableAxis) {
+    const t = this.table;
+    if (!t) return;
+    this.activate(t, axis === 'rows' ? { ...this.range, left: 0, right: t.columns.length - 1 } : { ...this.range, top: 0, bottom: t.rows.length - 1 });
+  }
+  private extendTo(t: TableEl, at: CellRange) {
+    this.focus = at;
+    this.select(t, { top: Math.min(this.anchor.top, at.top), bottom: Math.max(this.anchor.top, at.top),
+      left: Math.min(this.anchor.left, at.left), right: Math.max(this.anchor.left, at.left) });
+  }
+  pointer(t: TableEl, x: number, y: number, e: PointerEvent) {
+    const layout = tableLayout(t);
+    const at = layout.locate(x, y);
+    const pad = 4 / state.camera.zoom;
+    if (!at || Math.min(x - t.x, y - t.y, layout.xs.at(-1)! - x, layout.ys.at(-1)! - y) < pad) {
+      this.clear();
+      return false;
+    }
+    if (this.table?.id === t.id && this.allowed(t)) {
+      for (const axis of ['rows', 'columns'] as const) {
+        const edges = axis === 'rows' ? layout.ys : layout.xs, p = axis === 'rows' ? y : x;
+        const index = edges.findIndex((v, i) => i > 0 && i < edges.length - 1 && Math.abs(p - v) < pad) - 1;
+        if (index >= 0) {
+          this.drag = e.pointerId;
+          this.resize = { axis, index, start: p, size: t[axis][index].size, changed: false };
+          return true;
+        }
+      }
+    }
+    if (e.shiftKey && this.table?.id === t.id) this.extendTo(t, at);
+    else this.activate(t, at);
+    this.drag = e.pointerId;
+    return true;
+  }
+  move(pid: number, x: number, y: number) {
+    const t = this.table;
+    if (this.drag !== pid || !t) return false;
+    const g = this.resize;
+    if (g && this.allowed(t)) {
+      const size = Math.max(24, g.size + (g.axis === 'rows' ? y : x) - g.start);
+      if (size !== t[g.axis][g.index]?.size) {
+        if (!g.changed) pushHistory(state.board.elements);
+        g.changed = true;
+        const bands = t[g.axis].map((b, i) => i === g.index ? { ...b, size } : b);
+        replaceElements(state.board.elements.map(el => el.id === t.id ? { ...t, [g.axis]: bands } : el));
+      }
+    } else {
+      const layout = tableLayout(t);
+      const at = layout.locate(Math.min(Math.max(x, t.x), layout.xs.at(-1)! - 0.001), Math.min(Math.max(y, t.y), layout.ys.at(-1)! - 0.001));
+      if (at) this.extendTo(t, at);
+    }
+    return true;
+  }
+  up(pid: number) { if (this.drag === pid) { this.drag = null; this.resize = null; } }
+  context(t: TableEl, x: number, y: number) {
+    const at = tableLayout(t).locate(x, y);
+    if (!at) return false;
+    const r = this.range;
+    if (this.table?.id !== t.id || at.top < r.top || at.top > r.bottom || at.left < r.left || at.left > r.right) this.activate(t, at);
+    this.menu('actions');
+    return true;
+  }
+  private insert(axis: TableAxis, index: number) {
+    const t = this.table;
+    if (!t || !this.allowed(t)) return;
+    try {
+      const next = insertBand(t, axis, index, uid());
+      this.write(next);
+      this.activate(next, singleCell(axis === 'rows' ? index : this.range.top, axis === 'columns' ? index : this.range.left));
+    } catch { showToast('Достигнут предельный размер таблицы'); }
+  }
+  private remove(axis: TableAxis) {
+    const t = this.table;
+    if (!t) return;
+    const r = this.range;
+    const next = deleteBands(t, axis, axis === 'rows' ? r.top : r.left, axis === 'rows' ? r.bottom : r.right);
+    this.write(next);
+    if (next) this.activate(next, singleCell(bound(r.top, next.rows.length), bound(r.left, next.columns.length)));
+  }
+  private format<K extends keyof TableCell>(key: K, value: TableCell[K]) {
+    const t = this.table;
+    if (!t || !this.allowed(t)) return;
+    if (this.editor && (key === 'bold' || key === 'italic' || key === 'color' || key === 'background')) {
+      this.editor.format(key, value as boolean | string || '', key === 'background');
+      this.editor.focus();
+      return;
+    }
+    this.write(fitTableText(changeCells(t, this.range, cell => {
+      const next = { ...cell, [key]: value };
+      if (value === undefined) delete next[key];
+      if (key === 'color' || key === 'background' || key === 'bold' || key === 'italic') next.runs = clearRunField(cell.runs, key, cell.text.length);
+      return next;
+    }), this.range));
+  }
+  private menu(kind: string) {
+    const t = this.table;
+    if (!t || !this.allowed(t)) return;
+    this.popupKind = kind;
+    this.popup.replaceChildren();
+    this.popup.hidden = false;
+    const b = (title: string, run: () => void) => this.popup.append(button(title, title, run));
+    const r = this.range;
+    const first = t.cells[cellKey(t, r.top, r.left)] ?? { text: '' };
+    if (kind === 'actions') {
+      b('Вставить строку выше', () => this.insert('rows', r.top));
+      b('Вставить строку ниже', () => this.insert('rows', r.bottom + 1));
+      b('Вставить столбец слева', () => this.insert('columns', r.left));
+      b('Вставить столбец справа', () => this.insert('columns', r.right + 1));
+      b('Объединить ячейки', () => this.write(mergeCells(t, r)));
+      b('Разделить ячейки', () => this.write(splitCells(t, r)));
+      b('Удалить строки', () => this.remove('rows'));
+      b('Удалить столбцы', () => this.remove('columns'));
+      b('Цвет границ', () => { this.colorTarget = 'border'; this.menu('color'); });
+      b('Скруглить углы', () => this.write({ ...t, radius: t.radius ? 0 : 12 }));
+      b('Выделить таблицу', () => this.clear());
+    } else if (kind === 'color') {
+      const target = (label: string, key: typeof this.colorTarget, active: boolean) => {
+        const el = button(label, label, () => { this.colorTarget = key; this.menu('color'); });
+        el.setAttribute('aria-pressed', String(active));
+        this.popup.append(el);
+      };
+      const text = this.colorTarget === 'color' || this.colorTarget === 'background';
+      target('Ячейка', 'fill', this.colorTarget === 'fill');
+      target('Текст', 'color', text);
+      if (text) { target('Цвет текста', 'color', this.colorTarget === 'color'); target('Выделение', 'background', this.colorTarget === 'background'); }
+      const swatches = node('div', 'table-swatches');
+      let mixed = false;
+      for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) {
+        if (t.cells[cellKey(t, row, col)]?.[this.colorTarget] !== first[this.colorTarget]) mixed = true;
+      }
+      if (mixed) { const label = node('span'); label.textContent = 'Разные'; this.popup.append(label); }
+      for (const color of PALETTE) {
+        const el = button('', color, () => this.format(this.colorTarget, color));
+        el.style.backgroundColor = color;
+        swatches.append(el);
+      }
+      this.popup.append(swatches);
+      const custom = node('input');
+      custom.type = 'color'; custom.title = 'Свой цвет';
+      custom.onchange = () => this.format(this.colorTarget, custom.value);
+      this.popup.append(custom);
+      b('Сбросить цвет', () => this.format(this.colorTarget, undefined));
+    } else {
+      const select = (label: string, choices: string[], selected: string, choose: (v: string) => void) => {
+        const el = node('select');
+        el.setAttribute('aria-label', label);
+        for (const value of choices) el.add(new Option(value, value));
+        el.value = selected;
+        el.onchange = () => choose(el.value);
+        this.popup.append(el);
+      };
+      select('Шрифт', ['Inter', 'Arial', 'Georgia', 'Verdana'], first.font ?? 'Inter', v => this.format('font', v));
+      select('Размер', ['12','14','16','18','20','24','32','48','64'], String(first.size ?? 16), v => this.format('size', Number(v)));
+      b('Полужирный', () => this.format('bold', !first.bold));
+      b('Курсив', () => this.format('italic', !first.italic));
+      b('По левому краю', () => this.format('align', 'left'));
+      b('По центру', () => this.format('align', 'center'));
+      b('По правому краю', () => this.format('align', 'right'));
+      b('Сверху', () => this.format('valign', 'top'));
+      b('Посередине', () => this.format('valign', 'middle'));
+      b('Снизу', () => this.format('valign', 'bottom'));
+      b('Вертикальный текст', () => this.format('vertical', !first.vertical));
+      b('Маркированный список', () => this.format('list', first.list === 'bullet' ? undefined : 'bullet'));
+      b('Нумерованный список', () => this.format('list', first.list === 'number' ? undefined : 'number'));
+    }
+    this.draw();
+  }
+  edit(initial?: string) {
+    const t = this.table;
+    if (!t || !this.allowed(t) || this.editor) return;
+    const { top, left } = this.range, cell = t.cells[cellKey(t, top, left)] ?? { text: '' };
+    this.activate(t, singleCell(top, left));
+    this.editAddress = [t.rows[top].id, t.columns[left].id];
+    const rich = new RichTextEditor(initial ?? cell.text, initial === undefined ? cell.runs : undefined,
+      () => ({ color: cell.color || '#20242a', bold: cell.bold, italic: cell.italic }), () => {});
+    this.editor = rich;
+    rich.el.className = 'table-editor';
+    rich.el.setAttribute('aria-label', 'Текст ячейки');
+    rich.el.onkeydown = e => {
+      if (e.isComposing) return;
+      if (e.key === 'Escape' || e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault(); e.stopPropagation();
+        this.closeEditor(e.key !== 'Escape');
+        if (e.key !== 'Escape') this.navigate(e.key === 'Enter' ? 1 : 0, e.key === 'Tab' ? (e.shiftKey ? -1 : 1) : 0, false, e.key === 'Tab');
+      }
+    };
+    this.layer.append(rich.el);
+    this.draw();
+    rich.focus();
+  }
+  closeEditor(save: boolean) {
+    const rich = this.editor, address = this.editAddress, t = this.table;
+    this.editor = null; this.editAddress = null;
+    if (!rich) return;
+    rich.el.remove();
+    if (!save || !address || !t || !this.allowed(t)) return;
+    const row = t.rows.findIndex(b => b.id === address[0]), col = t.columns.findIndex(b => b.id === address[1]);
+    if (row < 0 || col < 0) return;
+    const range = singleCell(row, col), old = t.cells[cellKey(t, row, col)] ?? { text: '' };
+    const cell = { ...old, ...rich.style, text: rich.text };
+    if (cell.text === old.text && JSON.stringify(cell.runs) === JSON.stringify(old.runs)
+      && cell.color === (old.color || '#20242a') && cell.bold === old.bold && cell.italic === old.italic) return;
+    this.write(fitTableText(changeCells(t, range, () => cell), range));
+  }
+  private navigate(dr: number, dc: number, extend: boolean, wrap = false) {
+    const t = this.table;
+    if (!t) return;
+    const at = expandRange(t, this.focus);
+    let r = (dr > 0 ? at.bottom : at.top) + dr, c = (dc > 0 ? at.right : at.left) + dc;
+    if (wrap && c >= t.columns.length && r < t.rows.length - 1) { c = 0; r++; }
+    if (wrap && c < 0 && r > 0) { c = t.columns.length - 1; r--; }
+    const dest = singleCell(bound(r, t.rows.length), bound(c, t.columns.length));
+    if (extend) this.extendTo(t, dest); else this.activate(t, dest);
+  }
+  key(e: KeyboardEvent): boolean {
+    const t = this.table;
+    if (!t || e.ctrlKey || e.metaKey || e.altKey || this.editor) return false;
+    switch (e.key) {
+      case 'Escape': this.clear(); break;
+      case 'ArrowDown': this.navigate(1, 0, e.shiftKey); break;
+      case 'ArrowUp': this.navigate(-1, 0, e.shiftKey); break;
+      case 'ArrowLeft': this.navigate(0, -1, e.shiftKey); break;
+      case 'ArrowRight': this.navigate(0, 1, e.shiftKey); break;
+      case 'Tab': this.navigate(0, e.shiftKey ? -1 : 1, false, true); break;
+      case 'Delete': case 'Backspace': this.write(changeCells(t, this.range, c => ({ ...c, text: '', runs: undefined }))); break;
+      case 'Enter': this.edit(); break;
+      default: if (e.key.length !== 1) return false; this.edit(e.key);
+    }
+    return true;
+  }
+  draw() {
+    const t = this.table;
+    if (!t) { if (this.id) this.clear(); return; }
+    const r = this.range;
+    if (r.right >= t.columns.length || r.bottom >= t.rows.length) { this.activate(t); return; }
+    const layout = tableLayout(t), cam = state.camera, z = cam.zoom, rect = this.canvas.getBoundingClientRect();
+    const sx = (x: number) => (x - cam.x) * z + rect.left;
+    const sy = (y: number) => (y - cam.y) * z + rect.top;
+    const box = layout.rect(r);
+    const frame = (el: HTMLElement, x: number, y: number, w?: number, h?: number) => {
+      el.style.left = x + 'px'; el.style.top = y + 'px';
+      if (w !== undefined) el.style.width = w + 'px';
+      if (h !== undefined) el.style.height = h + 'px';
+    };
+    this.layer.hidden = false;
+    frame(this.outline, sx(box.x), sy(box.y), box.w * z, box.h * z);
+    const a = layout.rect(expandRange(t, this.anchor));
+    frame(this.current, sx(a.x), sy(a.y), a.w * z, a.h * z);
+    const left = sx(t.x) - 16, top = sy(t.y) - 16;
+    const x = sx(box.x), y = sy(box.y), w = box.w * z, h = box.h * z;
+    const positions = [[left, y], [left, y+h], [x, top], [x+w, top], [left, y+h/2], [x+w/2, top], [left, top]];
+    this.controls.forEach((el, i) => frame(el, positions[i][0], positions[i][1]));
+    const bx = Math.max(8, Math.min(window.innerWidth - this.bar.offsetWidth - 8, x + w / 2 - this.bar.offsetWidth / 2));
+    const by = Math.max(8, top - this.bar.offsetHeight - 16);
+    frame(this.bar, bx, by);
+    frame(this.popup, Math.min(bx, window.innerWidth - this.popup.offsetWidth - 8), Math.min(by + this.bar.offsetHeight, window.innerHeight - this.popup.offsetHeight - 8));
+    this.current.dataset.placeholder = !this.editor && r.top === r.bottom && r.left === r.right && !t.cells[cellKey(t, r.top, r.left)]?.text ? 'Напишите что-нибудь' : '';
+    this.current.style.fontSize = 16 * z + 'px';
+    if (this.editor) {
+      const cell = t.cells[cellKey(t, r.top, r.left)];
+      frame(this.editor.el, x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+      Object.assign(this.editor.el.style, { padding: 8*z+'px', background: cell?.fill || 'white', fontSize: (cell?.size ?? 16)*z+'px', fontFamily: cell?.font || 'sans-serif', textAlign: cell?.align || 'left' });
+    }
+  }
+}

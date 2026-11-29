@@ -1,3 +1,4 @@
+import { initTableUI, tableUI } from './table-ui';
 import { createTable } from './table';
 import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
@@ -134,6 +135,7 @@ interface InkHold {
 }
 
 export function initController(canvas: HTMLCanvasElement): void {
+  initTableUI(canvas);
   const pointers = new Map<number, Ptr>();
   let gesture: { dist: number; mx: number; my: number; cam: Camera } | null = null;
   let penDown = false;
@@ -871,6 +873,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         }
         const hit = topHit(s.x, s.y, true);
         if (hit) {
+          if (hit.type === 'table' && !hit.groupId && canTouchElement(hit) && tableUI.pointer(hit, s.x, s.y, e)) return;
           const groupIds = expandSelectionWithGroups(new Set([hit.id]));
           // был ли элемент уже выделен ДО этого клика (для снятия по повторному клику)
           const wasSelected = !e.shiftKey && state.selection.has(hit.id) && groupIds.length === state.selection.size && groupIds.every(id => state.selection.has(id));
@@ -917,6 +920,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         const table = createTable(uid(), s.x, s.y, uid);
         addElement(table);
         selectInserted(table.id);
+        tableUI.activate(table);
         break;
       }
       case 'stikyNote':
@@ -1006,6 +1010,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     const ptr = pointers.get(e.pointerId);
     if (ptr) { ptr.x = lp.x; ptr.y = lp.y; }
     state.hover = { x: lp.x, y: lp.y };
+    const scene = toScene(lp.x, lp.y);
+    if (!gesture && tableUI.move(e.pointerId, scene.x, scene.y)) return;
     // размер ластика для пера и маркера растёт со скоростью руки
     if (state.tool === 'partEraser' || action?.kind === 'erasePart') trackEraser(lp.x, lp.y);
     // шлейф или искры Pro-курсора (только мышь и только у «Выделения», где виден персональный курсор)
@@ -1283,6 +1289,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   function onPointerUp(e: PointerEvent): void {
+    tableUI.up(e.pointerId);
     if (e.pointerType === 'pen') penDown = false;
     if (action?.pid === e.pointerId) stopAutoPan();
     pointers.delete(e.pointerId);
@@ -1356,6 +1363,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   function onDblClick(e: MouseEvent): void {
+    if (tableUI.table) { tableUI.edit(); return; }
     if (!canEditBoard()) return;
     const lp = localPos(e);
     const s = toScene(lp.x, lp.y);
@@ -1489,6 +1497,7 @@ export function initController(canvas: HTMLCanvasElement): void {
 
   function onKeyDown(e: KeyboardEvent): void {
     if (isTypingTarget(e.target)) return;
+    if (!settingsDialogOpen() && tableUI.key(e)) { e.preventDefault(); return; }
     if ((e.code === 'PageUp' || e.code === 'PageDown') && !e.ctrlKey && !e.metaKey && !e.altKey && state.selection.size && canEditBoard()) {
       e.preventDefault();
       if (e.shiftKey) { if (e.code === 'PageUp') bringForward(); else sendBackward(); }
@@ -1711,6 +1720,9 @@ export function initController(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('wheel', onWheel, { passive: false });
   canvas.addEventListener('contextmenu', e => {
     e.preventDefault();
+    const lp = localPos(e), s = toScene(lp.x, lp.y);
+    const hit = topHit(s.x, s.y);
+    if (activeTool() === 'select' && hit?.type === 'table' && canEditBoard() && canTouchElement(hit) && tableUI.context(hit, s.x, s.y)) return;
     if (state.livePoly) commitPoly(false); // правая кнопка завершает открытую ломаную
   });
   window.addEventListener('keydown', onKeyDown);
