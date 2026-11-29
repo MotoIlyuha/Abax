@@ -120,5 +120,9 @@ test('ручки перемещают строки и столбцы внутр�
   await page.getByRole('button',{name:'Выделить строки',exact:true}).click();
   expect((await page.locator('.table-range').boundingBox())!.width).toBeCloseTo(720);
   await page.getByRole('button',{name:'Выделить таблицу',exact:true}).click();
-  await expect(page.locator('.table-range')).toBeHidden();
+  await expect(page.locator('.table-range')).toBeVisible();
+  const full = (await page.locator('.table-range').boundingBox())!;
+  expect(full.width).toBeCloseTo(720);
+  expect(full.height).toBeCloseTo(180);
+  await expect(page.locator('#quick-menu').getByRole('button', { name: 'Удалить таблицу', exact: true })).toBeVisible();
 });

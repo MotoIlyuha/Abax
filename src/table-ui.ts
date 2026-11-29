@@ -57,7 +57,7 @@ export class TableUI {
   private anchor = singleCell(0, 0);
   private focus = singleCell(0, 0);
   private selection = singleCell(0, 0);
-  private selectionAxis?: TableAxis;
+  private selectionAxis?: TableAxis | 'table';
   private drag: number | null = null;
   private resize: { axis: TableAxis; index: number; start: number; size: number; changed: boolean } | null = null;
   private editor: RichTextEditor | null = null;
@@ -93,7 +93,7 @@ export class TableUI {
     mark('+', 'Вставить столбец справа', () => this.insert('columns', this.range.right + 1));
     mark('⋮', 'Выделить строки', () => this.extend('rows'));
     mark('⋯', 'Выделить столбцы', () => this.extend('columns'));
-    mark('', 'Выделить таблицу', () => this.clear());
+    mark('', 'Выделить таблицу', () => this.selectWholeTable());
     const grip = this.controls.at(-1)!;
     grip.innerHTML = GRIP_ICON;
     grip.classList.add('table-grip');
@@ -377,7 +377,7 @@ export class TableUI {
     replaceElements(state.board.elements.map(el => el.id === current.id ? t : el));
     this.draw();
   }
-  activate(t: TableEl, range = singleCell(0, 0), axis?: TableAxis) {
+  activate(t: TableEl, range = singleCell(0, 0), axis?: TableAxis | 'table') {
     this.popup.hidden = true;
     this.id = t.id;
     if (!state.selection.has(t.id) || state.selection.size !== 1) setSelection([t.id]);
@@ -395,12 +395,18 @@ export class TableUI {
     updateQuickMenu();
     syncStylePanelSelection();
   }
-  private select(t: TableEl, range: CellRange, axis?: TableAxis) {
+  private select(t: TableEl, range: CellRange, axis?: TableAxis | 'table') {
     this.selectionAxis = axis;
     this.selection = expandRange(t, range);
     updateQuickMenu();
     syncStylePanelSelection();
     this.draw();
+  }
+  private selectWholeTable() {
+    this.closeEditor(true);
+    const table = this.table;
+    if (!table) return;
+    this.activate(table, { top: 0, left: 0, bottom: table.rows.length - 1, right: table.columns.length - 1 }, 'table');
   }
   private extend(axis: TableAxis) {
     const t = this.table;
@@ -553,7 +559,7 @@ export class TableUI {
       radiusLabel.append(radius);
       radius.onchange = () => { const current = this.table; if (current && radius.validity.valid) this.write({ ...current, radius: radius.valueAsNumber || 0 }); };
       this.popup.append(radiusLabel);
-      b('Выделить таблицу', () => this.clear());
+      b('Выделить таблицу', () => this.selectWholeTable());
       b('Вертикальный текст', () => this.format('vertical', !first.vertical));
       b('Маркированный список', () => this.format('list', first.list === 'bullet' ? undefined : 'bullet'));
       b('Нумерованный список', () => this.format('list', first.list === 'number' ? undefined : 'number'));
