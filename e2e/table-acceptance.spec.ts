@@ -97,7 +97,13 @@ test('ручки перемещают строки и столбцы внутр�
     await page.mouse.down();
     await page.mouse.move(box.x+box.width/2+dx,box.y+box.height/2+dy,{steps:8});
     await expect(page.locator('.table-drop-line')).toBeVisible();
+    const preview = page.locator('.table-drag-preview');
+    await expect(preview).toBeVisible();
+    const previewBox = (await preview.boundingBox())!;
+    expect(previewBox.x).toBeCloseTo(box.x + box.width / 2 + dx + 14);
+    expect(previewBox.y).toBeCloseTo(box.y + box.height / 2 + dy + 14);
     await page.mouse.up();
+    await expect(preview).toBeHidden();
     const current = await read();
     expect(current.x).toBe(before.x);
     expect(current.y).toBe(before.y);

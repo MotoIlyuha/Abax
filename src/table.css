@@ -29,3 +29,6 @@ body:has(.table-ui:not([hidden])) #quick-menu { visibility: hidden; }
 
 .table-drop-line { position: absolute; background: #2878ed; pointer-events: none; z-index: 2; }
 .table-drop-line[hidden] { display: none; }
+
+.table-drag-preview { position: absolute; pointer-events: none; z-index: 3; opacity: .88; box-shadow: 0 4px 16px #17233555; }
+.table-drag-preview[hidden] { display: none; }

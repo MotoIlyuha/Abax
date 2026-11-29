@@ -6,7 +6,7 @@ import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, repl
 import { RichTextEditor } from './rich-text-editor';
 import { clearRunField } from './text-runs';
 import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, moveBands, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
-import { tableLayout } from './table-layout';
+import { drawTable, tableLayout } from './table-layout';
 import { tableTextLines } from './table-text';
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '') {
@@ -61,6 +61,7 @@ export class TableUI {
   private popup = node('div', 'table-popup');
   private controls: HTMLButtonElement[] = [];
   private dropLine = node('div', 'table-drop-line');
+  private dragPreview = node('canvas', 'table-drag-preview');
   private popupKind = '';
   private popupTable: TableEl | null = null;
   private face = node('select');
@@ -76,8 +77,8 @@ export class TableUI {
       this.controls.push(el);
       this.layer.append(el);
     };
-    this.dropLine.hidden = true;
-    this.layer.append(this.outline, this.current, this.bar, this.popup, this.dropLine);
+    this.dropLine.hidden = this.dragPreview.hidden = true;
+    this.layer.append(this.outline, this.current, this.bar, this.popup, this.dropLine, this.dragPreview);
     mark('+', 'Вставить строку выше', () => this.insert('rows', this.range.top));
     mark('+', 'Вставить строку ниже', () => this.insert('rows', this.range.bottom + 1));
     mark('+', 'Вставить столбец слева', () => this.insert('columns', this.range.left));
@@ -177,9 +178,31 @@ export class TableUI {
     grip.onpointermove = e => {
       if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
       if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3 && !drag.moved) return;
+      const firstMove = !drag.moved;
       drag.moved = true;
       const t = this.table;
-      if (!t || t !== drag.table || !this.allowed(t)) { this.dropLine.hidden = true; return; }
+      if (!t || t !== drag.table || !this.allowed(t)) { this.dropLine.hidden = this.dragPreview.hidden = true; return; }
+      if (firstMove) {
+        const selected = axis === 'rows'
+          ? { top: drag.first, bottom: drag.last, left: 0, right: t.columns.length - 1 }
+          : { top: 0, bottom: t.rows.length - 1, left: drag.first, right: drag.last };
+        const box = tableLayout(t).rect(selected);
+        const scale = Math.min(state.camera.zoom, 500 / box.w, 220 / box.h);
+        const ratio = window.devicePixelRatio || 1;
+        this.dragPreview.width = Math.ceil(box.w * scale * ratio);
+        this.dragPreview.height = Math.ceil(box.h * scale * ratio);
+        this.dragPreview.style.width = box.w * scale + 'px';
+        this.dragPreview.style.height = box.h * scale + 'px';
+        const ctx = this.dragPreview.getContext('2d');
+        if (ctx) {
+          ctx.scale(scale * ratio, scale * ratio);
+          ctx.translate(-box.x, -box.y);
+          drawTable(ctx, t);
+        }
+      }
+      this.dragPreview.hidden = false;
+      this.dragPreview.style.left = e.clientX + 14 + 'px';
+      this.dragPreview.style.top = e.clientY + 14 + 'px';
       const layout = tableLayout(t), edges = axis === 'rows' ? layout.ys : layout.xs;
       const canvas = this.canvas.getBoundingClientRect(), camera = state.camera;
       const point = axis === 'rows' ? (e.clientY - canvas.top) / camera.zoom + camera.y : (e.clientX - canvas.left) / camera.zoom + camera.x;
@@ -197,7 +220,7 @@ export class TableUI {
       this.dropLine.style.height = (axis === 'rows' ? 3 : (layout.ys.at(-1)! - t.y) * camera.zoom) + 'px';
     };
     grip.onpointerup = () => {
-      this.dropLine.hidden = true;
+      this.dropLine.hidden = this.dragPreview.hidden = true;
       if (!drag?.moved || drag.boundary < 0) return;
       const t = this.table;
       if (!t || t !== drag.table || !this.allowed(t)) return;
@@ -210,7 +233,7 @@ export class TableUI {
         ? { top: first, bottom: last, left: 0, right: next.columns.length - 1 }
         : { top: 0, bottom: next.rows.length - 1, left: first, right: last });
     };
-    grip.onpointercancel = () => { this.dropLine.hidden = true; drag = null; };
+    grip.onpointercancel = () => { this.dropLine.hidden = this.dragPreview.hidden = true; drag = null; };
     grip.addEventListener('click', e => {
       if (drag?.moved) { e.preventDefault(); e.stopImmediatePropagation(); }
       drag = null;
@@ -276,7 +299,7 @@ export class TableUI {
     this.id = '';
     this.drag = null;
     this.resize = null;
-    this.dropLine.hidden = true;
+    this.dropLine.hidden = this.dragPreview.hidden = true;
     this.popup.hidden = this.layer.hidden = true;
   }
   private select(t: TableEl, range: CellRange) {
