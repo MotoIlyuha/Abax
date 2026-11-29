@@ -28,3 +28,19 @@ describe('Структура таблицы', () => {
     expect(deleteBands(original, 'columns', 0, 2)).toBeNull();
   });
 });
+
+describe('перемещение строк и столбцов', () => {
+  it('сохраняет содержимое и целые объединения, запрещая разрывать их', async () => {
+    const { createTable, cellKey, moveBands } = await import('../../src/table');
+    let id = 0;
+    const table = createTable('t', 0, 0, () => String(++id), 4, 3);
+    table.cells[cellKey(table, 0, 0)] = { text: 'Значение', fill: '#abcdef' };
+    table.merges = [{ top: 0, bottom: 1, left: 0, right: 0 }];
+    const moved = moveBands(table, 'rows', 0, 1, 4);
+    expect(moved.rows.map(b => b.id)).toEqual([table.rows[2].id, table.rows[3].id, table.rows[0].id, table.rows[1].id]);
+    expect(moved.cells[cellKey(moved, 2, 0)]).toEqual({ text: 'Значение', fill: '#abcdef' });
+    expect(moved.merges).toEqual([{ top: 2, bottom: 3, left: 0, right: 0 }]);
+    expect(moveBands(table, 'rows', 0, 0, 4)).toBe(table);
+    expect(moveBands(table, 'rows', 2, 2, 1)).toBe(table);
+  });
+});

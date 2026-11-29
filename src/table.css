@@ -26,3 +26,6 @@ body:has(.table-ui:not([hidden])) #quick-menu { visibility: hidden; }
 .table-color::before { content: ''; display: block; width: 17px; height: 17px; border-radius: 50%; border: 1px solid #aeb5bf; background: var(--cell-fill, white); }
 .table-popup label { display: flex; align-items: center; gap: 6px; padding: 4px; }
 .table-popup input[type=number] { width: 4em; }
+
+.table-drop-line { position: absolute; background: #2878ed; pointer-events: none; z-index: 2; }
+.table-drop-line[hidden] { display: none; }

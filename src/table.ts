@@ -114,6 +114,24 @@ export function insertBand(table: TableEl, axis: TableAxis, index: number, id: s
   return { ...table, [axis]: bands, merges };
 }
 
+export function moveBands(table: TableEl, axis: TableAxis, first: number, last: number, boundary: number): TableEl {
+  const count = table[axis].length;
+  if (first < 0 || last >= count || first > last || boundary < 0 || boundary > count ||
+      (boundary >= first && boundary <= last + 1)) return table;
+  const order = Array.from({ length: count }, (_, i) => i);
+  const moved = order.splice(first, last - first + 1);
+  order.splice(boundary > last ? boundary - moved.length : boundary, 0, ...moved);
+  const positions = new Map(order.map((old, index) => [old, index]));
+  const start = axis === 'rows' ? 'top' : 'left', end = axis === 'rows' ? 'bottom' : 'right';
+  const merges: CellRange[] = [];
+  for (const merge of table.merges) {
+    const indices = Array.from({ length: merge[end] - merge[start] + 1 }, (_, i) => positions.get(merge[start] + i)!);
+    if (indices.some((index, i) => index !== indices[0] + i)) return table;
+    merges.push({ ...merge, [start]: indices[0], [end]: indices[indices.length - 1] });
+  }
+  return { ...table, [axis]: order.map(i => table[axis][i]), merges };
+}
+
 /** Удаление последней полосы удаляет объект целиком. */
 export function deleteBands(table: TableEl, axis: TableAxis, first: number, last: number): TableEl | null {
   const bands = table[axis].filter((_, i) => i < first || i > last);

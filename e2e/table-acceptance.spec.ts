@@ -84,25 +84,34 @@ test('выделение фрагмента, сохранение, PNG и очи
   expect((await read()).cells[firstKey].text).toBe('');
 });
 
-test('ручки строк и столбцов перемещают таблицу, а клик выделяет диапазон', async ({board,page}) => {
+
+test('ручки перемещают строки и столбцы внутри таблицы и сохраняют клик', async ({board,page}) => {
   await board.tool('j');
-  await board.click({x:260,y:260});
+  await board.click({x:200,y:250});
   const read = async () => (await board.elements())[0] as TableEl;
-  for (const name of ['Выделить строки','Выделить столбцы','Выделить таблицу']) {
-    const handle = page.getByRole('button',{name,exact:true});
-    const before = await read();
-    const box = (await handle.boundingBox())!;
+  const before = await read();
+  for (const [name, dx, dy] of [['Выделить строки', 0, 160], ['Выделить столбцы', 650, 0]] as const) {
+    await board.click({x:230,y:280});
+    const box = (await page.getByRole('button',{name,exact:true}).boundingBox())!;
     await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
     await page.mouse.down();
-    await page.mouse.move(box.x+box.width/2+30,box.y+box.height/2+20,{steps:5});
+    await page.mouse.move(box.x+box.width/2+dx,box.y+box.height/2+dy,{steps:8});
+    await expect(page.locator('.table-drop-line')).toBeVisible();
     await page.mouse.up();
-    expect((await read()).x).toBeCloseTo(before.x+30);
-    expect((await read()).y).toBeCloseTo(before.y+20);
-    await expect(page.locator('.table-range')).toBeVisible();
+    const current = await read();
+    expect(current.x).toBe(before.x);
+    expect(current.y).toBe(before.y);
   }
+  const moved = await read();
+  expect(moved.rows.map(b => b.id)).toEqual([before.rows[1].id,before.rows[2].id,before.rows[0].id]);
+  expect(moved.columns.map(b => b.id)).toEqual([before.columns[1].id,before.columns[2].id,before.columns[0].id]);
+  await page.keyboard.press('Control+z');
+  expect((await read()).columns).toEqual(before.columns);
+  await page.keyboard.press('Control+z');
+  expect((await read()).rows).toEqual(before.rows);
+  await board.click({x:230,y:280});
   await page.getByRole('button',{name:'Выделить строки',exact:true}).click();
-  const range = (await page.locator('.table-range').boundingBox())!;
-  expect(range.width).toBeCloseTo(720);
+  expect((await page.locator('.table-range').boundingBox())!.width).toBeCloseTo(720);
   await page.getByRole('button',{name:'Выделить таблицу',exact:true}).click();
   await expect(page.locator('.table-range')).toBeHidden();
 });

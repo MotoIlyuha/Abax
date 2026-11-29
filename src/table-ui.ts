@@ -5,7 +5,7 @@ import { onBoardFrame } from './renderer';
 import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from './state';
 import { RichTextEditor } from './rich-text-editor';
 import { clearRunField } from './text-runs';
-import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
+import { cellKey, changeCells, deleteBands, expandRange, insertBand, mergeCells, moveBands, singleCell, splitCells, type CellRange, type TableAxis, type TableCell, type TableEl } from './table';
 import { tableLayout } from './table-layout';
 import { tableTextLines } from './table-text';
 
@@ -60,6 +60,7 @@ export class TableUI {
   private bar = node('div', 'table-bar');
   private popup = node('div', 'table-popup');
   private controls: HTMLButtonElement[] = [];
+  private dropLine = node('div', 'table-drop-line');
   private popupKind = '';
   private popupTable: TableEl | null = null;
   private face = node('select');
@@ -75,7 +76,8 @@ export class TableUI {
       this.controls.push(el);
       this.layer.append(el);
     };
-    this.layer.append(this.outline, this.current, this.bar, this.popup);
+    this.dropLine.hidden = true;
+    this.layer.append(this.outline, this.current, this.bar, this.popup, this.dropLine);
     mark('+', 'Вставить строку выше', () => this.insert('rows', this.range.top));
     mark('+', 'Вставить строку ниже', () => this.insert('rows', this.range.bottom + 1));
     mark('+', 'Вставить столбец слева', () => this.insert('columns', this.range.left));
@@ -86,7 +88,9 @@ export class TableUI {
     const grip = this.controls.at(-1)!;
     grip.innerHTML = GRIP_ICON;
     grip.classList.add('table-grip');
-    for (const handle of this.controls.slice(4)) this.bindGrip(handle);
+    this.bindBandGrip(this.controls[4], 'rows');
+    this.bindBandGrip(this.controls[5], 'columns');
+    this.bindGrip(grip);
     const addRow = button('', 'Добавить строку вниз', () => this.insert('rows', this.table!.rows.length));
     const addColumn = button('', 'Добавить столбец справа', () => this.insert('columns', this.table!.columns.length));
     addRow.innerHTML = svg('<rect x="3" y="4" width="18" height="7" rx="1"/><path d="M12 14v7m-3.5-3.5h7"/>');
@@ -152,6 +156,67 @@ export class TableUI {
     this.colorButton.style.setProperty('--cell-fill',fill || 'linear-gradient(135deg,#fff 48%,#78818f 50%,#d6dce4 52%)');
   }
 
+  private bindBandGrip(grip: HTMLButtonElement, axis: TableAxis) {
+    grip.classList.add('table-grip');
+    let drag: { x: number; y: number; table: TableEl; first: number; last: number; boundary: number; moved: boolean } | null = null;
+    grip.onpointerdown = e => {
+      const table = this.table;
+      if (!table || !this.allowed(table) || e.button !== 0) return;
+      this.closeEditor(true);
+      const current = this.table;
+      if (!current) return;
+      const selection = expandRange(current, axis === 'rows'
+        ? { ...this.range, left: 0, right: current.columns.length - 1 }
+        : { ...this.range, top: 0, bottom: current.rows.length - 1 });
+      drag = { x: e.clientX, y: e.clientY, table: current,
+        first: axis === 'rows' ? selection.top : selection.left,
+        last: axis === 'rows' ? selection.bottom : selection.right, boundary: -1, moved: false };
+      grip.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    };
+    grip.onpointermove = e => {
+      if (!drag || !grip.hasPointerCapture(e.pointerId)) return;
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3 && !drag.moved) return;
+      drag.moved = true;
+      const t = this.table;
+      if (!t || t !== drag.table || !this.allowed(t)) { this.dropLine.hidden = true; return; }
+      const layout = tableLayout(t), edges = axis === 'rows' ? layout.ys : layout.xs;
+      const canvas = this.canvas.getBoundingClientRect(), camera = state.camera;
+      const point = axis === 'rows' ? (e.clientY - canvas.top) / camera.zoom + camera.y : (e.clientX - canvas.left) / camera.zoom + camera.x;
+      let boundary = 0;
+      while (boundary < edges.length - 1 && point > (edges[boundary] + edges[boundary + 1]) / 2) boundary++;
+      drag.boundary = boundary;
+      const valid = moveBands(t, axis, drag.first, drag.last, boundary) !== t;
+      this.dropLine.hidden = !valid;
+      if (!valid) return;
+      const x = (layout.xs[0] - camera.x) * camera.zoom + canvas.left;
+      const y = (layout.ys[0] - camera.y) * camera.zoom + canvas.top;
+      this.dropLine.style.left = (axis === 'rows' ? x : (edges[boundary] - camera.x) * camera.zoom + canvas.left) + 'px';
+      this.dropLine.style.top = (axis === 'rows' ? (edges[boundary] - camera.y) * camera.zoom + canvas.top : y) + 'px';
+      this.dropLine.style.width = (axis === 'rows' ? (layout.xs.at(-1)! - t.x) * camera.zoom : 3) + 'px';
+      this.dropLine.style.height = (axis === 'rows' ? 3 : (layout.ys.at(-1)! - t.y) * camera.zoom) + 'px';
+    };
+    grip.onpointerup = () => {
+      this.dropLine.hidden = true;
+      if (!drag?.moved || drag.boundary < 0) return;
+      const t = this.table;
+      if (!t || t !== drag.table || !this.allowed(t)) return;
+      const next = moveBands(t, axis, drag.first, drag.last, drag.boundary);
+      if (next === t) return;
+      const first = drag.boundary > drag.last ? drag.boundary - (drag.last - drag.first + 1) : drag.boundary;
+      const last = first + drag.last - drag.first;
+      this.write(next);
+      this.activate(next, axis === 'rows'
+        ? { top: first, bottom: last, left: 0, right: next.columns.length - 1 }
+        : { top: 0, bottom: next.rows.length - 1, left: first, right: last });
+    };
+    grip.onpointercancel = () => { this.dropLine.hidden = true; drag = null; };
+    grip.addEventListener('click', e => {
+      if (drag?.moved) { e.preventDefault(); e.stopImmediatePropagation(); }
+      drag = null;
+    }, true);
+  }
+
   private bindGrip(grip: HTMLButtonElement) {
     grip.classList.add('table-grip');
     let start: { x: number; y: number; table: TableEl; moved: boolean } | null = null;
@@ -211,6 +276,7 @@ export class TableUI {
     this.id = '';
     this.drag = null;
     this.resize = null;
+    this.dropLine.hidden = true;
     this.popup.hidden = this.layer.hidden = true;
   }
   private select(t: TableEl, range: CellRange) {
