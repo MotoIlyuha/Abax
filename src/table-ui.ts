@@ -61,6 +61,7 @@ export class TableUI {
   private popup = node('div', 'table-popup');
   private controls: HTMLButtonElement[] = [];
   private popupKind = '';
+  private popupTable: TableEl | null = null;
   private face = node('select');
   private pointSize = node('select');
   private boldButton = button('B', 'Полужирный текст', () => this.toggleBold());
@@ -189,7 +190,6 @@ export class TableUI {
     pushHistory(state.board.elements);
     replaceElements(state.board.elements.map(el => el.id === current.id ? t : el));
     this.draw();
-    if (!this.popup.hidden) this.menu(this.popupKind);
   }
   activate(t: TableEl, range = singleCell(0, 0)) {
     this.popup.hidden = true;
@@ -309,6 +309,7 @@ export class TableUI {
     const t = this.table;
     if (!t || !canEditBoard() || !canTouchElement(t)) return;
     this.popupKind = kind;
+    this.popupTable = t;
     this.popup.replaceChildren();
     this.popup.hidden = false;
     const b = (title: string, run: () => void) => this.popup.append(button(title, title, run));
@@ -330,13 +331,13 @@ export class TableUI {
         this.draw();
       });
     } else if (kind === 'actions') {
-      b('Заблокировать таблицу', () => this.write({ ...t, locked: true }));
+      b('Заблокировать таблицу', () => { const current = this.table; if (current) this.write({ ...current, locked: true }); });
       b('Вставить строку выше', () => this.insert('rows', r.top));
       b('Вставить строку ниже', () => this.insert('rows', r.bottom + 1));
       b('Вставить столбец слева', () => this.insert('columns', r.left));
       b('Вставить столбец справа', () => this.insert('columns', r.right + 1));
-      b('Объединить ячейки', () => this.write(mergeCells(t, r)));
-      b('Разделить ячейки', () => this.write(splitCells(t, r)));
+      b('Объединить ячейки', () => { const current = this.table; if (current) this.write(mergeCells(current, this.range)); });
+      b('Разделить ячейки', () => { const current = this.table; if (current) this.write(splitCells(current, this.range)); });
       b('Удалить строки', () => this.remove('rows'));
       b('Удалить столбцы', () => this.remove('columns'));
       b('Цвет границ', () => { this.colorTarget = 'border'; this.menu('color'); });
@@ -468,6 +469,10 @@ export class TableUI {
     if (!t) { if (this.id) this.clear(); return; }
     const r = this.range;
     if (r.right >= t.columns.length || r.bottom >= t.rows.length) { this.activate(t); return; }
+    if (!this.popup.hidden) {
+      if (!canEditBoard() || !canTouchElement(t)) this.popup.hidden = true;
+      else if (this.popupTable !== t) { this.menu(this.popupKind); return; }
+    }
     const layout = tableLayout(t), cam = state.camera, z = cam.zoom, rect = this.canvas.getBoundingClientRect();
     const sx = (x: number) => (x - cam.x) * z + rect.left;
     const sy = (y: number) => (y - cam.y) * z + rect.top;

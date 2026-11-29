@@ -25,6 +25,20 @@ test('два участника редактируют разные ячейки
       return [t.rows.length, t.cells[t.rows[1].id+':'+t.columns[0].id]?.text, t.cells[t.rows[2].id+':'+t.columns[1].id]?.text];
     }).toEqual([4,'Значение автора','Значение гостя']);
   }
+  // Меню остаётся открытым, пока второй участник вносит следующую правку.
+  await host.board.drag([{x:280,y:310},{x:540,y:310}]);
+  await host.page.getByRole('button',{name:'Действия с диапазоном'}).click();
+  await guest.board.dblclick({x:790,y:490});
+  await guest.page.keyboard.insertText('Новая правка');
+  await guest.page.keyboard.press('Tab');
+  const lastCell = async () => {
+    const t = (await host.board.elements())[0] as TableEl;
+    return t.cells[t.rows[3].id+':'+t.columns[2].id]?.text;
+  };
+  await expect.poll(lastCell).toBe('Новая правка');
+  await host.page.getByRole('button',{name:'Объединить ячейки'}).click();
+  expect(((await host.board.elements())[0] as TableEl).merges).toHaveLength(1);
+  expect(await lastCell()).toBe('Новая правка');
 });
 
 test('запрет копирования охватывает диапазоны таблицы у гостя',async ({host,join}) => {
