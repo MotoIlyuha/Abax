@@ -32,7 +32,11 @@ export function readTSV(raw: string): string[][] {
 function htmlCell(td: HTMLTableCellElement, classes: Map<string, CSSStyleDeclaration>): TableCell {
   const copy = td.cloneNode(true) as HTMLTableCellElement;
   copy.querySelectorAll('script,style,table').forEach(el => el.remove());
-  copy.querySelectorAll('br').forEach(el => el.replaceWith('\n'));
+  copy.querySelectorAll('br').forEach(el => {
+    const next = el.nextSibling;
+    if (next?.nodeType === 3) next.textContent = (next.textContent || '').replace(/^\r?\n[ \t]*/, '');
+    el.replaceWith('\n');
+  });
   const cell: TableCell = { text: (copy.textContent || '').replace(/\r\n?/g, '\n') };
   const styles = [...td.classList].map(k => classes.get(k)).filter((s): s is CSSStyleDeclaration => !!s);
   styles.push(td.style);
@@ -104,7 +108,18 @@ export function readTableClipboard(data: DataTransfer, inside: boolean, nextId: 
   const html = data.getData('text/html');
   if (html && /<table[\s>]/i.test(html)) {
     const t = readHTML(html, nextId);
-    if (t) return t;
+    if (t) {
+      // Excel отступает строку HTML после br. Точный видимый текст есть в парном TSV.
+      const plain = data.getData('text/plain');
+      const values = plain ? readTSV(plain) : [];
+      if (values.length === t.rows.length && values.every(row => row.length === t.columns.length)) {
+        values.forEach((row, r) => row.forEach((text, c) => {
+          const key = cellKey(t, r, c);
+          if (t.cells[key]) t.cells[key] = { ...t.cells[key], text };
+        }));
+      }
+      return t;
+    }
   }
   const plain = data.getData('text/plain');
   if (!plain || (!inside && !plain.includes('\t'))) return null;
@@ -140,6 +155,8 @@ export function writeTableClipboard(data: DataTransfer, t: TableEl, range: CellR
         if (cell.background) span.style.backgroundColor = cell.background;
         text.split('\n').forEach((part, i) => { if (i) span.append(document.createElement('br')); span.append(part); });
         td.append(span);
+        td.setAttribute('style', (td.getAttribute('style') || '') + ';mso-number-format:"\\@";');
+        for (const br of td.querySelectorAll('br')) br.setAttribute('style', 'mso-data-placement:same-cell');
       }
     }
     lines.push(fields.join('\t'));
