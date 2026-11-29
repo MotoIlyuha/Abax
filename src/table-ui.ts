@@ -1,4 +1,4 @@
-import { canEditBoard, PALETTE, updateQuickMenu } from './app';
+import { canEditBoard, insideTextMenus, updateQuickMenu, syncStylePanelSelection } from './app';
 import { ALIGN_ICONS, GRIP_ICON, ICONS, svg } from './icons';
 import { showToast } from './about';
 import { onBoardFrame } from './renderer';
@@ -40,6 +40,8 @@ export function fitTableText(table: TableEl, range: CellRange): TableEl {
   return { ...table, rows };
 }
 
+export type TableColorField = 'fill' | 'border' | 'color' | 'background';
+
 export let tableUI: TableUI;
 export function initTableUI(canvas: HTMLCanvasElement) {
   tableUI = new TableUI(canvas);
@@ -70,8 +72,6 @@ export class TableUI {
   private face = node('select');
   private pointSize = node('select');
   private boldButton = button('B', 'Полужирный текст', () => this.toggleBold());
-  private colorButton = button('', 'Цвет ячеек и текста', () => this.menu('color'));
-  private colorTarget: 'fill' | 'background' | 'color' | 'border' = 'fill';
 
   constructor(private canvas: HTMLCanvasElement) {
     const mark = (label: string, title: string, click: () => void) => {
@@ -119,7 +119,6 @@ export class TableUI {
     setup(this.face, 'Шрифт ячеек', ['Inter','Arial','Georgia','Verdana'], v => this.format('font',v));
     setup(this.pointSize, 'Размер текста ячеек', ['12','14','16','18','20','24','32','48','64'], v => this.format('size',Number(v)));
     this.boldButton.classList.add('table-bold');
-    this.colorButton.classList.add('table-color');
     const format = button('', 'Оформление текста', () => this.menu('text'));
     format.innerHTML = ALIGN_ICONS.left;
     const list = button('', 'Маркированный список в ячейках', () => {
@@ -127,22 +126,22 @@ export class TableUI {
       if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
     });
     list.innerHTML = ICONS.list;
-    for (const el of [addRow, addColumn, this.mergeButton, this.splitButton, this.colorButton, this.boldButton, format, list, this.moreButton]) {
+    for (const el of [addRow, addColumn, this.mergeButton, this.splitButton, this.boldButton, format, list, this.moreButton]) {
       el.classList.add('qm-btn');
     }
-    this.menuControls = [addRow, addColumn, this.mergeButton, this.splitButton, this.colorButton, this.face, this.boldButton, format, list, this.pointSize];
+    this.menuControls = [addRow, addColumn, this.mergeButton, this.splitButton, this.face, this.boldButton, format, list, this.pointSize];
     this.layer.hidden = this.popup.hidden = true;
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
     document.addEventListener('pointerdown', e => {
-      if (!this.layer.contains(e.target as Node) && !(e.target instanceof Element && e.target.closest('#quick-menu'))) {
+      if (!this.layer.contains(e.target as Node) && !insideTextMenus(e.target)) {
         this.closeEditor(true);
         this.popup.hidden = true;
       }
     }, true);
   }
 
-  mountQuickMenu(menu: HTMLElement, table: TableEl) {
+  mountQuickMenu(menu: HTMLElement, table: TableEl, colorButton: HTMLButtonElement) {
     if (!canEditBoard() || !canTouchElement(table)) return false;
     if (table.locked) { menu.append(this.moreButton); return true; }
     const range = this.range;
@@ -152,7 +151,7 @@ export class TableUI {
     this.mergeButton.hidden = singleCell || mergedCell;
     this.splitButton.hidden = !mergedCell;
     this.syncToolbar(table);
-    menu.append(...this.menuControls, this.moreButton);
+    menu.append(colorButton, ...this.menuControls, this.moreButton);
     return true;
   }
 
@@ -173,20 +172,18 @@ export class TableUI {
     if (this.toolbarState?.table === t && this.toolbarState.range === r) return;
     this.toolbarState = {table:t,range:r};
     const base = t.cells[cellKey(t,r.top,r.left)] ?? {text:''};
-    let font = base.font ?? 'Inter', size = String(base.size ?? 16), bold = String(!!base.bold), fill = base.fill ?? '#ffffff';
+    let font = base.font ?? 'Inter', size = String(base.size ?? 16), bold = String(!!base.bold);
     for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) {
       const cell = t.cells[cellKey(t,row,col)];
       if ((cell?.font ?? 'Inter') !== font) font = '';
       if (String(cell?.size ?? 16) !== size) size = '';
       if (String(!!cell?.bold) !== bold) bold = 'mixed';
-      if ((cell?.fill ?? '#ffffff') !== fill) fill = '';
     }
     for (const [el,value] of [[this.face,font],[this.pointSize,size]] as const) {
       if (value && !Array.from(el.options).some(o => o.value === value)) el.add(new Option(value,value));
       el.value = value;
     }
     this.boldButton.setAttribute('aria-pressed',bold);
-    this.colorButton.style.setProperty('--cell-fill',fill || 'linear-gradient(135deg,#fff 48%,#78818f 50%,#d6dce4 52%)');
   }
 
   private bindBandGrip(grip: HTMLButtonElement, axis: TableAxis) {
@@ -309,12 +306,12 @@ export class TableUI {
     return t?.type === 'table' ? t : null;
   }
   private allowed(t: TableEl) { return canEditBoard() && canTouchElement(t) && !t.locked; }
-  write(t: TableEl | null) {
+  write(t: TableEl | null, first = true) {
     const current = this.table;
     if (!current || !this.allowed(current)) return;
     if (!t) { if (deleteSelected()) this.clear(); return; }
     if (t === current) return;
-    pushHistory(state.board.elements);
+    if (first) pushHistory(state.board.elements);
     replaceElements(state.board.elements.map(el => el.id === current.id ? t : el));
     this.draw();
   }
@@ -334,10 +331,12 @@ export class TableUI {
     this.dropLine.hidden = this.dragPreview.hidden = true;
     this.popup.hidden = this.layer.hidden = true;
     updateQuickMenu();
+    syncStylePanelSelection();
   }
   private select(t: TableEl, range: CellRange) {
     this.selection = expandRange(t, range);
     updateQuickMenu();
+    syncStylePanelSelection();
     this.draw();
   }
   private extend(axis: TableAxis) {
@@ -420,12 +419,34 @@ export class TableUI {
     this.write(next);
     if (next) this.activate(next, singleCell(bound(r.top, next.rows.length), bound(r.left, next.columns.length)));
   }
-  private format<K extends keyof TableCell>(key: K, value: TableCell[K]) {
+  rangeColor(key: TableColorField): string {
+    const table = this.table;
+    if (!table) return '';
+    if (this.editor && (key === 'color' || key === 'background')) {
+      const styles = this.editor.styles();
+      const first = styles[0]?.[key] ?? '';
+      return styles.every(style => style[key] === first) ? first : '';
+    }
+    const { top, left, bottom, right } = this.range;
+    const first = table.cells[cellKey(table, top, left)]?.[key] ?? '';
+    for (let row = top; row <= bottom; row++) {
+      for (let column = left; column <= right; column++) {
+        if ((table.cells[cellKey(table, row, column)]?.[key] ?? '') !== first) return '';
+      }
+    }
+    return first;
+  }
+
+  setRangeColor(key: TableColorField, color: string, first = true) {
+    this.format(key, color || undefined, first);
+  }
+
+  private format<K extends keyof TableCell>(key: K, value: TableCell[K], first = true) {
     const t = this.table;
     if (!t || !this.allowed(t)) return;
     this.popup.hidden = true;
     if (this.editor && (key === 'bold' || key === 'italic' || key === 'color' || key === 'background')) {
-      this.editor.format(key, typeof value === 'boolean' || typeof value === 'string' ? value : '', key === 'background');
+      this.editor.format(key, typeof value === 'boolean' || typeof value === 'string' ? value : '', key === 'background', first);
       this.editor.focus();
       return;
     }
@@ -434,7 +455,7 @@ export class TableUI {
       if (value === undefined) delete next[key];
       if (key === 'color' || key === 'background' || key === 'bold' || key === 'italic') next.runs = clearRunField(cell.runs, key, cell.text.length);
       return next;
-    }), this.range));
+    }), this.range), first);
   }
   private menu(kind: string) {
     const t = this.table;
@@ -446,12 +467,6 @@ export class TableUI {
     const b = (title: string, run: () => void) => this.popup.append(button(title, title, run));
     const r = this.range;
     const first = t.cells[cellKey(t, r.top, r.left)] ?? { text: '' };
-    const mixed = (key: keyof TableCell) => {
-      for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) {
-        if (t.cells[cellKey(t,row,col)]?.[key] !== first[key]) return true;
-      }
-      return false;
-    };
     if (t.locked) {
       b('Разблокировать таблицу', () => {
         if (this.table !== t || !canEditBoard() || !canTouchElement(t)) return;
@@ -469,7 +484,6 @@ export class TableUI {
       b('Вставить столбец справа', () => this.insert('columns', r.right + 1));
       b('Удалить строки', () => this.remove('rows'));
       b('Удалить столбцы', () => this.remove('columns'));
-      b('Цвет границ', () => { this.colorTarget = 'border'; this.menu('color'); });
       const radius = node('input'), radiusLabel = node('label');
       radius.type = 'number'; radius.min = '0'; radius.max = '240'; radius.value = String(t.radius ?? 0);
       radiusLabel.textContent = 'Радиус углов';
@@ -477,29 +491,6 @@ export class TableUI {
       radius.onchange = () => { const current = this.table; if (current && radius.validity.valid) this.write({ ...current, radius: radius.valueAsNumber || 0 }); };
       this.popup.append(radiusLabel);
       b('Выделить таблицу', () => this.clear());
-    } else if (kind === 'color') {
-      const target = (label: string, key: typeof this.colorTarget, active: boolean) => {
-        const el = button(label, label, () => { this.colorTarget = key; this.menu('color'); });
-        el.setAttribute('aria-pressed', String(active));
-        this.popup.append(el);
-      };
-      const text = this.colorTarget === 'color' || this.colorTarget === 'background';
-      target('Ячейка', 'fill', this.colorTarget === 'fill');
-      target('Текст', 'color', text);
-      if (text) { target('Цвет текста', 'color', this.colorTarget === 'color'); target('Выделение', 'background', this.colorTarget === 'background'); }
-      const swatches = node('div', 'table-swatches');
-      if (mixed(this.colorTarget)) { const label = node('span'); label.textContent = 'Разные'; this.popup.append(label); }
-      for (const color of PALETTE) {
-        const el = button('', color, () => this.format(this.colorTarget, color));
-        el.style.backgroundColor = color;
-        swatches.append(el);
-      }
-      this.popup.append(swatches);
-      const custom = node('input');
-      custom.type = 'color'; custom.title = 'Свой цвет';
-      custom.onchange = () => this.format(this.colorTarget, custom.value);
-      this.popup.append(custom);
-      b('Сбросить цвет', () => this.format(this.colorTarget, undefined));
     } else {
       b('Полужирный', () => this.format('bold', this.editor ? !this.editor.styles().every(s => s.bold) : !first.bold));
       b('Курсив', () => this.format('italic', this.editor ? !this.editor.styles().every(s => s.italic) : !first.italic));

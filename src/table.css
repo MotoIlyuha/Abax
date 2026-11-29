@@ -14,12 +14,9 @@
 .table-ui .table-grip:active { cursor: grabbing; }
 .table-popup button { padding: 5px 7px; }
 .table-popup { max-width: min(280px, 95vw); flex-wrap: wrap; z-index: 1; max-height: 55vh; overflow: auto; }
-.table-swatches { display: grid; grid-template-columns: repeat(7, 1fr); width: 100%; gap: 3px; }
-.table-swatches button { height: 22px; border: 1px solid #0002; }
 .table-editor { border: 0; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; line-height: 1.25; }
 
 
-.table-color::before { content: ''; display: block; width: 17px; height: 17px; border-radius: 50%; border: 1px solid #aeb5bf; background: var(--cell-fill, white); }
 .table-popup label { display: flex; align-items: center; gap: 6px; padding: 4px; }
 .table-popup input[type=number] { width: 4em; }
 

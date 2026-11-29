@@ -11,8 +11,8 @@ test('создание таблицы, правка ячейки, оформле
   await page.keyboard.press('Tab');
   expect(Object.values((await read()).cells)[0].text).toBe('Стоимость');
   await board.drag([{ x: 520, y: 365 }, { x: 250, y: 300 }]);
-  await page.getByRole('button', { name: 'Цвет ячеек и текста' }).click();
-  await page.getByRole('button', { name: '#ffdc4a', exact: true }).click();
+  await page.getByRole('button', { name: 'Цвет ячеек, рамки и текста' }).click();
+  await page.locator('.ctx-panel[data-kind=style] .ctx-all-colors [data-c="#ffdc4a"]').click();
   expect(Object.values((await read()).cells).filter(c => c.fill === '#ffdc4a')).toHaveLength(4);
   await board.click({ x: 280, y: 310 }, { button: 'right' });
   await page.locator('#quick-menu').getByRole('button', { name: 'Объединить ячейки' }).click();
@@ -71,4 +71,37 @@ test('штатное меню таблицы показывает подходя
   await board.click({ x: 250, y: 300 });
   await expect(merge).toBeHidden();
   await expect(split).toBeHidden();
+});
+
+test('штатная панель цвета независимо оформляет ячейки, рамку и текст диапазона', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  await board.drag([{ x: 250, y: 300 }, { x: 520, y: 365 }]);
+  await page.locator('#quick-menu [data-ctx="style"]').click();
+  const panel = page.locator('.ctx-panel[data-kind=style]');
+  const tab = (name: string) => panel.getByRole('tab', { name, exact: true });
+  const swatch = (color: string) => panel.locator('.ctx-all-colors [data-c="' + color + '"]');
+  await expect(tab('Ячейка')).toHaveAttribute('aria-selected', 'true');
+  await swatch('#ffdc4a').click();
+  await tab('Рамка').click();
+  await swatch('#bd0a0a').click();
+  await tab('Текст').click();
+  await expect(tab('Цвет текста')).toHaveAttribute('aria-selected', 'true');
+  await swatch('#bd0a0a').click();
+  await tab('Выделение').click();
+  await swatch('#ffdc4a').click();
+
+  const cells = async () => Object.values(((await board.elements())[0] as TableEl).cells);
+  expect(await cells()).toHaveLength(4);
+  for (const cell of await cells()) {
+    expect(cell).toMatchObject({ fill: '#ffdc4a', border: '#bd0a0a', color: '#bd0a0a', background: '#ffdc4a' });
+  }
+  await panel.getByRole('button', { name: 'Без выделения' }).click();
+  await tab('Рамка').click();
+  await panel.getByRole('button', { name: 'Сбросить цвет рамки' }).click();
+  for (const cell of await cells()) {
+    expect(cell).toMatchObject({ fill: '#ffdc4a', color: '#bd0a0a' });
+    expect(cell.border).toBeUndefined();
+    expect(cell.background).toBeUndefined();
+  }
 });

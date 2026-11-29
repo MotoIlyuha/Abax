@@ -159,8 +159,9 @@ test.describe('окно демонстрации', () => {
 test('заливка таблицы видна в миниатюре и в демонстрации', async ({page,board}) => {
   await board.tool('j');
   await board.click({x:280,y:300});
-  await page.getByRole('button',{name:'Цвет ячеек и текста'}).click();
-  await page.getByRole('button',{name:'#bd0a0a',exact:true}).click();
+  await page.getByRole('button',{name:'Цвет ячеек, рамки и текста'}).click();
+  await page.locator('.ctx-panel[data-kind=style] .ctx-all-colors [data-c="#bd0a0a"]').click();
+  await page.getByRole('button',{name:'Цвет ячеек, рамки и текста'}).click();
   const popup = await openPresent(page);
   await expect.poll(() => countColor(popup,'#bd0a0a')).toBeGreaterThan(500);
   await expect(popup.locator('.table-ui')).toHaveCount(0);

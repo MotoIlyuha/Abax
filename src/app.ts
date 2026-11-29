@@ -1,5 +1,5 @@
 import { tableLayout } from './table-layout';
-import { tableUI, fitTableText } from './table-ui';
+import { tableUI, fitTableText, type TableColorField } from './table-ui';
 import { readTableClipboard, writeTableClipboard, pasteRange, wholeTable } from './table-clipboard';
 import { changeCells } from './table';
 import { openOnboarding } from './onboarding';
@@ -277,6 +277,15 @@ function applyUndoRedoVisibility(animate = false): void {
 let styleColorTab: 'border' | 'fill' | 'text' = 'border';
 let textColorMode: 'text' | 'background' = 'text';
 
+function tableStyleSelection(source = panelOf('style')?.source) {
+  return source === 'quick' ? tableUI?.table : null;
+}
+
+function tableColorField(): TableColorField {
+  if (styleColorTab !== 'text') return styleColorTab;
+  return textColorMode === 'background' ? 'background' : 'color';
+}
+
 function selectedTextStyles() {
   return selectedForStyle().filter(e => e.type === 'text' || e.type === 'stikyNote').flatMap(e => {
     if (e.type !== 'text' && e.type !== 'stikyNote') return [];
@@ -285,6 +294,7 @@ function selectedTextStyles() {
 }
 
 function backgroundColor(): string {
+  if (tableStyleSelection()) return tableUI.rangeColor('background');
   const styles = textColorEditor()?.styles() ?? selectedTextStyles();
   return styles.length && styles.every(x => x.background === styles[0].background) ? styles[0].background : '';
 }
@@ -313,6 +323,7 @@ function editedTextColor(): string | undefined {
 }
 
 function currentPanelColor(): string {
+  if (tableStyleSelection()) return tableUI.rangeColor(tableColorField()).slice(0, 7);
   if (textColorMode === 'background' && (textColorEditor() || selectedForStyle().some(e => e.type === 'text' || (e.type === 'stikyNote' && styleColorTab === 'text')))) {
     return backgroundColor().slice(0, 7);
   }
@@ -333,6 +344,11 @@ function currentPanelColor(): string {
 /** Выбор цвета: применяется к выделению (если есть) и становится текущим. */
 function chooseColor(c: string): void {
   if (textColorMode === 'background' && c) c = backgroundWithOpacity(c, backgroundOpacity(backgroundColor()));
+  if (tableStyleSelection()) {
+    tableUI.setRangeColor(tableColorField(), c);
+    syncStylePanelSelection();
+    return;
+  }
   if (styleColorTab === 'fill') {
     applyStyleToSelection({ fill: c });
     const sp = panelOf('style');
@@ -424,6 +440,7 @@ function chooseOpacity(v: number, first: boolean): void {
     const color = backgroundColor();
     if (!color) return;
     const next = backgroundWithOpacity(color, v);
+    if (tableStyleSelection()) { tableUI.setRangeColor('background', next, first); return; }
     const rich = textColorEditor();
     if (rich) rich.format('background', next, true, first);
     else {
@@ -471,7 +488,7 @@ function editingNewText(): boolean {
 }
 
 /** Фокус ушёл в меню выделения или его панели (поле размера, цвет): ввод текста продолжается. */
-function insideTextMenus(t: EventTarget | null): boolean {
+export function insideTextMenus(t: EventTarget | null): boolean {
   return t instanceof Node && (quickMenuEl().contains(t) || ctxLayerEl().contains(t));
 }
 
@@ -914,7 +931,7 @@ export function closeCtxPanel(): void {
 }
 
 function openCtxPanel(kind: CtxKind, source: CtxSource): void {
-  if (kind === 'style') { styleColorTab = source === 'quick' && (editing?.target === 'shape' || editing?.target === 'stikyNote') ? 'text' : 'border'; textColorMode = 'text'; }
+  if (kind === 'style') { styleColorTab = tableStyleSelection(source) ? 'fill' : source === 'quick' && (editing?.target === 'shape' || editing?.target === 'stikyNote') ? 'text' : 'border'; textColorMode = 'text'; }
   // пристыкованное место одно, а вид панели не дублируется
   closeCtxPanel();
   const same = panelOf(kind);
@@ -1309,11 +1326,13 @@ function buildStylePanel(cp: CtxPanel): void {
   p.dataset.kind = 'style';
   p.dataset.selection = `${state.pageId}:${[...state.selection].sort().join(',')}`;
   const selected = selectedForStyle();
+  const table = tableStyleSelection(cp.source);
+  p.dataset.table = table?.id ?? '';
   const hasFill = selected.some(e => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow');
   const hasCaption = cp.source === 'quick' && editing?.target === 'shape';
   p.dataset.caption = String(hasCaption);
   const hasSticky = cp.source === 'quick' && (editing?.target === 'stikyNote' || (selected.length > 0 && selected.every(e => e.type === 'stikyNote')));
-  if ((!hasFill && !hasSticky) || (!hasCaption && !hasSticky && styleColorTab === 'text')) styleColorTab = 'border';
+  if (!table && ((!hasFill && !hasSticky) || (!hasCaption && !hasSticky && styleColorTab === 'text'))) styleColorTab = 'border';
   p.style.setProperty('--ink', currentPanelColor() || 'transparent');
   if (styleNeedsWidth(cp.source)) {
     // как у прозрачности и скругления: иконка — «капля» — значение
@@ -1344,14 +1363,14 @@ function buildStylePanel(cp: CtxPanel): void {
       format: v => String(v), icon: cornerIcon, onChange: chooseRadius,
     }));
   }
-  if (hasFill || hasSticky) {
-    const tabsKey = hasSticky ? 'sticky' : hasCaption ? 'caption' : 'shape';
+  if (table || hasFill || hasSticky) {
+    const tabsKey = table ? 'table' : hasSticky ? 'sticky' : hasCaption ? 'caption' : 'shape';
     if (cp.colorTabs && cp.colorTabs.key !== tabsKey) {
       cp.colorTabs.component.dispose();
       cp.colorTabs = undefined;
     }
     if (!cp.colorTabs) {
-      const tabs = hasSticky ? [{ value: 'border', label: 'Стикер' }, { value: 'text', label: 'Текст' }] : [{ value: 'border', label: 'Рамка' }, { value: 'fill', label: 'Заливка' }];
+      const tabs = table ? [{ value: 'fill', label: 'Ячейка' }, { value: 'border', label: 'Рамка' }, { value: 'text', label: 'Текст' }] : hasSticky ? [{ value: 'border', label: 'Стикер' }, { value: 'text', label: 'Текст' }] : [{ value: 'border', label: 'Рамка' }, { value: 'fill', label: 'Заливка' }];
       if (hasCaption && !hasSticky) tabs.push({ value: 'text', label: 'Текст' });
       cp.colorTabs = { key: tabsKey, component: createTabPill({
         tabs, value: styleColorTab, label: 'Цвет элемента', className: 'ctx-color-tabs',
@@ -1364,7 +1383,7 @@ function buildStylePanel(cp: CtxPanel): void {
     cp.colorTabs.component.dispose();
     cp.colorTabs = undefined;
   }
-  const textColors = cp.source === 'quick' && (editing?.target === 'text' || (hasSticky && styleColorTab === 'text') || (editing?.target === 'shape' && styleColorTab === 'text') || (!editing && selected.length > 0 && selected.every(e => e.type === 'text')));
+  const textColors = cp.source === 'quick' && ((table && styleColorTab === 'text') || editing?.target === 'text' || (hasSticky && styleColorTab === 'text') || (editing?.target === 'shape' && styleColorTab === 'text') || (!editing && selected.length > 0 && selected.every(e => e.type === 'text')));
   if (textColors) {
     if (!cp.textTabs) cp.textTabs = createTabPill({
       tabs: [{ value: 'text', label: 'Цвет текста' }, { value: 'background', label: 'Выделение' }],
@@ -1406,7 +1425,9 @@ function buildStylePanel(cp: CtxPanel): void {
   const all = document.createElement('div');
   all.className = 'ctx-swatches';
   const clearLabel = textColors && textColorMode === 'background' ? 'Без выделения'
-    : hasFill && styleColorTab === 'fill' ? 'Без заливки'
+    : (table || hasFill) && styleColorTab === 'fill' ? 'Без заливки'
+    : table && styleColorTab === 'border' ? 'Сбросить цвет рамки'
+    : table && styleColorTab === 'text' ? 'Сбросить цвет текста'
     : sel.some(e => e.type === 'image') && styleColorTab === 'border' && !textColors ? 'Убрать рамку' : null;
   if (clearLabel) {
     const clear = document.createElement('button');
@@ -1418,7 +1439,7 @@ function buildStylePanel(cp: CtxPanel): void {
     clear.classList.toggle('active', frame ? !hasFramedImage() : !currentPanelColor());
     clear.addEventListener('click', () => {
       if (frame) removeImageFrames();
-      else if (clearLabel === 'Без заливки') applyStyleToSelection({ fill: null });
+      else if (!table && clearLabel === 'Без заливки') applyStyleToSelection({ fill: null });
       else chooseColor('');
       rebuildPanel(cp);
     });
@@ -1454,7 +1475,7 @@ function buildStylePanel(cp: CtxPanel): void {
   mine.append(myHeader, pickerHost, custom); dropZone(mine, true);
   const allSection = document.createElement('div'); allSection.append(allHeader, allWrap); dropZone(allSection, false);
   // прозрачность — в самом низу «Всех цветов»; не в сворачиваемой обёртке, чтобы не пропадала при сворачивании
-  if ((textColors && textColorMode === 'background') || (styleColorTab !== 'text' && styleNeedsOpacity(cp.source))) {
+  if ((textColors && textColorMode === 'background') || (!table && styleColorTab !== 'text' && styleNeedsOpacity(cp.source))) {
     allSection.appendChild(buildRange({
       kind: 'opacity', title: 'Прозрачность', min: OPACITY_MIN, max: 1, step: 0.01, value: textColors && textColorMode === 'background' ? backgroundOpacity(backgroundColor()) : styleColorTab === 'fill' ? ((selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')?.fillOpacity) ?? (selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')?.opacity) ?? 1) : (state.style.opacity ?? 1),
       format: v => `${Math.round(v * 100)}%`, icon: () => OPACITY_ICON, onChange: chooseOpacity,
@@ -2097,6 +2118,34 @@ document.addEventListener('selectionchange', () => {
   if (indicator && color !== undefined) (indicator.firstElementChild as HTMLElement).style.background = color || 'transparent';
 });
 
+export function syncStylePanelSelection(): void {
+  const stylePanel = panelOf('style');
+  const selectionKey = `${state.pageId}:${[...state.selection].sort().join(',')}`;
+  const captionColor = stylePanel?.source === 'quick' && editing?.target === 'shape';
+  const table = tableStyleSelection(stylePanel?.source);
+  if (stylePanel && (stylePanel.el.dataset.selection !== selectionKey || stylePanel.el.dataset.caption !== String(captionColor) ||
+    stylePanel.el.dataset.table !== (table?.id ?? ''))) {
+    styleColorTab = table ? 'fill' : captionColor ? 'text' : 'border';
+    if (table || stylePanel.el.dataset.table) textColorMode = 'text';
+    rebuildPanel(stylePanel);
+  } else if (stylePanel) {
+    updateSwatchActive(stylePanel.el, currentPanelColor());
+    stylePanel.el.style.setProperty('--ink', currentPanelColor() || 'transparent');
+  }
+}
+
+function quickColorButton(title: string, hasInk: boolean, color: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.className = 'qm-btn qm-style' + (ctxOpenFrom('style', 'quick') ? ' active' : '');
+  button.dataset.ctx = 'style';
+  button.title = title;
+  button.setAttribute('aria-label', title);
+  button.appendChild(styleIndicator(hasInk, { ...state.style, color }));
+  button.addEventListener('mousedown', e => e.preventDefault());
+  button.addEventListener('click', () => toggleStylePanel('quick'));
+  return button;
+}
+
 export function updateQuickMenu(): void {
   const qm = quickMenuEl();
   // кегль набирают в поле меню — меню не пересобираем, иначе поле пропадёт из-под курсора
@@ -2122,8 +2171,10 @@ export function updateQuickMenu(): void {
     return;
   }
   const table = tableUI?.table;
+  qm.classList.toggle('qm-table', !!table);
   if (table) {
-    qm.hidden = !tableUI.mountQuickMenu(qm, table);
+    const color = tableUI.rangeColor('fill');
+    qm.hidden = !tableUI.mountQuickMenu(qm, table, quickColorButton('Цвет ячеек, рамки и текста', false, color));
     if (!qm.hidden) positionQuickMenu();
     return;
   }
@@ -2131,14 +2182,8 @@ export function updateQuickMenu(): void {
   const hasInk = selEls.some(e => e.type === 'stroke' || e.type === 'shape' || e.type === 'poly' || e.type === 'solid' || e.type === 'image');
   // у задания нет ни цвета, ни толщины: кнопка «Цвет» ничего бы не делала
   if (editingNewText() || editing?.target === 'stikyNote' || !selEls.every(e => e.type === 'task')) {
-    const sBtn = document.createElement('button');
-    sBtn.className = 'qm-btn qm-style' + (ctxOpenFrom('style', 'quick') ? ' active' : '');
-    sBtn.dataset.ctx = 'style';
-    sBtn.title = selEls.length > 0 && selEls.every(e => e.type === 'image') ? 'Рамка и скругление' : hasInk ? 'Цвет и толщина' : 'Цвет';
-    sBtn.appendChild(styleIndicator(hasInk, { ...state.style, color: editedTextColor() ?? state.style.color }));
-    sBtn.addEventListener('mousedown', e => e.preventDefault());
-    sBtn.addEventListener('click', () => toggleStylePanel('quick'));
-    qm.appendChild(sBtn);
+    const title = selEls.length > 0 && selEls.every(e => e.type === 'image') ? 'Рамка и скругление' : hasInk ? 'Цвет и толщина' : 'Цвет';
+    qm.appendChild(quickColorButton(title, hasInk, editedTextColor() ?? state.style.color));
   }
   if (selEls.length === 1 && selEls[0].type === 'task' && isTeacher() && canEditBoard()) {
     const task = selEls[0];
@@ -6610,16 +6655,7 @@ function refresh(): void {
     renderPages();
   }
   updateQuickMenu();
-  const stylePanel = panelOf('style');
-  const selectionKey = `${state.pageId}:${[...state.selection].sort().join(',')}`;
-  const captionColor = stylePanel?.source === 'quick' && editing?.target === 'shape';
-  if (stylePanel && (stylePanel.el.dataset.selection !== selectionKey || stylePanel.el.dataset.caption !== String(captionColor))) {
-    styleColorTab = captionColor ? 'text' : 'border';
-    rebuildPanel(stylePanel);
-  } else if (stylePanel) {
-    updateSwatchActive(stylePanel.el, currentPanelColor());
-    stylePanel.el.style.setProperty('--ink', currentPanelColor() || 'transparent');
-  }
+  syncStylePanelSelection();
   syncShapeCaret();
   syncFrameOff();
   syncThumbViewport();

@@ -39,15 +39,16 @@ for (const percent of [50, 100, 200]) {
 test('выделение фрагмента, сохранение, PNG и очистка диапазона с повтором', async ({board,page}) => {
   await board.tool('j');
   await board.click({x:260,y:260});
-  await page.getByRole('button',{name:'Цвет ячеек и текста'}).click();
-  await page.getByRole('button',{name:'#ffdc4a',exact:true}).click();
+  await page.getByRole('button',{name:'Цвет ячеек, рамки и текста'}).click();
+  await page.locator('.ctx-panel[data-kind=style] .ctx-all-colors [data-c="#ffdc4a"]').click();
+  await page.keyboard.press('Escape');
   await board.dblclick({x:300,y:285});
   await page.keyboard.insertText('Красный текст');
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+Shift+ArrowRight');
-  await page.getByRole('button',{name:'Цвет ячеек и текста'}).click();
-  await page.locator('.table-popup').getByRole('button',{name:'Текст',exact:true}).click();
-  await page.getByRole('button',{name:'#bd0a0a',exact:true}).click();
+  await page.getByRole('button',{name:'Цвет ячеек, рамки и текста'}).click();
+  await page.locator('.ctx-panel[data-kind=style]').getByRole('tab',{name:'Текст',exact:true}).click();
+  await page.locator('.ctx-panel[data-kind=style] .ctx-all-colors [data-c="#bd0a0a"]').click();
   await page.locator('.table-editor').press('Tab');
   const read = async () => (await board.elements())[0] as TableEl;
   const t = await read(), firstKey = cellKey(t,0,0);
