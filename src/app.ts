@@ -2250,12 +2250,17 @@ function buildListPanel(cp: CtxPanel): void {
   cp.el.id = 'text-list-panel';
   cp.el.setAttribute('role', 'group');
   cp.el.setAttribute('aria-label', 'Список');
-  for (const [list, title] of [['bullet', 'Маркированный список'], ['number', 'Нумерованный список']] as const) {
+  for (const [list, title, icon] of [
+    ['bullet', 'Маркированный список', ICONS.list],
+    ['number', 'Нумерованный список', ICONS.numberedList],
+  ] as const) {
     const option = document.createElement('button');
     option.type = 'button';
     option.className = 'qm-btn';
     option.dataset.listStyle = list;
-    option.textContent = title;
+    option.title = title;
+    option.setAttribute('aria-label', title);
+    option.innerHTML = icon;
     option.addEventListener('click', () => {
       changeTextLayout({ list: option.getAttribute('aria-pressed') === 'true' ? undefined : list });
       syncListPanel(cp);

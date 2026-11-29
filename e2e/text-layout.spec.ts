@@ -27,6 +27,13 @@ for (const target of ['text', 'shape', 'stikyNote', 'table'] as const) {
 
     await menu.getByRole('button', { name: 'Список', exact: true }).click();
     const list = page.getByRole('group', { name: 'Список' });
+    await expect(list).toHaveCSS('flex-direction', 'row');
+    for (const title of ['Маркированный список', 'Нумерованный список']) {
+      const option = list.getByRole('button', { name: title });
+      await expect(option.locator('svg')).toBeVisible();
+      expect(await option.textContent()).toBe('');
+      await expect.poll(() => option.evaluate(el => el.getAttribute('title') ?? el.getAttribute('data-tip'))).toBe(title);
+    }
     await list.getByRole('button', { name: 'Маркированный список' }).click();
     await expect(list.getByRole('button', { name: 'Маркированный список' })).toHaveAttribute('aria-pressed', 'true');
     await list.getByRole('button', { name: 'Нумерованный список' }).click();
@@ -53,7 +60,9 @@ test('при выделении ячеек с разными шрифтами Sp
   const font = page.locator('#quick-menu').getByRole('button', { name: 'Шрифт', exact: true });
   await font.click();
   await page.getByRole('option', { name: 'Bitter', exact: true }).click();
+  await expect(page.locator('.board-font-menu')).toHaveCount(0);
   await board.drag([{x: 250, y: 300}, {x: 520, y: 300}]);
+  await expect(font).toHaveAttribute('data-value', '');
   await expect(font).toContainText('Разные');
   await font.click();
   await expect(page.getByRole('option', { name: 'Разные' })).toHaveAttribute('aria-disabled', 'true');

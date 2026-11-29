@@ -54,6 +54,7 @@ export const ICONS = {
   chevronLeft: svg('<path d="M15 6l-6 6 6 6"/>'),
   grid: svg('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
   list: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
+  numberedList: svg('<path d="M10 6h10m-10 6h10m-10 6h10M4 4l1-1v5m-1 0h2m-2 3a1.5 1.5 0 0 1 3 0c0 1-2 2-3 3h3m-3 3h2.5L5 18.5c2 0 2 2.5 0 2.5H4"/>'),
   /** Иконки у проекта нет: смайлик с плюсом — «поставить». */
   addIcon: svg('<path d="M20.5 12A8.5 8.5 0 1 1 12 3.5"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/><path d="M19 2.5v5M16.5 5h5"/>'),
   layers: svg('<path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/>'),

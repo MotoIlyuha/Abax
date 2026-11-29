@@ -1282,7 +1282,7 @@ body:not(.no-motion) .stiky-note-stack.peeling .stiky-note-sheet--next {
 }
 .ctx-range-val { flex: none; min-width: 24px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-secondary); }
 
-.ctx-panel[data-kind="format"] { flex-direction: row; gap: 2px; width: max-content; padding: 4px; }
+.ctx-panel:is([data-kind="format"], [data-kind="list"]) { flex-direction: row; gap: 2px; width: max-content; padding: 4px; }
 .qm-text-u { text-decoration: underline; }
 .qm-text-s { text-decoration: line-through; }
 .qm-text-u, .qm-text-s { font-weight: 600; }
@@ -2715,10 +2715,10 @@ body.comment-tool #task-overlay .task-foot { pointer-events: none; }
   pointer-events: none;
   will-change: transform, width, height, opacity;
 }
-#toolbar .tool, #quick-menu .qm-btn, #text-format-panel .qm-btn, .ctx-font-chip, .ctx-shapes .tool, #view-menu .view-page[data-level="interactions"] .view-switch { position: relative; z-index: 1; }
+#toolbar .tool, #quick-menu .qm-btn, :is(#text-format-panel, #text-list-panel) .qm-btn, .ctx-font-chip, .ctx-shapes .tool, #view-menu .view-page[data-level="interactions"] .view-switch { position: relative; z-index: 1; }
 .ctx-font-chips, .ctx-shapes, #view-menu .view-page[data-level="interactions"]:not(.mm-leaving) { position: relative; }
 body:not(.no-motion) :is(#toolbar .tool, #quick-menu .qm-btn, .ctx-font-chip, .ctx-shapes .tool):hover:not(.active):not(.gesture-hover) { background: transparent; }
-body:not(.no-motion) #text-format-panel:has(> .mt-hl) .qm-btn:hover { background: transparent; }
+body:not(.no-motion) :is(#text-format-panel, #text-list-panel):has(> .mt-hl) .qm-btn:hover { background: transparent; }
 /* подменю «Взаимодействия» в МВВ: при «Улучшенных» анимациях вместо своего фона — подсветка панели инструментов */
 body:not(.no-motion) #view-menu .view-page[data-level="interactions"] .view-switch:hover { background: transparent; }
 body.no-motion .mt-hl { display: none; }
@@ -2741,7 +2741,7 @@ body:not(.no-motion) #avatar-menu .avatar-menu-page > :is(.avatar-menu-item, .av
 .ctx-panel, #settings-popover, #grid-menu, .sd-window {
   animation: ui-pop 0.18s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
-.ctx-panel[data-kind="format"]:not(.mm-in, .mm-out) { animation: none; }
+.ctx-panel:is([data-kind="format"], [data-kind="list"]):not(.mm-in, .mm-out) { animation: none; }
 #settings-dialog { animation: ui-fade 0.18s ease-out; }
 /* панель выплывает со стороны своей кнопки-вызова */
 .ctx-panel[data-from="left"] { --pop-x: -8px; transform-origin: left center; }
@@ -6735,6 +6735,4 @@ body.contacts-page {
 .qm-text-direction[aria-pressed="true"] svg { transform: rotate(90deg); }
 .ss-menu.ss-scrollable { position: fixed; display: grid; grid-template-rows: minmax(0, 1fr); }
 .ss-scroll-content { position: relative; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-right: 7px; }
-#text-list-panel { width: max-content; padding: 4px; gap: 2px; }
-#text-list-panel .qm-btn { width: auto; justify-content: flex-start; padding: 0 8px; position: relative; z-index: 1; }
 [data-list-marker]::before { content: attr(data-list-marker); white-space: pre; }
