@@ -1,6 +1,8 @@
 import { cellKey, singleCell, type CellRange, type TableBand, type TableEl } from './table';
 import { tableTextLines } from './table-text';
 
+const defaultBorder = '#cbd0d6';
+
 function edges(start: number, bands: TableBand[]): number[] {
   const result = [start];
   for (const band of bands) result.push(result[result.length - 1] + band.size);
@@ -39,7 +41,7 @@ export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
     const cell = table.cells[cellKey(table, r, c)];
     ctx.fillStyle = cell?.fill || '#ffffff';
     ctx.fillRect(box.x, box.y, box.w, box.h);
-    ctx.strokeStyle = cell?.border || '#cbd0d6';
+    ctx.strokeStyle = cell?.border || defaultBorder;
     ctx.lineWidth = 1;
     ctx.strokeRect(box.x, box.y, box.w, box.h);
     if (!cell?.text) continue;
@@ -70,6 +72,30 @@ export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
       y += step;
     }
     ctx.restore();
+  }
+  ctx.restore();
+
+  const radius = Math.min(table.radius ?? 0, outer.w / 2, outer.h / 2);
+  if (radius <= 0) return;
+  const lastRow = table.rows.length - 1;
+  const lastColumn = table.columns.length - 1;
+  const corners = [
+    { row: 0, column: 0, angle: Math.PI },
+    { row: 0, column: lastColumn, angle: 1.5 * Math.PI },
+    { row: lastRow, column: lastColumn, angle: 0 },
+    { row: lastRow, column: 0, angle: Math.PI / 2 },
+  ];
+  ctx.save();
+  ctx.lineWidth = 1;
+  for (const [index, { row, column, angle }] of corners.entries()) {
+    const merged = covered.get(row * table.columns.length + column);
+    const cell = table.cells[cellKey(table, merged?.top ?? row, merged?.left ?? column)];
+    const x = outer.x + (index === 0 || index === 3 ? radius : outer.w - radius);
+    const y = outer.y + (index < 2 ? radius : outer.h - radius);
+    ctx.strokeStyle = cell?.border || defaultBorder;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, angle, angle + Math.PI / 2);
+    ctx.stroke();
   }
   ctx.restore();
 }
