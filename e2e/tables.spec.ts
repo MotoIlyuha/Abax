@@ -160,3 +160,36 @@ test('штатное форматирование применяет подчё�
   await board.ready();
   expect(((await board.elements())[0] as TableEl).cells).toEqual(table.cells);
 });
+
+test('добавление стоит в начале меню, удаление доступно для целой строки или столбца', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  const menu = page.locator('#quick-menu');
+  const buttons = menu.locator(':scope > button:visible');
+  const removeRow = menu.getByRole('button', { name: 'Удалить строку', exact: true });
+  const removeColumn = menu.getByRole('button', { name: 'Удалить столбец', exact: true });
+  const read = async () => (await board.elements())[0] as TableEl;
+  const original = await read();
+  await expect(buttons.nth(0)).toHaveAttribute('title', 'Добавить строку вниз');
+  await expect(buttons.nth(1)).toHaveAttribute('title', 'Добавить столбец справа');
+  await expect(removeRow).toBeHidden();
+  await expect(removeColumn).toBeHidden();
+
+  await board.click({ x: 260, y: 365 });
+  await page.getByRole('button', { name: 'Выделить строки', exact: true }).click();
+  await expect(buttons.nth(2)).toHaveAttribute('title', 'Удалить строку');
+  await expect(removeRow.locator('svg')).toBeVisible();
+  await expect(removeColumn).toBeHidden();
+  await removeRow.click();
+  expect((await read()).rows).toEqual([original.rows[0], original.rows[2]]);
+
+  await board.click({ x: 500, y: 300 });
+  await page.getByRole('button', { name: 'Выделить столбцы', exact: true }).click();
+  await expect(buttons.nth(2)).toHaveAttribute('title', 'Удалить столбец');
+  await expect(removeColumn.locator('svg')).toBeVisible();
+  await expect(removeRow).toBeHidden();
+  await removeColumn.click();
+  expect((await read()).columns).toEqual([original.columns[0], original.columns[2]]);
+  await page.keyboard.press('Control+z');
+  expect((await read()).columns).toEqual(original.columns);
+});

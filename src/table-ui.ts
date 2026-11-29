@@ -57,6 +57,7 @@ export class TableUI {
   private anchor = singleCell(0, 0);
   private focus = singleCell(0, 0);
   private selection = singleCell(0, 0);
+  private selectionAxis?: TableAxis;
   private drag: number | null = null;
   private resize: { axis: TableAxis; index: number; start: number; size: number; changed: boolean } | null = null;
   private editor: RichTextEditor | null = null;
@@ -64,6 +65,8 @@ export class TableUI {
   private layer = node('div', 'table-ui');
   private outline = node('div', 'table-range');
   private current = node('div', 'table-current');
+  private addButtons: HTMLButtonElement[];
+  private deleteButtons: Record<TableAxis, HTMLButtonElement>;
   private menuControls: HTMLElement[];
   private moreButton = button('⋯', 'Действия с диапазоном', () => this.menu());
   private mergeButton: HTMLButtonElement;
@@ -106,6 +109,13 @@ export class TableUI {
       () => { const table = this.table; if (table) this.insert('rows', table.rows.length); });
     const addColumn = iconButton('Добавить столбец справа', '<rect x="3" y="3" width="7" height="18" rx="1"/><path d="M13 12h8m-4-4v8"/>',
       () => { const table = this.table; if (table) this.insert('columns', table.columns.length); });
+    const deleteBand = (axis: TableAxis, title: string) => {
+      const el = button('', title, () => this.remove(axis));
+      el.innerHTML = ICONS.trash;
+      return el;
+    };
+    this.addButtons = [addRow, addColumn];
+    this.deleteButtons = { rows: deleteBand('rows', 'Удалить строку'), columns: deleteBand('columns', 'Удалить столбец') };
     this.mergeButton = iconButton('Объединить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m7 9 3 3-3 3m10-6-3 3 3 3"/>',
       () => this.changeMerge(mergeCells));
     this.splitButton = iconButton('Разделить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 5v14m-5-9-2 2 2 2m10-4 2 2-2 2"/>',
@@ -124,10 +134,10 @@ export class TableUI {
       if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
     });
     list.innerHTML = ICONS.list;
-    for (const el of [addRow, addColumn, this.mergeButton, this.splitButton, list, this.moreButton]) {
+    for (const el of [...this.addButtons, ...Object.values(this.deleteButtons), this.mergeButton, this.splitButton, list, this.moreButton]) {
       el.classList.add('qm-btn');
     }
-    this.menuControls = [addRow, addColumn, this.mergeButton, this.splitButton, this.face, list];
+    this.menuControls = [this.mergeButton, this.splitButton, this.face, list];
     this.layer.hidden = this.popup.hidden = true;
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
@@ -149,6 +159,12 @@ export class TableUI {
     this.mergeButton.hidden = singleCell || mergedCell;
     this.splitButton.hidden = !mergedCell;
     this.syncToolbar(table);
+    menu.append(...this.addButtons);
+    if ((!singleCell || this.selectionAxis === 'rows') && range.top === range.bottom && range.left === 0 && range.right === table.columns.length - 1) {
+      menu.append(this.deleteButtons.rows);
+    } else if ((!singleCell || this.selectionAxis === 'columns') && range.left === range.right && range.top === 0 && range.bottom === table.rows.length - 1) {
+      menu.append(this.deleteButtons.columns);
+    }
     menu.append(...textControls, ...this.menuControls, this.moreButton);
     return true;
   }
@@ -281,7 +297,7 @@ export class TableUI {
       this.write(next);
       this.activate(next, axis === 'rows'
         ? { top: first, bottom: last, left: 0, right: next.columns.length - 1 }
-        : { top: 0, bottom: next.rows.length - 1, left: first, right: last });
+        : { top: 0, bottom: next.rows.length - 1, left: first, right: last }, axis);
     };
     grip.onpointercancel = () => { this.dropLine.hidden = this.dragPreview.hidden = true; drag = null; };
     grip.addEventListener('click', e => {
@@ -336,13 +352,13 @@ export class TableUI {
     replaceElements(state.board.elements.map(el => el.id === current.id ? t : el));
     this.draw();
   }
-  activate(t: TableEl, range = singleCell(0, 0)) {
+  activate(t: TableEl, range = singleCell(0, 0), axis?: TableAxis) {
     this.popup.hidden = true;
     this.id = t.id;
     if (!state.selection.has(t.id) || state.selection.size !== 1) setSelection([t.id]);
     this.anchor = singleCell(range.top, range.left);
     this.focus = singleCell(range.bottom, range.right);
-    this.select(t, range);
+    this.select(t, range, axis);
   }
   clear() {
     this.closeEditor(true);
@@ -354,7 +370,8 @@ export class TableUI {
     updateQuickMenu();
     syncStylePanelSelection();
   }
-  private select(t: TableEl, range: CellRange) {
+  private select(t: TableEl, range: CellRange, axis?: TableAxis) {
+    this.selectionAxis = axis;
     this.selection = expandRange(t, range);
     updateQuickMenu();
     syncStylePanelSelection();
@@ -363,7 +380,7 @@ export class TableUI {
   private extend(axis: TableAxis) {
     const t = this.table;
     if (!t) return;
-    this.activate(t, axis === 'rows' ? { ...this.range, left: 0, right: t.columns.length - 1 } : { ...this.range, top: 0, bottom: t.rows.length - 1 });
+    this.activate(t, axis === 'rows' ? { ...this.range, left: 0, right: t.columns.length - 1 } : { ...this.range, top: 0, bottom: t.rows.length - 1 }, axis);
   }
   private extendTo(t: TableEl, at: CellRange) {
     this.focus = at;
@@ -433,8 +450,9 @@ export class TableUI {
     } catch { showToast('Достигнут предельный размер таблицы'); }
   }
   private remove(axis: TableAxis) {
+    this.closeEditor(true);
     const t = this.table;
-    if (!t) return;
+    if (!t || !this.allowed(t)) return;
     const r = this.range;
     const next = deleteBands(t, axis, axis === 'rows' ? r.top : r.left, axis === 'rows' ? r.bottom : r.right);
     this.write(next);
