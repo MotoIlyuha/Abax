@@ -24,6 +24,7 @@ export const TOOL_DEFS: ToolDef[] = [
   // стирает часть линии: маленький ластик над разрывом волнистой линии
   { id: 'partEraser', title: 'Ластик для пера и маркера', icon: TOOL_ICONS.partEraser },
   { id: 'text', title: 'Текст', icon: TOOL_ICONS.text },
+  { id: 'table', title: 'Таблица', icon: TOOL_ICONS.table },
   { id: 'stikyNote', title: 'Липкие стикеры', icon: TOOL_ICONS.stikyNote },
   // раздвинуть: всё, что ниже линии, уезжает вниз
   {
@@ -58,7 +59,7 @@ export const TOOL_DEFS: ToolDef[] = [
 const DEF_BY_ID = new Map(TOOL_DEFS.map(t => [t.id, t]));
 
 /** Инструменты без цвета: у липких стикеров своя палитра, подсветка — фиксированного цвета (у лазерной указки цвет выбирается). */
-const COLORLESS_TOOLS = new Set<ToolId>(['select', 'pan', 'eraser', 'partEraser', 'stikyNote', 'task', 'comment', 'spread', 'flash']);
+const COLORLESS_TOOLS = new Set<ToolId>(['table', 'select', 'pan', 'eraser', 'partEraser', 'stikyNote', 'task', 'comment', 'spread', 'flash']);
 
 /** Нужен ли инструменту выбор цвета и толщины на панели инструментов. */
 export function toolUsesColor(id: ToolId): boolean {
@@ -78,7 +79,7 @@ function readTool(v: unknown): ToolId | null {
 
 /** Клавиши по KeyboardEvent.code: работают при любой раскладке. */
 const DEFAULT_KEYS: Partial<Record<ToolId, string>> = {
-  select: 'KeyV', pan: 'KeyH', pen: 'KeyP', highlighter: 'KeyM', eraser: 'KeyE', partEraser: 'KeyX', text: 'KeyT', stikyNote: 'KeyN', spread: 'KeyS',
+  table: 'KeyJ', select: 'KeyV', pan: 'KeyH', pen: 'KeyP', highlighter: 'KeyM', eraser: 'KeyE', partEraser: 'KeyX', text: 'KeyT', stikyNote: 'KeyN', spread: 'KeyS',
   rect: 'KeyR', ellipse: 'KeyO', triangle: 'KeyY', line: 'KeyL', arrow: 'KeyA', poly: 'KeyK', laser: 'KeyI',
 };
 
@@ -126,7 +127,7 @@ export function defaultToolbar(): ToolbarConfig {
     items: [
       tool('select'),
       { type: 'group', id: 'draw', name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] },
-      tool('text'), tool('stikyNote'), tool('spread'), tool('comment'),
+      tool('text'), tool('stikyNote'), tool('spread'), tool('table'), tool('comment'),
       { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
       { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
       { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },

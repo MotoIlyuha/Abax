@@ -569,7 +569,7 @@ export function setSelection(ids: string[]): void {
 
 /** Элементы с цветом: всё, кроме липких стикеров и картинок без рамки. */
 function inkOf(e: Element): { color: string; width?: number; opacity?: number } | null {
-  if (e.type === 'stikyNote' || e.type === 'task') return null;
+  if (e.type === 'table' || e.type === 'stikyNote' || e.type === 'task') return null;
   if (e.type === 'image') return imageFrame(e) ? { color: e.color!, width: e.width, opacity: e.opacity } : null;
   return e;
 }

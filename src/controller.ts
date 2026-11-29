@@ -1,3 +1,4 @@
+import { createTable } from './table';
 import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
 import type { Camera, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
@@ -62,6 +63,7 @@ const COMMENT_CURSOR = (() => {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 4 20, crosshair`;
 })();
 const CURSORS: Record<ToolId, string> = {
+  table: 'crosshair',
   comment: COMMENT_CURSOR,
   select: 'default', pen: 'crosshair', highlighter: 'crosshair', eraser: ERASER_CURSOR, partEraser: 'none',
   pan: 'grab', text: 'text', stikyNote: 'crosshair', task: 'default', spread: 'row-resize', rect: 'crosshair',
@@ -911,6 +913,12 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'text':
         action = { pid: e.pointerId, kind: 'click', x: s.x, y: s.y };
         break;
+      case 'table': {
+        const table = createTable(uid(), s.x, s.y, uid);
+        addElement(table);
+        selectInserted(table.id);
+        break;
+      }
       case 'stikyNote':
         action = { pid: e.pointerId, kind: 'stikyNote' };
         break;

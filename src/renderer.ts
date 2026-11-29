@@ -1,3 +1,4 @@
+import { drawTable } from './table-layout';
 import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_H, TASK_STATUS_LABEL, TASK_W, taskStatus } from './task-element';
@@ -406,7 +407,7 @@ function drawElement(
   const c = cacheOf(el);
   if (c.aabb.x1 < vx0 || c.aabb.x0 > vx1 || c.aabb.y1 < vy0 || c.aabb.y0 > vy1) return;
   // у картинки прозрачна только рамка — её непрозрачность выставляется при рисовании рамки
-  const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' ? el.opacity ?? 1 : 1;
+  const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table' ? el.opacity ?? 1 : 1;
   if (alpha < 1) ctx.globalAlpha = alpha;
   drawElementBody(ctx, el, c);
   if (alpha < 1) ctx.globalAlpha = 1;
@@ -493,6 +494,7 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
       ctx.restore();
       break;
     }
+    case 'table': drawTable(ctx, el); break;
     case 'task':
       drawTaskEl(ctx, el, c.lines ?? []);
       break;

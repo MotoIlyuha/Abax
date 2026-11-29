@@ -93,7 +93,7 @@ export function addedComments(prev: readonly CommentThread[] | undefined, next: 
 
 const TYPE_LABEL: Record<Element['type'], string> = {
   stroke: 'Рисунок', shape: 'Фигура', text: 'Текст', stikyNote: 'Липкий стикер', image: 'Изображение', poly: 'Многоугольник',
-  solid: 'Объёмная фигура', task: 'Задание',
+  table: 'Таблица', solid: 'Объёмная фигура', task: 'Задание',
 } as Record<Element['type'], string>;
 
 /** Короткий текст объекта (текст, липкий стикер, надпись фигуры, условие задания), без переносов; пусто — нет текста. */

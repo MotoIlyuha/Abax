@@ -1,3 +1,4 @@
+import type { TableEl } from './table';
 import type { TaskIllustration } from './task-illustration';
 
 /** Стереометрические тела (id инструмента совпадает с видом тела). */
@@ -7,7 +8,7 @@ export type SolidKind =
 
 export type ToolId =
   | 'select' | 'pen' | 'highlighter' | 'eraser' | 'partEraser' | 'pan'
-  | 'text' | 'stikyNote' | 'task' | 'comment' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
+  | 'table' | 'text' | 'stikyNote' | 'task' | 'comment' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
   | PointerKind
   | SolidKind;
 
@@ -226,7 +227,7 @@ export interface TaskEl extends BaseEl {
   codeSnippet?: { lang: 'python' | 'cpp' | 'text'; code: string };
 }
 
-export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | StikyNoteEl | ImageEl | SolidEl | TaskEl) & {
+export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl) & {
   /** Закрепление относительно обычных слоёв. */
   layerPin?: 'top' | 'bottom';
 };

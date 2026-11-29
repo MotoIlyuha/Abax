@@ -274,6 +274,8 @@ export function elementAABB(el: Element): AABB {
       const t = textSize(el as TextEl);
       return { x0: el.x, y0: el.y, x1: el.x + t.w, y1: el.y + t.h };
     }
+    case 'table':
+      return { x0: el.x, y0: el.y, x1: el.x + el.columns.reduce((n, b) => n + b.size, 0), y1: el.y + el.rows.reduce((n, b) => n + b.size, 0) };
     case 'stikyNote':
     case 'task':
       return { x0: el.x, y0: el.y, x1: el.x + el.w, y1: el.y + el.h };
@@ -415,6 +417,10 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
       const a = elementAABB(el);
       return x >= a.x0 - tol && x <= a.x1 + tol && y >= a.y0 - tol && y <= a.y1 + tol;
     }
+    case 'table': {
+      const box = elementAABB(el);
+      return x >= box.x0 - tol && x <= box.x1 + tol && y >= box.y0 - tol && y <= box.y1 + tol;
+    }
     case 'stikyNote':
     case 'task':
       return x >= el.x - tol && x <= el.x + el.w + tol && y >= el.y - tol && y <= el.y + el.h + tol;
@@ -537,6 +543,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
       }
       return out;
     }
+    case 'table': return boxHandles(elementAABB(el), zoom, 0);
     case 'stikyNote':
     case 'task': {
       // липкий стикер и задание масштабируются за края и углы, без поворота
@@ -711,6 +718,10 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
     if (h.dx < 0) { const x = Math.min(pt.x, right - 24); return { ...el, x, w: right - x }; }
     return { ...el, w: Math.max(24, pt.x - el.x) };
   }
+  if (el.type === 'table' && h.kind === 'resize') {
+    const box = elementAABB(el);
+    return scaleElement(el, box, resizeBox(box, h, pt, mods));
+  }
   if ((el.type === 'stikyNote' || el.type === 'task') && h.kind === 'resize') {
     // приводим к центровой системе, чтобы модификаторы работали единообразно
     const minW = el.type === 'task' ? MIN_TASK_W : MIN_STIKY_NOTE_W, minH = el.type === 'task' ? MIN_TASK_H : MIN_STIKY_NOTE_H;
@@ -796,6 +807,9 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       const next: TextEl = { ...el, x: mx(el.x), y: my(el.y), size: Math.max(1, el.size * sy) };
       if (el.w !== undefined) next.w = el.w * sx;
       return next;
+    }
+    case 'table': {
+      return { ...el, x: mx(el.x), y: my(el.y), rows: el.rows.map(b => ({ ...b, size: b.size * sy })), columns: el.columns.map(b => ({ ...b, size: b.size * sx })) };
     }
     case 'stikyNote':
     case 'task': {

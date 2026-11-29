@@ -1,3 +1,4 @@
+import { readTableFields } from './table-file';
 import { MAX_GUESTS_LIMIT } from './limits';
 import { isPrincipal } from './access';
 import type { TaskAttempt, CommentMessage, CommentThread, Element, GridMode, Page, PageRight, Project, ProjectPermissions, Pt } from './types';
@@ -51,6 +52,7 @@ const COMMON_OPTIONAL: Record<string, Check> = {
 
 /** Обязательные и необязательные поля известных элементов: имя → проверка. */
 const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Check> }> = {
+  table: { req: { x: isNum, y: isNum }, opt: { radius: v => isNum(v) && v >= 0 } },
   stroke: {
     req: { tool: v => v === 'pen' || v === 'highlighter', color: isStr, width: isNum },
     opt: { opacity: isNum, baseId: baseIdCheck },
@@ -133,6 +135,11 @@ export function sanitizeElement(rawInput: unknown): Element | null {
   const out: Rec = { ...raw };
   for (const [k, check] of Object.entries({ ...spec.opt, ...COMMON_OPTIONAL })) {
     if (k in out && !check(out[k])) delete out[k];
+  }
+  if (raw.type === 'table') {
+    const fields = readTableFields(raw);
+    if (!fields) return null;
+    Object.assign(out, fields);
   }
   if (raw.type === 'stroke' || raw.type === 'poly') {
     const pts = sanitizePts(raw.pts);
