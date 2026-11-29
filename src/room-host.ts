@@ -299,7 +299,7 @@ function validSelection(m: Rec): boolean {
 }
 function validPage(pg: unknown): pg is Page {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
-    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string');
+    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && (el.type !== 'table' || !!sanitizeElement(el)));
 }
 function validProject(p: unknown): p is Project {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -1089,7 +1089,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     for (const op of patch.ops) {
       if (op.op !== 'put') { ops.push(op); continue; }
       const el = sanitizeElement(op.el);
-      if (el) ops.push({ op: 'put', el });
+      if (el) ops.push({ ...op, el });
     }
     // задания, авторы элементов и (при защите) чужие элементы — решает хаб (SPEC_NIGHT6 §4)
     const { patch: allowed, refused } = guardPatch(page, { ...patch, ops }, whoOf(info));
@@ -1098,7 +1098,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     if (!(anyRefused && empty)) commitPatch(allowed, info ? info.uid : -1, info ? info.sock : null);
     // автора элемента ставит хаб: отправитель получает свои элементы с ним (иначе его доска разошлась бы с хабом)
     const sentBy = new Map(ops.map(op => [op.op === 'put' ? op.el.id : '', op.op === 'put' ? op.el.by : undefined]));
-    const stamped = allowed.ops.flatMap(op => (op.op === 'put' && sentBy.get(op.el.id) !== op.el.by ? [op.el.id] : []));
+    const stamped = allowed.ops.flatMap(op => (op.op === 'put' && (op.el.type === 'table' || sentBy.get(op.el.id) !== op.el.by) ? [op.el.id] : []));
     if (info && (anyRefused || stamped.length > 0)) sendCorrection(info, patch.pageId, { ...refused, ids: [...refused.ids, ...stamped] });
     return true;
   }

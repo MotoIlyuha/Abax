@@ -1,3 +1,5 @@
+import { applyTableEdit } from './table-sync';
+import { sanitizeElement } from './file';
 import type { Element, Page, TaskEl } from './types';
 import { same, type BoardPatch, type ElementOp } from './delta';
 import { mergeGuestTask, mergeHostTask } from './task-element';
@@ -95,7 +97,11 @@ export function guardPatch(known: Page, patch: BoardPatch, who: GuardWho): Guard
   const guarded = !who.privileged && who.protect;
   for (const op of patch.ops) {
     if (op.op === 'put') {
-      const el = guardElementPut(byId.get(op.el.id), op.el, who);
+      const prior = byId.get(op.el.id);
+      const input = op.tableEdit && op.el.type === 'table'
+        ? prior?.type === 'table' && sanitizeElement(applyTableEdit(prior, op.el, op.tableEdit))
+        : op.el;
+      const el = input ? guardElementPut(prior, input, who) : null;
       if (el) ops.push({ op: 'put', el });
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {

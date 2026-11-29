@@ -323,7 +323,7 @@ export function registerProjectRoutes(router: Router): void {
     for (const op of body.ops) {
       if (op.op !== 'put') { cleaned.push(op); continue; }
       const el = sanitizeElement(op.el);
-      if (el) cleaned.push({ op: 'put', el: await ingestElement(app, el, authorId) });
+      if (el) cleaned.push({ ...op, el: await ingestElement(app, el, authorId) });
     }
 
     const row = getActiveProject(app, id);

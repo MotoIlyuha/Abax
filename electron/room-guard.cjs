@@ -1,6 +1,7 @@
 // Защита чужих элементов для хаба Electron — зеркало src/element-guard.ts (Ночь №6, SPEC_NIGHT6 §4).
 // Паритет с TypeScript-версией проверяет tests/server/room-pointer.test.ts.
 
+const tables = require('./room-tables.cjs');
 const tasks = require('./room-tasks.cjs');
 
 const isTask = el => !!el && el.type === 'task';
@@ -68,7 +69,9 @@ function guardPatch(known, patch, who) {
   const guarded = !who.privileged && who.protect;
   for (const op of patch.ops) {
     if (op.op === 'put') {
-      const el = guardElementPut(byId.get(op.el.id), op.el, who);
+      const prior = byId.get(op.el.id);
+      const input = op.tableEdit && op.el.type === 'table' ? tables.applyTableEdit(prior, op.el, op.tableEdit) : op.el;
+      const el = input ? guardElementPut(prior, input, who) : null;
       if (el) ops.push({ op: 'put', el });
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {

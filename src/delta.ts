@@ -1,3 +1,4 @@
+import { diffTable, isTableEdit, type TableEdit } from './table-sync';
 import type { Element, GridMode, Page } from './types';
 import { sanitizeElement } from './file';
 
@@ -5,7 +6,7 @@ import { sanitizeElement } from './file';
 
 export type ElementOp =
   /** Добавить элемент или заменить существующий с тем же id (на его месте). */
-  | { op: 'put'; el: Element }
+  | { op: 'put'; el: Element; tableEdit?: TableEdit }
   | { op: 'del'; id: string }
   /** Полный порядок слоёв страницы; неизвестные id пропускаются, не названные — остаются сверху в прежнем порядке. */
   | { op: 'order'; ids: string[] };
@@ -64,7 +65,10 @@ export function diffElements(prev: readonly Element[], next: readonly Element[])
   for (const e of prev) if (!nextById.has(e.id)) ops.push({ op: 'del', id: e.id });
   for (const e of nextById.values()) {
     const old = prevById.get(e.id);
-    if (!old || !same(old, e)) ops.push({ op: 'put', el: e });
+    if (!old || !same(old, e)) {
+      const tableEdit = old?.type === 'table' && e.type === 'table' ? diffTable(old, e, same) : undefined;
+      ops.push(tableEdit ? { op: 'put', el: e, tableEdit } : { op: 'put', el: e });
+    }
   }
 
   // порядок, который получится у получателя без order: оставшиеся на своих местах, новые — сверху
@@ -126,7 +130,7 @@ export function isBoardPatch(raw: unknown): raw is BoardPatch {
   return p.ops.every(o => {
     if (typeof o !== 'object' || o === null) return false;
     const op = o as Record<string, unknown>;
-    if (op.op === 'put') return typeof op.el === 'object' && op.el !== null;
+    if (op.op === 'put') return typeof op.el === 'object' && op.el !== null && (op.tableEdit === undefined || isTableEdit(op.tableEdit));
     if (op.op === 'del') return typeof op.id === 'string' && op.id.length <= MAX_ID;
     if (op.op === 'order') return Array.isArray(op.ids) && op.ids.length <= MAX_PATCH_OPS && op.ids.every(i => typeof i === 'string');
     return false;

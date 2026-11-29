@@ -720,6 +720,8 @@ function drainIncoming(): void {
 function applyIncomingPatch(p: BoardPatch): void {
   const page: Page | undefined = state.project.pages.find(pg => pg.id === p.pageId);
   if (!page) return;
+  // Локальная правка ячейки может ещё ждать отправки по таймеру.
+  if (p.ops.some(op => op.op === 'put' && op.el.type === 'table')) flushPatches(state.project);
   const next = applyBoardPatch(page, p);
   const same = next.elements === page.elements && next.grid === page.grid && next.backgroundColor === page.backgroundColor && next.coordLabels === page.coordLabels;
   // новые реакции участников — уведомлениям (src/note-notices.ts): сравниваются только присланные элементы

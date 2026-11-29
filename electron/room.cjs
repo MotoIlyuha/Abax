@@ -321,9 +321,10 @@ function validSelection(m) {
   return Array.isArray(ids) && ids.length <= MAX_SELECTION && ids.every(isId) && optPageId(m.pageId);
 }
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
+const tableData = require('./room-tables.cjs');
 function validPage(pg) {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
-    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string');
+    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && (el.type !== 'table' || tableData.validTable(el)));
 }
 function validProject(p) {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -344,7 +345,7 @@ function validPatch(p) {
   if (p.coordLabels !== undefined && typeof p.coordLabels !== 'boolean') return false;
   return p.ops.every(o => {
     if (!isObj(o)) return false;
-    if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string';
+    if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string' && (o.el.type !== 'table' || tableData.validTable(o.el)) && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
     if (o.op === 'del') return typeof o.id === 'string' && o.id.length <= MAX_ID;
     if (o.op === 'order') return Array.isArray(o.ids) && o.ids.length <= MAX_PATCH_OPS && o.ids.every(i => typeof i === 'string');
     return false;
@@ -823,7 +824,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
     const empty = allowed.ops.length === 0 && allowed.grid === undefined && allowed.backgroundColor === undefined && allowed.coordLabels === undefined;
     if (!(anyRefused && empty)) commitPatch(allowed, info ? info.uid : -1, info ? info.sock : null);
     const sentBy = new Map(patch.ops.filter(op => op.op === 'put').map(op => [op.el.id, op.el.by]));
-    const stamped = allowed.ops.filter(op => op.op === 'put' && sentBy.get(op.el.id) !== op.el.by).map(op => op.el.id);
+    const stamped = allowed.ops.filter(op => op.op === 'put' && (op.el.type === 'table' || sentBy.get(op.el.id) !== op.el.by)).map(op => op.el.id);
     if (info && (anyRefused || stamped.length > 0)) sendCorrection(info, patch.pageId, { ...refused, ids: [...refused.ids, ...stamped] });
     return true;
   }
