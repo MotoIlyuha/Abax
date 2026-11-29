@@ -86,7 +86,7 @@ export class TableUI {
     const grip = this.controls.at(-1)!;
     grip.innerHTML = GRIP_ICON;
     grip.classList.add('table-grip');
-    this.bindGrip(grip);
+    for (const handle of this.controls.slice(4)) this.bindGrip(handle);
     const addRow = button('', 'Добавить строку вниз', () => this.insert('rows', this.table!.rows.length));
     const addColumn = button('', 'Добавить столбец справа', () => this.insert('columns', this.table!.columns.length));
     addRow.innerHTML = svg('<rect x="3" y="4" width="18" height="7" rx="1"/><path d="M12 14v7m-3.5-3.5h7"/>');
@@ -153,6 +153,7 @@ export class TableUI {
   }
 
   private bindGrip(grip: HTMLButtonElement) {
+    grip.classList.add('table-grip');
     let start: { x: number; y: number; table: TableEl; moved: boolean } | null = null;
     grip.onpointerdown = e => {
       const table = this.table;
@@ -173,7 +174,13 @@ export class TableUI {
       replaceElements(state.board.elements.map(el => el.id === t.id ? next : el));
       this.draw();
     };
-    grip.onlostpointercapture = () => { start = null; };
+    grip.addEventListener('click', e => {
+      if (start?.moved) { e.preventDefault(); e.stopImmediatePropagation(); }
+      start = null;
+    }, true);
+    grip.onlostpointercapture = () => {
+      if (start && !start.moved) start = null;
+    };
   }
   get range() { return this.selection; }
   get table(): TableEl | null {

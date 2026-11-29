@@ -83,3 +83,26 @@ test('выделение фрагмента, сохранение, PNG и очи
   await page.keyboard.press('Control+y');
   expect((await read()).cells[firstKey].text).toBe('');
 });
+
+test('ручки строк и столбцов перемещают таблицу, а клик выделяет диапазон', async ({board,page}) => {
+  await board.tool('j');
+  await board.click({x:260,y:260});
+  const read = async () => (await board.elements())[0] as TableEl;
+  for (const name of ['Выделить строки','Выделить столбцы','Выделить таблицу']) {
+    const handle = page.getByRole('button',{name,exact:true});
+    const before = await read();
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width/2+30,box.y+box.height/2+20,{steps:5});
+    await page.mouse.up();
+    expect((await read()).x).toBeCloseTo(before.x+30);
+    expect((await read()).y).toBeCloseTo(before.y+20);
+    await expect(page.locator('.table-range')).toBeVisible();
+  }
+  await page.getByRole('button',{name:'Выделить строки',exact:true}).click();
+  const range = (await page.locator('.table-range').boundingBox())!;
+  expect(range.width).toBeCloseTo(720);
+  await page.getByRole('button',{name:'Выделить таблицу',exact:true}).click();
+  await expect(page.locator('.table-range')).toBeHidden();
+});
