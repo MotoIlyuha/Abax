@@ -66,7 +66,7 @@ export class TableUI {
   private outline = node('div', 'table-range');
   private current = node('div', 'table-current');
   private addButtons: HTMLButtonElement[];
-  private deleteButtons: Record<TableAxis, HTMLButtonElement>;
+  private deleteButton = button('', 'Удалить таблицу', () => this.deleteRange());
   private menuControls: HTMLElement[];
   private moreButton = button('⋯', 'Действия с диапазоном', () => this.menu());
   private mergeButton: HTMLButtonElement;
@@ -109,13 +109,8 @@ export class TableUI {
       () => { const table = this.table; if (table) this.insert('rows', table.rows.length); });
     const addColumn = iconButton('Добавить столбец справа', '<rect x="3" y="3" width="7" height="18" rx="1"/><path d="M13 12h8m-4-4v8"/>',
       () => { const table = this.table; if (table) this.insert('columns', table.columns.length); });
-    const deleteBand = (axis: TableAxis, title: string) => {
-      const el = button('', title, () => this.remove(axis));
-      el.innerHTML = ICONS.trash;
-      return el;
-    };
     this.addButtons = [addRow, addColumn];
-    this.deleteButtons = { rows: deleteBand('rows', 'Удалить строку'), columns: deleteBand('columns', 'Удалить столбец') };
+    this.deleteButton.innerHTML = ICONS.trash;
     this.mergeButton = iconButton('Объединить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m7 9 3 3-3 3m10-6-3 3 3 3"/>',
       () => this.changeMerge(mergeCells));
     this.splitButton = iconButton('Разделить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 5v14m-5-9-2 2 2 2m10-4 2 2-2 2"/>',
@@ -134,7 +129,7 @@ export class TableUI {
       if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
     });
     list.innerHTML = ICONS.list;
-    for (const el of [...this.addButtons, ...Object.values(this.deleteButtons), this.mergeButton, this.splitButton, list, this.moreButton]) {
+    for (const el of [...this.addButtons, this.deleteButton, this.mergeButton, this.splitButton, list, this.moreButton]) {
       el.classList.add('qm-btn');
     }
     this.menuControls = [this.mergeButton, this.splitButton, this.face, list];
@@ -160,13 +155,36 @@ export class TableUI {
     this.splitButton.hidden = !mergedCell;
     this.syncToolbar(table);
     menu.append(...this.addButtons);
-    if ((!singleCell || this.selectionAxis === 'rows') && range.top === range.bottom && range.left === 0 && range.right === table.columns.length - 1) {
-      menu.append(this.deleteButtons.rows);
-    } else if ((!singleCell || this.selectionAxis === 'columns') && range.left === range.right && range.top === 0 && range.bottom === table.rows.length - 1) {
-      menu.append(this.deleteButtons.columns);
+    const deletion = this.rangeDeletion(table);
+    if (deletion) {
+      this.deleteButton.title = deletion.title;
+      this.deleteButton.setAttribute('aria-label', deletion.title);
+      menu.append(this.deleteButton);
     }
     menu.append(...textControls, ...this.menuControls, this.moreButton);
     return true;
+  }
+
+  private rangeDeletion(table: TableEl): { axis?: TableAxis; title: string } | null {
+    const { top, bottom, left, right } = this.range;
+    if (top === bottom && left === right && !this.selectionAxis) return null;
+    const allRows = top === 0 && bottom === table.rows.length - 1;
+    const allColumns = left === 0 && right === table.columns.length - 1;
+    if (allRows && allColumns) return { title: 'Удалить таблицу' };
+    if (allColumns) return { axis: 'rows', title: top === bottom ? 'Удалить строку' : 'Удалить строки' };
+    if (allRows) return { axis: 'columns', title: left === right ? 'Удалить столбец' : 'Удалить столбцы' };
+    return null;
+  }
+
+  private deleteRange() {
+    const table = this.table;
+    const deletion = table && this.rangeDeletion(table);
+    if (!deletion) return;
+    if (deletion.axis) this.remove(deletion.axis);
+    else {
+      this.closeEditor(true);
+      this.write(null);
+    }
   }
 
   private changeMerge(operation: typeof mergeCells) {
@@ -336,7 +354,14 @@ export class TableUI {
       if (start && !start.moved) start = null;
     };
   }
-  get range() { return this.selection; }
+  get range() {
+    const table = this.table;
+    const range = this.selection;
+    // При удалении полос меню обновляется до переустановки выделения.
+    return table && (range.right >= table.columns.length || range.bottom >= table.rows.length)
+      ? singleCell(0, 0)
+      : range;
+  }
   get table(): TableEl | null {
     if (state.tool !== 'select' || state.view !== 'board' || state.selection.size !== 1 || !state.selection.has(this.id)) return null;
     const t = state.board.elements.find(e => e.id === this.id);
@@ -616,7 +641,7 @@ export class TableUI {
   draw() {
     const t = this.table;
     if (!t) { if (this.id) this.clear(); return; }
-    const r = this.range;
+    const r = this.selection;
     if (r.right >= t.columns.length || r.bottom >= t.rows.length) { this.activate(t); return; }
     if (!this.popup.hidden) {
       if (!canEditBoard() || !canTouchElement(t)) this.popup.hidden = true;

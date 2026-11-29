@@ -2327,7 +2327,10 @@ export function updateQuickMenu(): void {
   // удаление
   const del = document.createElement('button');
   del.className = 'qm-btn';
-  del.title = 'Удалить (Del)';
+  if (selEls.length === 1 && selEls[0].type === 'table') {
+    del.title = 'Удалить таблицу';
+    del.setAttribute('aria-label', del.title);
+  } else del.title = 'Удалить (Del)';
   del.innerHTML = ICONS.trash;
   del.addEventListener('click', () => {
     deleteSelected();

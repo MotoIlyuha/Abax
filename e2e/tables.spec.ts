@@ -193,3 +193,37 @@ test('добавление стоит в начале меню, удаление
   await page.keyboard.press('Control+z');
   expect((await read()).columns).toEqual(original.columns);
 });
+
+test('иконка удаляет несколько выбранных полос или всю таблицу', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  const menu = page.locator('#quick-menu');
+  const button = (name: string) => menu.getByRole('button', { name, exact: true });
+  const read = async () => (await board.elements())[0] as TableEl;
+  const original = await read();
+
+  await board.drag([{ x: 250, y: 300 }, { x: 740, y: 365 }]);
+  await expect(button('Удалить строки')).toHaveAttribute('title', 'Удалить строки');
+  await button('Удалить строки').click();
+  expect((await read()).rows).toEqual([original.rows[2]]);
+  await page.keyboard.press('Control+z');
+
+  await board.drag([{ x: 250, y: 300 }, { x: 520, y: 420 }]);
+  await expect(button('Удалить столбцы')).toHaveAttribute('title', 'Удалить столбцы');
+  await button('Удалить столбцы').click();
+  expect((await read()).columns).toEqual([original.columns[2]]);
+  await page.keyboard.press('Control+z');
+
+  await board.drag([{ x: 250, y: 300 }, { x: 740, y: 420 }]);
+  await expect(button('Удалить строки')).toBeHidden();
+  await expect(button('Удалить столбцы')).toBeHidden();
+  await expect(menu.locator(':scope > button:visible').nth(2)).toHaveAttribute('title', 'Удалить таблицу');
+  await button('Удалить таблицу').click();
+  expect(await board.count('table')).toBe(0);
+  await page.keyboard.press('Control+z');
+  expect(await read()).toEqual(original);
+
+  await board.click({ x: 220, y: 300 });
+  await button('Удалить таблицу').click();
+  expect(await board.count('table')).toBe(0);
+});
