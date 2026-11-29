@@ -1,3 +1,4 @@
+import type { TextLayoutStyle } from './types';
 import { clearStickyTool, stickyTool } from './sticky-tool';
 import { clearRunField, TEXT_FLAGS } from './text-runs';
 import { clearStarter, starterId } from './sync-state';
@@ -620,7 +621,7 @@ export function setTool(tool: ToolId): void {
   update();
 }
 
-export interface StylePatch {
+export interface StylePatch extends TextLayoutStyle {
   color?: string;
   fill?: string | null;
   fillOpacity?: number;
@@ -640,15 +641,24 @@ export interface StylePatch {
   valign?: TextVAlign;
 }
 
+function applyTextLayout<T extends TextLayoutStyle>(el: T, patch: TextLayoutStyle): T {
+  for (const key of ['font', 'vertical', 'list'] as const) {
+    if (!(key in patch)) continue;
+    if (!patch[key]) delete el[key];
+    else Object.assign(el, { [key]: patch[key] });
+  }
+  return el;
+}
+
 /** Элемент с применённым стилем; тот же объект — если к нему ничего не относится. */
 function styledElement(el: Element, p: StylePatch): Element {
   if (el.type === 'task') return el;
   if (el.type === 'stikyNote') {
-    if (p.align === undefined && p.valign === undefined) return el;
+    if (p.align === undefined && p.valign === undefined && !('font' in p || 'vertical' in p || 'list' in p)) return el;
     const out = { ...el, ...(p.align !== undefined ? { align: p.align } : {}), ...(p.valign !== undefined ? { valign: p.valign } : {}) };
     if (out.align === 'left') delete out.align;
     if (out.valign === 'top') delete out.valign;
-    return out;
+    return applyTextLayout(out, p);
   }
   const set: Record<string, unknown> = {};
   if (el.type === 'image') {
@@ -688,7 +698,8 @@ function styledElement(el: Element, p: StylePatch): Element {
   }
   if (p.opacity !== undefined) set.opacity = p.opacity;
   if (p.radius !== undefined && (el.type === 'image' || (el.type === 'shape' && el.shape === 'rect'))) set.radius = p.radius;
-  if (Object.keys(set).length === 0) return el;
+  const textLayout = (el.type === 'text' || shapeHoldsText(el)) && ('font' in p || 'vertical' in p || 'list' in p);
+  if (Object.keys(set).length === 0 && !textLayout) return el;
   const out: Record<string, unknown> = { ...el, ...set };
   // значения по умолчанию не храним
   if (typeof out.opacity === 'number' && out.opacity >= 1) delete out.opacity;
@@ -702,7 +713,7 @@ function styledElement(el: Element, p: StylePatch): Element {
     if (out.valign === 'middle') delete out.valign;
     for (const key of TEXT_FLAGS) if (out[key] === false) delete out[key];
   }
-  return out as unknown as Element;
+  return (textLayout ? applyTextLayout(out, p) : out) as unknown as Element;
 }
 
 /**

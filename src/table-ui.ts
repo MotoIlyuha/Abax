@@ -1,3 +1,5 @@
+import { fontFamily } from './text-layout-style';
+import type { TextLayoutStyle } from './types';
 import { canEditBoard, insideTextMenus, updateQuickMenu, syncStylePanelSelection } from './app';
 import { GRIP_ICON, ICONS, svg } from './icons';
 import { showToast } from './about';
@@ -76,7 +78,6 @@ export class TableUI {
   private dropLine = node('div', 'table-drop-line');
   private dragPreview = node('canvas', 'table-drag-preview');
   private popupTable: TableEl | null = null;
-  private face = node('select');
 
   constructor(private canvas: HTMLCanvasElement) {
     const mark = (label: string, title: string, click: () => void) => {
@@ -115,24 +116,8 @@ export class TableUI {
       () => this.changeMerge(mergeCells));
     this.splitButton = iconButton('Разделить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 5v14m-5-9-2 2 2 2m10-4 2 2-2 2"/>',
       () => this.changeMerge(splitCells));
-    const setup = (el: HTMLSelectElement, label: string, values: string[], change: (v:string) => void) => {
-      el.setAttribute('aria-label', label);
-      el.title = label;
-      el.add(new Option('Разные', ''));
-      el.options[0].disabled = true;
-      for (const value of values) el.add(new Option(value,value));
-      el.onchange = () => change(el.value);
-    };
-    setup(this.face, 'Шрифт ячеек', ['Inter','Arial','Georgia','Verdana'], v => this.format('font',v));
-    const list = button('', 'Маркированный список в ячейках', () => {
-      const t = this.table;
-      if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
-    });
-    list.innerHTML = ICONS.list;
-    for (const el of [...this.addButtons, this.deleteButton, this.mergeButton, this.splitButton, list, this.moreButton]) {
-      el.classList.add('qm-btn');
-    }
-    this.menuControls = [this.mergeButton, this.splitButton, this.face, list];
+    for (const el of [...this.addButtons, this.deleteButton, this.mergeButton, this.splitButton, this.moreButton]) el.classList.add('qm-btn');
+    this.menuControls = [this.mergeButton, this.splitButton];
     this.layer.hidden = this.popup.hidden = true;
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
@@ -153,7 +138,6 @@ export class TableUI {
     const singleCell = range.top === range.bottom && range.left === range.right;
     this.mergeButton.hidden = singleCell || mergedCell;
     this.splitButton.hidden = !mergedCell;
-    this.syncToolbar(table);
     menu.append(...this.addButtons);
     const deletion = this.rangeDeletion(table);
     if (deletion) {
@@ -231,19 +215,27 @@ export class TableUI {
     this.format(flag, !this.textFlag(flag));
   }
 
-  private toolbarState: { table: TableEl; range: CellRange } | null = null;
-  private syncToolbar(t: TableEl) {
-    const r = this.range;
-    if (this.toolbarState?.table === t && this.toolbarState.range === r) return;
-    this.toolbarState = {table:t,range:r};
-    const base = t.cells[cellKey(t,r.top,r.left)] ?? {text:''};
-    let font = base.font ?? 'Inter';
-    for (let row = r.top; row <= r.bottom; row++) for (let col = r.left; col <= r.right; col++) {
-      const cell = t.cells[cellKey(t,row,col)];
-      if ((cell?.font ?? 'Inter') !== font) font = '';
+  textLayouts(): TextLayoutStyle[] {
+    const table = this.table;
+    if (!table) return [];
+    const result: TextLayoutStyle[] = [];
+    const { top, left, bottom, right } = this.range;
+    for (let row = top; row <= bottom; row++) {
+      for (let col = left; col <= right; col++) result.push(table.cells[cellKey(table, row, col)] ?? {});
     }
-    if (font && !Array.from(this.face.options).some(option => option.value === font)) this.face.add(new Option(font, font));
-    this.face.value = font;
+    return result;
+  }
+
+  setTextLayout(patch: TextLayoutStyle) {
+    const table = this.table;
+    if (!table) return;
+    const next = changeCells(table, this.range, cell => {
+      const updated = { ...cell, ...patch };
+      if ('list' in patch && !patch.list) delete updated.list;
+      if ('vertical' in patch && !patch.vertical) delete updated.vertical;
+      return updated;
+    });
+    this.write(fitTableText(next, this.range));
   }
 
   private bindBandGrip(grip: HTMLButtonElement, axis: TableAxis) {
@@ -540,7 +532,6 @@ export class TableUI {
     this.popup.hidden = false;
     const b = (title: string, run: () => void) => this.popup.append(button(title, title, run));
     const r = this.range;
-    const first = t.cells[cellKey(t, r.top, r.left)] ?? { text: '' };
     if (t.locked) {
       b('Разблокировать таблицу', () => {
         if (this.table !== t || !canEditBoard() || !canTouchElement(t)) return;
@@ -559,9 +550,6 @@ export class TableUI {
       b('Удалить строки', () => this.remove('rows'));
       b('Удалить столбцы', () => this.remove('columns'));
       b('Выделить таблицу', () => this.selectWholeTable());
-      b('Вертикальный текст', () => this.format('vertical', !first.vertical));
-      b('Маркированный список', () => this.format('list', first.list === 'bullet' ? undefined : 'bullet'));
-      b('Нумерованный список', () => this.format('list', first.list === 'number' ? undefined : 'number'));
     }
     this.draw();
   }
@@ -686,7 +674,10 @@ export class TableUI {
       if (row !== r.top || col !== r.left) { this.activate(t, singleCell(row,col)); return; }
       const cell = t.cells[cellKey(t, r.top, r.left)];
       frame(this.editor.el, x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
-      Object.assign(this.editor.el.style, { padding: 8*z+'px', background: cell?.fill || 'white', fontSize: (cell?.size ?? 16)*z+'px', fontFamily: cell?.font || 'sans-serif', textAlign: cell?.align || 'left' });
+      this.editor.setList(cell?.list);
+      Object.assign(this.editor.el.style, {
+        writingMode: cell?.vertical ? 'vertical-rl' : 'horizontal-tb', textOrientation: 'sideways',
+        padding: 8*z+'px', background: cell?.fill || 'white', fontSize: (cell?.size ?? 16)*z+'px', fontFamily: fontFamily(cell?.font), textAlign: cell?.align || 'left' });
     }
   }
 }

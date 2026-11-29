@@ -6728,3 +6728,12 @@ body.contacts-page {
 .tp.ctx-color-tabs .tp-pill { top: 4px; bottom: 8px; border-radius: 6px; background: var(--indigo-soft); }
 .tp.ctx-color-tabs .tp-tab { flex: 1 1 0; height: auto; min-width: 0; padding: 7px 8px; border-radius: 6px; font-size: inherit; font-weight: 400; white-space: normal; }
 .tp.ctx-color-tabs .tp-tab.tp-on, .tp.ctx-color-tabs:not(.tp-measured) .tp-tab[aria-selected="true"] { color: var(--indigo); font-weight: 600; }
+
+#quick-menu:has(.qm-typeface) { align-items: center; flex-wrap: wrap; max-width: calc(100% - 16px); }
+.qm-typeface { max-width: 150px; }
+.qm-text-direction svg { transition: transform 120ms ease; }
+.qm-text-direction[aria-pressed="true"] svg { transform: rotate(90deg); }
+.ss-menu.ss-scrollable { overflow-y: auto; overscroll-behavior: contain; }
+#text-list-panel { width: max-content; padding: 4px; gap: 2px; }
+#text-list-panel .qm-btn { width: auto; justify-content: flex-start; padding: 0 8px; position: relative; z-index: 1; }
+[data-list-marker]::before { content: attr(data-list-marker); white-space: pre; }

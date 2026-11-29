@@ -1,3 +1,6 @@
+import { BOARD_FONTS, fontFamily } from './text-layout-style';
+import { createSpringSelect, type SpringSelect } from './spring-select';
+import type { TextLayoutStyle } from './types';
 import { tableLayout } from './table-layout';
 import { tableUI, fitTableText, type TableColorField } from './table-ui';
 import { readTableClipboard, writeTableClipboard, pasteRange, wholeTable } from './table-clipboard';
@@ -35,7 +38,7 @@ import type { PresetKind, StylePatch, StyleValue } from './state';
 import { doskaApi, storage } from './storage';
 import { isNativeApp, sharePng } from './native';
 import { RELEASES_URL, openDesktopApp } from './desktop-app';
-import { bankTaskHeight, renderScene, contentBBox, imageEpoch, imagesLoaded, linkView, presentCanvas, renderNow, requestRender, advanceRecursion, onBoardFrame } from './renderer';
+import { bankTaskHeight, renderScene, contentBBox, imageEpoch, imagesLoaded, linkView, presentCanvas, renderNow, requestRender, refreshBoardFonts, advanceRecursion, onBoardFrame } from './renderer';
 import { easeInOut, linkCameras, lockInput, newPageLink, zoomDuration, zoomPath } from './page-links';
 import { makeSortable, reordering } from './reorder';
 import { capturePageTransition } from './page-transition';
@@ -474,7 +477,7 @@ function chooseRadius(v: number, first: boolean): void {
 
 // ----- Редактор текста и липких стикеров (in-place) -----
 
-interface Editing {
+interface Editing extends TextLayoutStyle {
   el: TextEl | StikyNoteEl | ShapeEl | null;
   at: { x: number; y: number } | null;
   /** shape — надпись внутри прямоугольника, эллипса или треугольника. */
@@ -494,7 +497,7 @@ function editingNewText(): boolean {
 
 /** Фокус ушёл в меню выделения или его панели (поле размера, цвет): ввод текста продолжается. */
 export function insideTextMenus(t: EventTarget | null): boolean {
-  return t instanceof Node && (quickMenuEl().contains(t) || ctxLayerEl().contains(t));
+  return t instanceof Node && (quickMenuEl().contains(t) || ctxLayerEl().contains(t) || (t.nodeType === Node.ELEMENT_NODE && !!(t as HTMLElement).closest('.board-font-menu')));
 }
 
 /**
@@ -606,7 +609,7 @@ function draftText<T extends TextEl | ShapeEl>(el: T, rich: RichTextEditor, trim
 function draftTextBlock(e: Editing, trim = false): TextEl {
   const base: TextEl = e.el ? editedEl<TextEl>(e) : {
     id: '', type: 'text', x: e.at!.x, y: e.at!.y - e.size * 1.25 / 2,
-    size: e.size, color: state.style.color, text: '', align: e.align, ...opacityField(state.style.opacity),
+    size: e.size, ...draftLayout(e), color: state.style.color, text: '', align: e.align, ...opacityField(state.style.opacity),
   };
   return draftText(base, e.rich!, trim);
 }
@@ -623,8 +626,16 @@ function syncLiveText(): void {
     state.liveText = { ...editedEl<StikyNoteEl>(e), text: e.rich!.text, runs: e.rich!.style.runs };
   } else {
     const n = state.liveStikyNote;
-    state.liveText = n ? { id: '', type: 'stikyNote', ...n, text: e.rich!.text, runs: e.rich!.style.runs, align: e.align, valign: e.valign } : null;
+    state.liveText = n ? { id: '', type: 'stikyNote', ...n, text: e.rich!.text, runs: e.rich!.style.runs, align: e.align, valign: e.valign, ...draftLayout(e) } : null;
   }
+}
+
+function draftLayout(e: Editing): TextLayoutStyle {
+  return {
+    ...(e.font && { font: e.font }),
+    ...(e.vertical && { vertical: true }),
+    ...(e.list && { list: e.list }),
+  };
 }
 
 function positionEditor(): void {
@@ -633,6 +644,12 @@ function positionEditor(): void {
   const cam = state.camera;
   const z = cam.zoom;
   const ta = e.field;
+  const layout = e.el ? editedEl(e) : e;
+  e.rich?.setList(layout.list);
+  ta.style.fontFamily = fontFamily(layout.font);
+  ta.style.writingMode = layout.vertical ? 'vertical-rl' : 'horizontal-tb';
+  ta.style.textOrientation = 'sideways';
+  ta.style.minWidth = layout.vertical ? '0' : '';
   if (e.target === 'shape') {
     positionShapeEditor(ta, draftText(editedEl<ShapeEl>(e), e.rich!));
     return;
@@ -648,6 +665,12 @@ function positionEditor(): void {
     ta.style.color = STIKY_NOTE_TEXT_COLOR;
     ta.style.maxHeight = `${(n.h - STIKY_NOTE_PAD * 2) * z}px`;
     ta.style.textAlign = (e.el ? (n as StikyNoteEl).align : e.align) ?? 'left';
+    if (layout.vertical) {
+      ta.style.height = ta.style.maxHeight;
+      const valign = e.el ? (n as StikyNoteEl).valign : e.valign;
+      ta.style.alignContent = valign === 'middle' ? 'center' : valign === 'bottom' ? 'end' : 'start';
+      return;
+    }
   } else {
     const t = draftTextBlock(e);
     ta.style.left = `${(t.x - cam.x) * z}px`;
@@ -661,7 +684,9 @@ function positionEditor(): void {
     ta.style.opacity = String(t.opacity ?? 1);
     ta.style.whiteSpace = t.w !== undefined ? 'pre-wrap' : 'pre';
     ta.style.overflowWrap = t.w !== undefined ? 'anywhere' : 'normal';
-    if (t.w !== undefined) ta.style.width = `${t.w * z}px`;
+    ta.style.height = t.vertical && t.w !== undefined ? `${t.w * z}px` : t.vertical ? 'max-content' : '';
+    if (t.vertical) ta.style.width = 'max-content';
+    else if (t.w !== undefined) ta.style.width = `${t.w * z}px`;
     else ta.style.width = 'max-content';
     return;
   }
@@ -689,7 +714,8 @@ function positionShapeEditor(ta: HTMLElement, s: ShapeEl): void {
   ta.style.lineHeight = String(SHAPE_TEXT_LH);
   ta.style.color = s.color;
   ta.style.opacity = '1';
-  ta.style.height = 'auto';
+  ta.style.height = s.vertical ? `${box.h * z}px` : 'auto';
+  ta.style.alignContent = c.valign === 'middle' ? 'center' : c.valign === 'bottom' ? 'end' : 'start';
   const h = ta.offsetHeight;
   const left = (box.x - cam.x) * z;
   // по вертикали — как на холсте: у верхнего края, по центру или у нижнего
@@ -732,7 +758,7 @@ export function closeEditor(commit: boolean): void {
   const text = e.rich!.text.replace(/[ \t]+$/gm, '').replace(/\s+$/, '');
   const runs = remapRuns(e.rich!.style.runs, e.rich!.text, text);
   if (cur?.type === 'stikyNote') commitEditorChange(cur, text || cur.text === '' ? { ...cur, text, runs } : null);
-  else if (liveStikyNote && text) addElement({ id: uid(), type: 'stikyNote', ...liveStikyNote, text, runs, align: e.align, valign: e.valign });
+  else if (liveStikyNote && text) addElement({ id: uid(), type: 'stikyNote', ...liveStikyNote, text, runs, align: e.align, valign: e.valign, ...draftLayout(e) });
   else update();
 }
 
@@ -786,8 +812,10 @@ function syncShapeCaret(): void {
   const n = c.lines.length;
   const last = c.widths[n - 1] ?? 0;
   // верхний конец курсора в системе фигуры, затем — поворот вокруг её центра
-  const lx = (c.align === 'left' ? c.x + last : c.align === 'right' ? c.x : c.x + last / 2) + 1;
-  const ly = c.top + (n - 1) * c.lh;
+  const flowX = (c.align === 'left' ? c.x + last : c.align === 'right' ? c.x : c.x + last / 2) + 1;
+  const flowY = c.top + (n - 1) * c.lh;
+  const lx = el.vertical ? c.box.x + c.box.w - (flowY - c.box.y) : flowX;
+  const ly = el.vertical ? c.box.y + (flowX - c.box.x) : flowY;
   const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
   const rot = el.rot ?? 0;
   const cos = Math.cos(rot), sin = Math.sin(rot);
@@ -796,7 +824,8 @@ function syncShapeCaret(): void {
   shapeCaret.style.top = `${(cy + (lx - cx) * sin + (ly - cy) * cos - cam.y) * cam.zoom}px`;
   shapeCaret.style.height = `${c.lh * cam.zoom}px`;
   shapeCaret.style.background = el.color;
-  shapeCaret.style.transform = rot ? `rotate(${rot}rad)` : '';
+  const angle = rot + (el.vertical ? Math.PI / 2 : 0);
+  shapeCaret.style.transform = angle ? `rotate(${angle}rad)` : '';
 }
 
 // ----- Оформление текста: начертание, кегль, выравнивание -----
@@ -933,7 +962,7 @@ function closePanel(cp: CtxPanel): void {
   cp.colorTabs?.component.dispose();
   cp.textTabs?.dispose();
   if (cp.kind === 'font') qmFrozen = null;
-  if (cp.kind === 'format') {
+  if (cp.kind === 'format' || cp.kind === 'list') {
     const anchor = ctxAnchor(cp);
     if (cp.el.querySelector('.mt-hl')) morphLeave(true);
     // Меню выделения пересобирается при обновлениях доски: втягиваемся в актуальную кнопку.
@@ -961,8 +990,8 @@ function openCtxPanel(kind: CtxKind, source: CtxSource): void {
   closeCtxPanel();
   const same = panelOf(kind);
   if (same) closePanel(same);
-  if (kind === 'format') {
-    const closing = ctxLayerEl().querySelector<HTMLElement>('#text-format-panel.mm-closing');
+  if (kind === 'format' || kind === 'list') {
+    const closing = ctxLayerEl().querySelector<HTMLElement>(`[data-kind=${kind}].mm-closing`);
     if (closing) settleMenu(closing);
   }
   // пока открыта панель кегля, меню выделения стоит на месте: текст меняет размер, а меню под ним — не должно «дрожать»
@@ -977,7 +1006,7 @@ function openCtxPanel(kind: CtxKind, source: CtxSource): void {
   el.addEventListener('pointerdown', () => { el.style.zIndex = String(++ctxZ); }, { capture: true });
   ctxLayerEl().appendChild(el);
   buildPanelBody(cp);
-  if (kind === 'format') {
+  if (kind === 'format' || kind === 'list') {
     const anchor = ctxAnchor(cp);
     if (anchor) animateFormatPanel(cp, anchor);
     else closePanel(cp);
@@ -1091,6 +1120,8 @@ function syncCtxButtons(): void {
     b.classList.toggle('active', b.hasAttribute('data-ctx') && ctxOpenFrom('style', 'toolbar'));
   }
   quickMenuEl().querySelector('[data-ctx="style"]')?.classList.toggle('active', ctxOpenFrom('style', 'quick'));
+  const list = quickMenuEl().querySelector('[data-ctx="list"]');
+  list?.setAttribute('aria-expanded', String(ctxOpenFrom('list', 'quick')));
   const format = quickMenuEl().querySelector('[data-ctx="format"]');
   const expanded = ctxOpenFrom('format', 'quick');
   format?.classList.toggle('active', expanded);
@@ -1120,7 +1151,7 @@ function positionCtxPanel(cp: CtxPanel): void {
   if (cp.detached) { placeDetached(cp, p.offsetLeft, p.offsetTop); return; }
   const ar = ctxAnchor(cp)?.getBoundingClientRect();
   if (!ar || ar.width === 0) { closePanel(cp); return; }
-  if (cp.kind === 'format' && p.classList.contains('mm-morph')) return;
+  if ((cp.kind === 'format' || cp.kind === 'list') && p.classList.contains('mm-morph')) return;
   const wr = document.getElementById('canvas-wrap')!.getBoundingClientRect();
   const gap = 10;
   const margin = 8;
@@ -1140,7 +1171,7 @@ function positionCtxPanel(cp: CtxPanel): void {
     const below = wr.bottom - qr.bottom - gap - margin;
     const above = qr.top - wr.top - gap - margin;
     // небольшие панели оформления текста — над меню, если влезают: не закрывают набираемый текст
-    const preferAbove = (cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format') && above >= natural;
+    const preferAbove = (cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format' || cp.kind === 'list') && above >= natural;
     if (!preferAbove && (below >= Math.min(natural, 260) || below >= above)) {
       maxH = below;
       top = qr.bottom - wr.top + gap;
@@ -1703,7 +1734,7 @@ function buildStikyNotePanel(cp: CtxPanel): void {
 // ----- Панели кегля и выравнивания текста (из меню выделения) -----
 
 /** Панели, которые не группы инструментов (у групп свои id, с этими не совпадают — см. toolbar.ts). */
-const PANEL_KINDS = new Set(['style', 'stikyNote', 'font', 'align', 'format']);
+const PANEL_KINDS = new Set(['style', 'stikyNote', 'font', 'align', 'format', 'list']);
 
 function buildPanelBody(cp: CtxPanel): void {
   if (cp.kind === 'style') buildStylePanel(cp);
@@ -1711,6 +1742,7 @@ function buildPanelBody(cp: CtxPanel): void {
   else if (cp.kind === 'font') buildFontPanel(cp);
   else if (cp.kind === 'align') buildAlignPanel(cp);
   else if (cp.kind === 'format') buildFormatPanel(cp);
+  else if (cp.kind === 'list') buildListPanel(cp);
   else buildToolGroupPanel(cp, cp.kind);
 }
 
@@ -2183,6 +2215,102 @@ function quickColorButton(title: string, hasInk: boolean, color: string): HTMLBu
   return button;
 }
 
+let boardFontSelect: SpringSelect | undefined;
+let boardFontOptions = '';
+const textDirectionIcon = svg('<path d="M3 5h11M8.5 5v12m7-4h6m-3-3 3 3-3 3"/>');
+
+function selectedTextLayouts(): TextLayoutStyle[] {
+  if (tableUI?.table) return tableUI.textLayouts();
+  if (editing && !editing.el) return [editing];
+  return state.board.elements.filter(el => state.selection.has(el.id) &&
+    (el.type === 'text' || el.type === 'stikyNote' || shapeHoldsText(el))) as (TextEl | ShapeEl | StikyNoteEl)[];
+}
+
+function changeTextLayout(patch: TextLayoutStyle): void {
+  if (tableUI?.table) tableUI.setTextLayout(patch);
+  else if (editing && !editing.el) Object.assign(editing, patch);
+  else applyStyleToSelection(patch);
+  if (patch.font && document.fonts) void document.fonts.load('16px ' + fontFamily(patch.font), 'Aa Яя').catch(() => {});
+  if (editing) { syncLiveText(); positionEditor(); }
+  refresh();
+}
+
+function syncListPanel(cp: CtxPanel): void {
+  const layouts = selectedTextLayouts();
+  for (const option of cp.el.querySelectorAll<HTMLButtonElement>('[data-list-style]')) {
+    const active = layouts.length > 0 && layouts.every(layout => layout.list === option.dataset.listStyle);
+    option.classList.toggle('active', active);
+    option.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function buildListPanel(cp: CtxPanel): void {
+  cp.el.classList.add('popup-menu');
+  cp.el.dataset.kind = 'list';
+  cp.el.id = 'text-list-panel';
+  cp.el.setAttribute('role', 'group');
+  cp.el.setAttribute('aria-label', 'Список');
+  for (const [list, title] of [['bullet', 'Маркированный список'], ['number', 'Нумерованный список']] as const) {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'qm-btn';
+    option.dataset.listStyle = list;
+    option.textContent = title;
+    option.addEventListener('click', () => {
+      changeTextLayout({ list: option.getAttribute('aria-pressed') === 'true' ? undefined : list });
+      syncListPanel(cp);
+    });
+    cp.el.append(option);
+  }
+  syncListPanel(cp);
+}
+
+function textLayoutControls(): HTMLElement[] {
+  const layouts = selectedTextLayouts();
+  if (!layouts.length) return [];
+  const fonts = layouts.map(layout => layout.font ?? 'Inter');
+  const mixed = fonts.some(font => font !== fonts[0]);
+  const font = mixed ? '' : fonts[0];
+  const values = [...new Set<string>([...BOARD_FONTS, ...fonts])];
+  const options = [...(mixed ? [{ value: '', label: 'Разные', disabled: true }] : []), ...values.map(name => ({ value: name, label: name }))];
+  const key = options.map(option => option.value).join('|');
+  if (!boardFontSelect) {
+    boardFontSelect = createSpringSelect({
+      className: 'qm-typeface', label: 'Шрифт', value: font, options, align: 'start', scrollable: true,
+      menuClassName: 'board-font-menu', onChange: value => changeTextLayout({ font: value }),
+    });
+  } else if (key !== boardFontOptions) boardFontSelect.setOptions(options, font);
+  else boardFontSelect.setValue(font);
+  boardFontOptions = key;
+
+  const list = document.createElement('button');
+  list.type = 'button';
+  list.className = 'qm-btn';
+  list.dataset.ctx = 'list';
+  list.title = 'Список';
+  list.setAttribute('aria-label', list.title);
+  list.setAttribute('aria-controls', 'text-list-panel');
+  list.setAttribute('aria-expanded', String(ctxOpenFrom('list', 'quick')));
+  list.innerHTML = ICONS.list;
+  list.addEventListener('click', event => {
+    toggleCtxPanel('list', 'quick');
+    if (event.detail === 0) panelOf('list')?.el.querySelector('button')?.focus();
+  });
+  const listPanel = panelOf('list');
+  if (listPanel) syncListPanel(listPanel);
+
+  const vertical = layouts.every(layout => layout.vertical);
+  const direction = document.createElement('button');
+  direction.type = 'button';
+  direction.className = 'qm-btn qm-text-direction';
+  direction.title = 'Направление текста';
+  direction.setAttribute('aria-label', direction.title);
+  direction.setAttribute('aria-pressed', String(vertical));
+  direction.innerHTML = textDirectionIcon;
+  direction.addEventListener('click', () => changeTextLayout({ vertical: !vertical }));
+  return [boardFontSelect.el, list, direction];
+}
+
 function buildAlignButton(align: TextAlign): HTMLButtonElement {
   const button = document.createElement('button');
   button.className = 'qm-btn qm-align' + (ctxOpenFrom('align', 'quick') ? ' active' : '');
@@ -2202,6 +2330,7 @@ export function updateQuickMenu(): void {
   const selEls = state.board.elements.filter(e => state.selection.has(e.id));
   // при вводе текста меню остаётся (у нового текста — над редактором); у липкого стикера — нет: оформлять нечего
   if (state.view !== 'board' || (selEls.length === 0 && !editingNewText() && editing?.target !== 'stikyNote')) {
+    boardFontSelect?.close(true);
     qm.hidden = true;
     return;
   }
@@ -2227,6 +2356,7 @@ export function updateQuickMenu(): void {
     qm.hidden = !tableUI.mountQuickMenu(qm, table, [
       quickColorButton('Цвет ячеек, рамки и текста', false, color),
       buildFormatButton(), fontSizeControl(props), buildAlignButton(props.align),
+      ...textLayoutControls(),
     ]);
     const format = panelOf('format');
     if (format) syncFormatPanel(format);
@@ -2268,6 +2398,8 @@ export function updateQuickMenu(): void {
     if (format) syncFormatPanel(format);
     qm.appendChild(buildAlignButton(tp.align));
   }
+  if (selectedTextLayouts().length) qm.append(...textLayoutControls());
+  else boardFontSelect?.close(true);
   // при вводе — только оформление: слои, группы и удаление — когда ввод закончат
   if (editing) {
     positionQuickMenu();
@@ -6080,7 +6212,7 @@ function wireTopbar(): void {
     const d = dockedPanel();
     // кнопки-вызовы сами переключают панель по click; откреплённые панели кликом мимо не закрываются
     if (!d || d.el.contains(t) || t.closest('[data-ctx]')) return;
-    if (d.kind === 'format' && editing?.field.contains(t)) return;
+    if ((d.kind === 'format' || d.kind === 'list') && editing?.field.contains(t)) return;
     closePanel(d);
   }, { capture: true });
   window.addEventListener('resize', () => positionCtxPanels(true));
@@ -6105,7 +6237,7 @@ function wireTopbar(): void {
       const panel = dockedPanel();
       if (panel && !fontEdit) {
         e.stopPropagation();
-        const anchor = panel.kind === 'format' && panel.el.contains(document.activeElement) ? ctxAnchor(panel) : null;
+        const anchor = (panel.kind === 'format' || panel.kind === 'list') && panel.el.contains(document.activeElement) ? ctxAnchor(panel) : null;
         closePanel(panel);
         anchor?.focus();
       }
@@ -6785,6 +6917,10 @@ export function initApp(c: HTMLCanvasElement): void {
     if (target) colorElement(target.id, draggedColor.color, styleColorTab === 'fill');
   });
   canvas = c;
+  document.fonts?.addEventListener('loadingdone', () => {
+    refreshBoardFonts();
+    if (editing) positionEditor();
+  });
   registerLinkViewHooks({ fit: fitContent });
   addGestureProbe(() => editing !== null || fontEdit !== null || taskDialogOpen());
   if (!quotaPreview) initTaskOverlay(editTaskElement);

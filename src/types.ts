@@ -49,10 +49,16 @@ export interface StrokeEl extends BaseEl {
 }
 
 /** Выравнивание надписи в фигуре по горизонтали и по вертикали. */
+export interface TextLayoutStyle {
+  font?: string;
+  vertical?: boolean;
+  list?: 'bullet' | 'number';
+}
+
 export type TextAlign = 'left' | 'center' | 'right';
 export type TextVAlign = 'top' | 'middle' | 'bottom';
 
-export interface ShapeEl extends BaseEl {
+export interface ShapeEl extends BaseEl, TextLayoutStyle {
   type: 'shape';
   shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
   /** x,y — якорь; w,h — смещения (для линии/стрелки могут быть отрицательными). */
@@ -103,7 +109,7 @@ export interface TextRun {
   background?: string;
 }
 
-export interface TextEl extends BaseEl {
+export interface TextEl extends BaseEl, TextLayoutStyle {
   type: 'text';
   align?: TextAlign;
   /** x,y — левый верхний угол текстового блока. */
@@ -121,7 +127,7 @@ export interface TextEl extends BaseEl {
   /** Смешанное форматирование: фрагменты идут подряд по `text`; символы после последнего — в стиле блока. */
   runs?: TextRun[];
 }
-export interface StikyNoteEl extends BaseEl {
+export interface StikyNoteEl extends BaseEl, TextLayoutStyle {
   runs?: TextRun[];
   type: 'stikyNote';
   align?: TextAlign;

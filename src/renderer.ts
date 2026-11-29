@@ -1,3 +1,4 @@
+import type { TextLayoutStyle } from './types';
 import { drawTable } from './table-layout';
 import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
@@ -9,7 +10,7 @@ import { showComments, showReactions } from './annot-prefs';
 import { notePerson } from './note-people';
 import {
   type AABB, type Caption, boxHandles, cornerRadius, elementAABB, elementHandles, imageFrame, pageLinkView, presentCamera, shapeCaption,
-  shapeHoldsText, wrapText, textSpans, textSize, measureRange, TEXT_FONT, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR,
+  shapeHoldsText, wrapText, textSpans, measureSpan, textFlowSize, TEXT_FONT, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR,
 } from './geom';
 import { ribbonPath, trimStrokeStart } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
@@ -69,7 +70,7 @@ interface ElCacheEntry {
 }
 
 // Элементы иммутабельны: кэш живёт столько же, сколько объект элемента.
-const elCache = new WeakMap<Element, ElCacheEntry>();
+let elCache = new WeakMap<Element, ElCacheEntry>();
 
 function cacheOf(el: Element): ElCacheEntry {
   let c = elCache.get(el);
@@ -321,10 +322,16 @@ function drawShapeEl(ctx: CanvasRenderingContext2D, el: ShapeEl, text: Caption |
 }
 
 /** Рисует строку отрезками с их начертанием, цветом и текстовыми линиями. */
-function drawStyledLine(ctx: CanvasRenderingContext2D, el: TextStyle, text: string, start: number, size: number, x: number, y: number): void {
+function drawStyledLine(ctx: CanvasRenderingContext2D, el: TextStyle & TextLayoutStyle, text: string, start: number, size: number, x: number, y: number, marker?: string): void {
+  if (marker) {
+    ctx.font = TEXT_FONT(size, el.bold, el.italic, el.font);
+    ctx.fillStyle = el.color;
+    ctx.fillText(marker, x, y);
+    x += ctx.measureText(marker).width;
+  }
   for (const { from, to, style } of styledSegments(el, start, start + text.length)) {
     const part = text.slice(from - start, to - start);
-    ctx.font = TEXT_FONT(size, style.bold, style.italic);
+    ctx.font = TEXT_FONT(size, style.bold, style.italic, el.font);
     const width = ctx.measureText(part).width;
     if (style.background) {
       ctx.fillStyle = style.background;
@@ -343,16 +350,24 @@ function drawStyledLine(ctx: CanvasRenderingContext2D, el: TextStyle, text: stri
   }
 }
 
+function rotateTextFlow(ctx: CanvasRenderingContext2D, x: number, y: number, width: number): void {
+  ctx.translate(x + width, y);
+  ctx.rotate(Math.PI / 2);
+  ctx.translate(-x, -y);
+}
+
 /** Надпись в области текста фигуры — с её выравниванием и начертанием (поворот уже применён). */
 function drawShapeText(ctx: CanvasRenderingContext2D, el: ShapeEl, c: Caption): void {
+  ctx.save();
+  if (el.vertical) rotateTextFlow(ctx, c.box.x, c.box.y, c.box.w);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < c.lines.length; i++) {
     const width = c.widths[i];
     const x = c.align === 'left' ? c.x : c.x - width * (c.align === 'center' ? 0.5 : 1);
-    drawStyledLine(ctx, el, c.lines[i], c.spans?.[i].start ?? 0, c.size, x, c.top + (i + 0.5) * c.lh);
+    drawStyledLine(ctx, el, c.lines[i], c.spans?.[i].start ?? 0, c.size, x, c.top + (i + 0.5) * c.lh, c.spans?.[i].marker);
   }
-  ctx.textBaseline = 'alphabetic';
+  ctx.restore();
 }
 
 /** Только надпись фигуры (контур уже нарисован) — с её поворотом. */
@@ -464,14 +479,17 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
     case 'text': {
       ctx.textBaseline = 'alphabetic';
       const lh = el.size * 1.25;
+      const flow = textFlowSize(el);
+      ctx.save();
+      if (el.vertical) rotateTextFlow(ctx, el.x, el.y, flow.h);
       const spans = textSpans(el);
       for (let i = 0; i < spans.length; i++) {
-        const { text, start } = spans[i];
-        const width = measureRange(ctx, el, start, start + text.length);
-        const free = textSize(el).w - width;
+        const { text, start, marker } = spans[i];
+        const free = flow.w - measureSpan(ctx, el, spans[i]);
         const x = el.x + (el.align === 'right' ? free : el.align === 'center' ? free / 2 : 0);
-        drawStyledLine(ctx, el, text, start, el.size, x, el.y + el.size + i * lh);
+        drawStyledLine(ctx, el, text, start, el.size, x, el.y + el.size + i * lh, marker);
       }
+      ctx.restore();
       break;
     }
     case 'stikyNote': {
@@ -481,15 +499,16 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
       ctx.rect(el.x, el.y, el.w, el.h);
       ctx.clip();
       const lh = STIKY_NOTE_FONT * 1.35;
-      const block = { text: el.text, runs: el.runs, color: STIKY_NOTE_TEXT_COLOR, size: STIKY_NOTE_FONT, w: el.w - STIKY_NOTE_PAD * 2 };
+      const block = { ...el, color: STIKY_NOTE_TEXT_COLOR, size: STIKY_NOTE_FONT, w: (el.vertical ? el.h : el.w) - STIKY_NOTE_PAD * 2 };
+      if (el.vertical) rotateTextFlow(ctx, el.x + STIKY_NOTE_PAD, el.y + STIKY_NOTE_PAD, el.w - STIKY_NOTE_PAD * 2);
       const spans = textSpans(block);
-      const freeY = Math.max(0, el.h - STIKY_NOTE_PAD * 2 - spans.length * lh);
+      const freeY = Math.max(0, (el.vertical ? el.w : el.h) - STIKY_NOTE_PAD * 2 - spans.length * lh);
       const top = el.y + STIKY_NOTE_PAD + (el.valign === 'bottom' ? freeY : el.valign === 'middle' ? freeY / 2 : 0);
       for (let i = 0; i < spans.length; i++) {
-        const width = measureRange(ctx, block, spans[i].start, spans[i].start + spans[i].text.length);
+        const width = measureSpan(ctx, block, spans[i]);
         const free = block.w - width;
         const x = el.x + STIKY_NOTE_PAD + (el.align === 'right' ? free : el.align === 'center' ? free / 2 : 0);
-        drawStyledLine(ctx, block, spans[i].text, spans[i].start, STIKY_NOTE_FONT, x, top + STIKY_NOTE_FONT + i * lh);
+        drawStyledLine(ctx, block, spans[i].text, spans[i].start, STIKY_NOTE_FONT, x, top + STIKY_NOTE_FONT + i * lh, spans[i].marker);
       }
       ctx.restore();
       break;
@@ -879,7 +898,7 @@ function sameStamp(a: unknown[], b: unknown[]): boolean {
 }
 
 /** Полный рендер набора элементов. Используется для кэша сцены и экспорта PNG. */
-const sceneIndexes = new WeakMap<Element[], SpatialIndex<Element>>();
+let sceneIndexes = new WeakMap<Element[], SpatialIndex<Element>>();
 const seenScenes = new WeakSet<Element[]>();
 
 const INK_MORPH_MS = 240;
@@ -1176,6 +1195,13 @@ function resize(): void {
   canvas.width = Math.round(r.width * dpr);
   canvas.height = Math.round(r.height * dpr);
   mainCache.resize(canvas.width, canvas.height);
+  requestRender();
+}
+
+export function refreshBoardFonts(): void {
+  imgEpoch++;
+  elCache = new WeakMap();
+  sceneIndexes = new WeakMap();
   requestRender();
 }
 

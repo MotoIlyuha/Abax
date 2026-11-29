@@ -49,6 +49,8 @@ export interface SpringSelectOptions {
   title?: string;
   /** Край, по которому меню выравнивается с кнопкой. */
   align?: 'start' | 'end';
+  scrollable?: boolean;
+  menuClassName?: string;
 }
 
 export interface SpringSelect {
@@ -225,6 +227,8 @@ function placeHighlight(it: Inst): void {
 function buildMenu(it: Inst): HTMLElement {
   const menu = document.createElement('div');
   menu.className = 'ss-menu';
+  if (it.opts.scrollable) menu.classList.add('ss-scrollable');
+  if (it.opts.menuClassName) menu.classList.add(it.opts.menuClassName);
   menu.id = `ss-menu-${++uid}`;
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', it.opts.label);
@@ -447,13 +451,17 @@ export function createSpringSelect(o: SpringSelectOptions): SpringSelect {
     else openSel(it);
   });
   trigger.addEventListener('keydown', e => {
+    if (it.opts.scrollable && ['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Tab'].includes(e.key)) e.stopPropagation();
     const enabled = it.rows.map((row, i) => row.opt.disabled ? -1 : i).filter(i => i >= 0);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!it.isOpen) { openSel(it); return; }
       const d = e.key === 'ArrowDown' ? 1 : -1;
       const current = enabled.indexOf(it.hov);
-      if (enabled.length) setHover(it, enabled[clamp(current < 0 ? 0 : current + d, 0, enabled.length - 1)]);
+      if (enabled.length) {
+        setHover(it, enabled[clamp(current < 0 ? 0 : current + d, 0, enabled.length - 1)]);
+        if (it.opts.scrollable) it.rows[it.hov]?.el.scrollIntoView({ block: 'nearest' });
+      }
     } else if ((e.key === 'Home' || e.key === 'End') && it.isOpen) {
       e.preventDefault();
       if (enabled.length) setHover(it, e.key === 'Home' ? enabled[0] : enabled[enabled.length - 1]);

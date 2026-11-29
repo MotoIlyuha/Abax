@@ -1,13 +1,12 @@
-import type { BaseEl, TextAlign, TextRun, TextVAlign } from './types';
+import type { BaseEl, TextLayoutStyle, TextAlign, TextRun, TextVAlign } from './types';
 
 export interface TableBand { id: string; size: number }
-export interface TableCell {
+export interface TableCell extends TextLayoutStyle {
   text: string;
   fill?: string;
   color?: string;
   background?: string;
   border?: string;
-  font?: string;
   size?: number;
   bold?: boolean;
   italic?: boolean;
@@ -15,8 +14,6 @@ export interface TableCell {
   strike?: boolean;
   align?: TextAlign;
   valign?: TextVAlign;
-  vertical?: boolean;
-  list?: 'bullet' | 'number';
   runs?: TextRun[];
 }
 export interface CellRange { top: number; left: number; bottom: number; right: number }

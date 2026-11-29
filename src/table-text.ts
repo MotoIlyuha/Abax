@@ -1,3 +1,4 @@
+import { fontFamily, listMarker } from './text-layout-style';
 import type { TableCell } from './table';
 import { styledSegments } from './text-runs';
 
@@ -13,10 +14,10 @@ export function tableTextLines(cell: TableCell, maxWidth: number): TextLine[] {
   const newline = () => lines.push({ width: 0, parts: [] });
   const widthOf = (s: string) => measure?.measureText(s).width ?? s.length * size * .55;
   const segments = styledSegments({ ...cell, color: cell.color ?? '#20242a' }, 0, cell.text.length);
-  let paragraph = 1, prefix = true;
+  let paragraph = 0, prefix = true;
   for (const seg of segments) {
     const style = seg.style;
-    const font = (style.italic ? 'italic ' : '') + (style.bold ? 'bold ' : '') + size + 'px ' + (cell.font || 'sans-serif');
+    const font = (style.italic ? 'italic ' : '') + (style.bold ? 'bold ' : '') + size + 'px ' + fontFamily(cell.font);
     if (measure) measure.font = font;
     const append = (text: string, width: number) => {
       const line = lines[lines.length - 1];
@@ -25,7 +26,7 @@ export function tableTextLines(cell: TableCell, maxWidth: number): TextLine[] {
     };
     for (const token of cell.text.slice(seg.from,seg.to).match(/\n|[^\S\n]+|[^\s]+/gu) ?? []) {
       if (prefix && cell.list) {
-        const label = cell.list === 'number' ? paragraph + '. ' : '• ';
+        const label = listMarker(cell.list, paragraph);
         append(label,widthOf(label));
       }
       prefix = false;

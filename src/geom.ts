@@ -1,3 +1,5 @@
+import { fontFamily, listMarker } from './text-layout-style';
+import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
 import { widthAt } from './stroke';
@@ -11,32 +13,42 @@ function mctx(): CanvasRenderingContext2D {
   return measureCtx;
 }
 
-export const TEXT_FONT = (size: number, bold = false, italic = false) =>
-  `${italic ? 'italic ' : ''}${bold ? '700 ' : ''}${size}px "Segoe UI", "Inter", system-ui, sans-serif`;
+export const TEXT_FONT = (size: number, bold = false, italic = false, font?: string) =>
+  `${italic ? 'italic ' : ''}${bold ? '700 ' : ''}${size}px ${fontFamily(font)}`;
 
 /** Строка текстового блока и смещение её первого символа в `el.text` (нужно для смешанного форматирования). */
-export interface TextSpan { text: string; start: number }
+export interface TextSpan { text: string; start: number; marker?: string }
 
 /** Ширина куска [from, to) текста блока с учётом фрагментов разного начертания. */
-export function measureRange(ctx: CanvasRenderingContext2D, el: TextStyle & { text: string; size: number }, from: number, to: number): number {
+export function measureRange(ctx: CanvasRenderingContext2D, el: TextStyle & TextLayoutStyle & { text: string; size: number }, from: number, to: number): number {
   if (!el.runs) {
-    ctx.font = TEXT_FONT(el.size, el.bold, el.italic);
+    ctx.font = TEXT_FONT(el.size, el.bold, el.italic, el.font);
     return ctx.measureText(el.text.slice(from, to)).width;
   }
   let w = 0;
   for (const seg of styledSegments(el, from, to)) {
-    ctx.font = TEXT_FONT(el.size, seg.style.bold, seg.style.italic);
+    ctx.font = TEXT_FONT(el.size, seg.style.bold, seg.style.italic, el.font);
     w += ctx.measureText(el.text.slice(seg.from, seg.to)).width;
   }
   return w;
 }
 
-export function textSize(el: TextEl): { w: number; h: number } {
+export function measureSpan(ctx: CanvasRenderingContext2D, el: TextStyle & TextLayoutStyle & { text: string; size: number }, span: TextSpan): number {
+  return measureRange(ctx, el, span.start, span.start + span.text.length)
+    + (span.marker ? lineWidth(span.marker, el.size, el.bold, el.italic, el.font) : 0);
+}
+
+export function textFlowSize(el: TextEl): { w: number; h: number } {
   const spans = textSpans(el);
   const ctx = mctx();
   let w = 0;
-  for (const l of spans) w = Math.max(w, l.text ? measureRange(ctx, el, l.start, l.start + l.text.length) : measureRange(ctx, { ...el, text: ' ', runs: undefined }, 0, 1));
+  for (const span of spans) w = Math.max(w, span.text || span.marker ? measureSpan(ctx, el, span) : measureRange(ctx, { ...el, text: ' ', runs: undefined }, 0, 1));
   return { w: el.w ?? w, h: spans.length * el.size * 1.25 };
+}
+
+export function textSize(el: TextEl): { w: number; h: number } {
+  const { w, h } = textFlowSize(el);
+  return el.vertical ? { w: h, h: w } : { w, h };
 }
 
 export function textLines(el: TextEl): string[] {
@@ -44,28 +56,33 @@ export function textLines(el: TextEl): string[] {
 }
 
 /** Строки блока (с переносом по ширине, если она задана) вместе со смещениями в тексте. */
-export function textSpans(el: TextStyle & { text: string; size: number; w?: number }): TextSpan[] {
+export function textSpans(el: TextStyle & TextLayoutStyle & { text: string; size: number; w?: number }): TextSpan[] {
   const result: TextSpan[] = [];
   let pos = 0;
   const paragraphs = el.text.split('\n');
   if (el.w === undefined) {
-    for (const par of paragraphs) { result.push({ text: par, start: pos }); pos += par.length + 1; }
+    for (const [index, par] of paragraphs.entries()) {
+      result.push({ text: par, start: pos, ...(el.list && { marker: listMarker(el.list, index) }) });
+      pos += par.length + 1;
+    }
     return result;
   }
   const ctx = mctx();
-  for (const paragraph of paragraphs) {
-    if (!paragraph) { result.push({ text: '', start: pos }); pos += 1; continue; }
+  for (const [index, paragraph] of paragraphs.entries()) {
+    let marker = listMarker(el.list, index);
+    const lineWidthWithMarker = (from: number, to: number) => measureRange(ctx, el, from, to)
+      + (marker ? lineWidth(marker, el.size, el.bold, el.italic, el.font) : 0);
     let lineStart = -1; // смещение первого символа строки; -1 — строка пуста
     let end = pos;      // смещение за последним символом строки
-    const flush = () => { result.push({ text: lineStart < 0 ? '' : el.text.slice(lineStart, end).trimEnd(), start: lineStart < 0 ? end : lineStart }); lineStart = -1; };
+    const flush = () => { result.push({ text: lineStart < 0 ? '' : el.text.slice(lineStart, end).trimEnd(), start: lineStart < 0 ? end : lineStart, ...(marker && { marker }) }); lineStart = -1; marker = ''; };
     let at = pos;
     for (const part of paragraph.match(/\s+|\S+/g) || []) {
       const partEnd = at + part.length;
-      if (lineStart >= 0 && measureRange(ctx, el, lineStart, partEnd) > el.w && !/^\s+$/.test(part)) flush();
+      if (lineStart >= 0 && lineWidthWithMarker(lineStart, partEnd) > el.w && !/^\s+$/.test(part)) flush();
       let i = at;
       for (const char of part) {
         const next = i + char.length;
-        if (lineStart >= 0 && measureRange(ctx, el, lineStart, next) > el.w) flush();
+        if (lineStart >= 0 && lineWidthWithMarker(lineStart, next) > el.w) flush();
         if (lineStart >= 0 || !/\s/.test(char)) { if (lineStart < 0) lineStart = i; end = next; }
         i = next;
       }
@@ -103,9 +120,9 @@ export const STIKY_NOTE_TEXT_COLOR = '#4a4633';
 export const TEXT_SIZE = 24;
 
 /** Ширина строки текста шрифтом size. */
-export function lineWidth(text: string, size: number, bold = false, italic = false): number {
+export function lineWidth(text: string, size: number, bold = false, italic = false, font?: string): number {
   const ctx = mctx();
-  ctx.font = TEXT_FONT(size, bold, italic);
+  ctx.font = TEXT_FONT(size, bold, italic, font);
   return ctx.measureText(text).width;
 }
 
@@ -166,7 +183,7 @@ export function shapeTextBox(s: ShapeEl): { x: number; y: number; w: number; h: 
 }
 
 /** Начертание надписи: заданный кегль (нет — подбирается) и жирность с курсивом. */
-export interface CaptionFont { size?: number; bold?: boolean; italic?: boolean; runs?: TextEl['runs'] }
+export interface CaptionFont extends TextLayoutStyle { size?: number; bold?: boolean; italic?: boolean; runs?: TextEl['runs'] }
 
 /**
  * Кегль и строки надписи в области w×h. Кегль задан — только переносим строки;
@@ -177,10 +194,10 @@ export function fitShapeText(text: string, w: number, h: number, font: CaptionFo
   let size = font.size ?? SHAPE_TEXT_MAX;
   for (;;) {
     const block = { ...font, text, size, w, color: '' };
-    const spans = font.runs ? textSpans(block) : undefined;
+    const spans = font.runs || font.font || font.list ? textSpans(block) : undefined;
     const lines = spans ? spans.map(span => span.text) : wrapText(text, size, w, b, i);
     const widths = spans
-      ? spans.map(span => measureRange(mctx(), block, span.start, span.start + span.text.length))
+      ? spans.map(span => measureSpan(mctx(), block, span))
       : lines.map(line => lineWidth(line, size, b, i));
     const fits = lines.length * size * SHAPE_TEXT_LH <= h && widths.every(width => width <= w);
     if (font.size || fits || size <= SHAPE_TEXT_MIN) return { size, lines, spans, widths };
@@ -206,12 +223,15 @@ export interface Caption {
 /** Надпись фигуры s — с её текстом или с text (то, что сейчас набирают в редакторе). */
 export function shapeCaption(s: ShapeEl, text = s.text ?? ''): Caption {
   const box = shapeTextBox(s);
-  const { size, lines, spans, widths } = fitShapeText(text, box.w, box.h, { size: s.textSize, bold: s.bold, italic: s.italic, runs: s.runs });
+  const flow = s.vertical ? { w: box.h, h: box.w } : box;
+  const { size, lines, spans, widths } = fitShapeText(text, flow.w, flow.h, {
+    size: s.textSize, bold: s.bold, italic: s.italic, runs: s.runs, font: s.font, list: s.list,
+  });
   const lh = size * SHAPE_TEXT_LH;
   const align = s.align ?? 'center';
   const valign = s.valign ?? 'middle';
-  const x = align === 'left' ? box.x : align === 'right' ? box.x + box.w : box.x + box.w / 2;
-  const free = box.h - lines.length * lh;
+  const x = align === 'left' ? box.x : align === 'right' ? box.x + flow.w : box.x + flow.w / 2;
+  const free = flow.h - lines.length * lh;
   const top = valign === 'top' ? box.y : valign === 'bottom' ? box.y + free : box.y + free / 2;
   return { box, size, lines, spans, widths, lh, align, valign, x, top };
 }
@@ -535,7 +555,9 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
     case 'text': {
       // боковые ручки меняют ширину блока, угловые — масштабируют текст целиком (кегль и ширину)
       const box = textSize(el);
-      const out: HandlePos[] = [-1, 1].map(dx => ({ h: { kind: 'resize' as const, dx: dx as -1 | 1, dy: 0 as const }, x: el.x + (dx > 0 ? box.w : 0), y: el.y + box.h / 2 }));
+      const out: HandlePos[] = ([-1, 1] as const).map(dir => el.vertical
+        ? { h: { kind: 'resize', dx: 0, dy: dir }, x: el.x + box.w / 2, y: el.y + (dir > 0 ? box.h : 0) }
+        : { h: { kind: 'resize', dx: dir, dy: 0 }, x: el.x + (dir > 0 ? box.w : 0), y: el.y + box.h / 2 });
       for (const dy of [-1, 1] as const) {
         for (const dx of [-1, 1] as const) {
           out.push({ h: { kind: 'resize', dx, dy }, x: el.x + (dx > 0 ? box.w : 0), y: el.y + (dy > 0 ? box.h : 0) });
@@ -713,6 +735,11 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
     next.y = h.dy > 0 ? ay : ay - box.h * f;
     return next;
   }
+  if (el.type === 'text' && el.vertical && h.kind === 'resize' && h.dy) {
+    const bottom = el.y + textSize(el).h;
+    if (h.dy < 0) { const y = Math.min(pt.y, bottom - 24); return { ...el, y, w: bottom - y }; }
+    return { ...el, w: Math.max(24, pt.y - el.y) };
+  }
   if (el.type === 'text' && h.kind === 'resize' && h.dx) {
     const right = el.x + textSize(el).w;
     if (h.dx < 0) { const x = Math.min(pt.x, right - 24); return { ...el, x, w: right - x }; }
@@ -804,8 +831,8 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       return next;
     }
     case 'text': {
-      const next: TextEl = { ...el, x: mx(el.x), y: my(el.y), size: Math.max(1, el.size * sy) };
-      if (el.w !== undefined) next.w = el.w * sx;
+      const next: TextEl = { ...el, x: mx(el.x), y: my(el.y), size: Math.max(1, el.size * (el.vertical ? sx : sy)) };
+      if (el.w !== undefined) next.w = el.w * (el.vertical ? sy : sx);
       return next;
     }
     case 'table': {

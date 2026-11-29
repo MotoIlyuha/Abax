@@ -1,3 +1,5 @@
+import { listMarker } from './text-layout-style';
+import type { TextLayoutStyle } from './types';
 import type { TextRun } from './types';
 import { clearRunField, formatRange, remapRuns, styledSegments, type RunStyle, type TextFlag, type TextStyle } from './text-runs';
 
@@ -18,6 +20,14 @@ export class RichTextEditor {
   private composing = false;
   private undo: Snapshot[] = [];
   private redo: Snapshot[] = [];
+  private list: TextLayoutStyle['list'];
+
+  setList(list: TextLayoutStyle['list']): void {
+    if (list === this.list) return;
+    this.rememberSelection();
+    this.list = list;
+    this.paint();
+  }
 
   constructor(text: string, runs: TextRun[] | undefined, private base: () => Omit<TextStyle, 'runs'>, private change: () => void) {
     this.draft = { text, runs, style: {} };
@@ -173,16 +183,33 @@ export class RichTextEditor {
 
   private paint(): void {
     const style = this.style;
-    const nodes: Node[] = styledSegments(style, 0, this.text.length).map(seg => {
+    const nodes: Node[] = [];
+    let paragraph = 0;
+    const marker = () => {
+      if (!this.list) return;
       const span = document.createElement('span');
-      span.textContent = this.text.slice(seg.from, seg.to);
-      if (seg.style.color !== style.color) span.style.color = seg.style.color;
-      if (seg.style.background) span.style.backgroundColor = seg.style.background;
-      span.style.fontWeight = seg.style.bold ? '700' : '400';
-      span.style.fontStyle = seg.style.italic ? 'italic' : 'normal';
-      span.style.textDecorationLine = [seg.style.underline && 'underline', seg.style.strike && 'line-through'].filter(Boolean).join(' ');
-      return span;
-    });
+      span.dataset.listMarker = listMarker(this.list, paragraph++);
+      span.contentEditable = 'false';
+      span.setAttribute('aria-hidden', 'true');
+      nodes.push(span);
+    };
+    marker();
+    for (const seg of styledSegments(style, 0, this.text.length)) {
+      const text = this.text.slice(seg.from, seg.to);
+      const parts = this.list ? text.split('\n') : [text];
+      for (const [index, part] of parts.entries()) {
+        if (index) { nodes.push(document.createTextNode('\n')); marker(); }
+        if (!part) continue;
+        const span = document.createElement('span');
+        span.textContent = part;
+        if (seg.style.color !== style.color) span.style.color = seg.style.color;
+        if (seg.style.background) span.style.backgroundColor = seg.style.background;
+        span.style.fontWeight = seg.style.bold ? '700' : '400';
+        span.style.fontStyle = seg.style.italic ? 'italic' : 'normal';
+        span.style.textDecorationLine = [seg.style.underline && 'underline', seg.style.strike && 'line-through'].filter(Boolean).join(' ');
+        nodes.push(span);
+      }
+    }
     if (!this.text || this.text.endsWith('\n')) {
       const end = document.createElement('br');
       end.dataset.editorEnd = '';
