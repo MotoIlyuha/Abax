@@ -180,6 +180,7 @@ body.hide-undo-redo .undo-group { display: none; }
   height: var(--desktop-titlebar-trigger-height);
   z-index: 2147483647;
 }
+#desktop-titlebar[data-mouse-hover] { height: 40px; }
 .desktop-titlebar-content {
   display: flex;
   align-items: stretch;
@@ -191,16 +192,17 @@ body.hide-undo-redo .undo-group { display: none; }
   box-shadow: var(--shadow);
   visibility: hidden;
   pointer-events: none;
-  transform: translateY(calc(-100% - 16px));
-  transition: transform 180ms ease, visibility 180ms;
+  opacity: 0;
+  transition: opacity 180ms ease, visibility 180ms;
 }
 #desktop-titlebar[data-mouse-hover] .desktop-titlebar-content {
   visibility: visible;
   pointer-events: auto;
-  transform: translateY(0);
+  opacity: 1;
 }
 /* Системная область заголовка поддерживает перетаскивание и разворачивание двойным щелчком. */
 #desktop-titlebar[data-mouse-hover] .desktop-titlebar-caption {
+  -webkit-app-region: drag;
   app-region: drag;
 }
 .desktop-titlebar-caption {
@@ -223,6 +225,7 @@ body.no-ui-anim .desktop-titlebar-content { transition: none; }
   border-radius: 0;
   background: transparent;
   color: inherit;
+  -webkit-app-region: no-drag;
   app-region: no-drag;
 }
 .desktop-titlebar-content button:hover { background: rgb(127 127 127 / 18%); }
