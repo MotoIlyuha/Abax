@@ -45,6 +45,7 @@ async function createWindow() {
     backgroundColor: '#ffffff',
     autoHideMenuBar: true,
     frame: false,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       additionalArguments: ['--abax-window-titlebar'],
@@ -57,6 +58,8 @@ async function createWindow() {
   const publishMaximized = () => win.webContents.send('window:maximized', win.isMaximized());
   win.on('maximize', publishMaximized);
   win.on('unmaximize', publishMaximized);
+  win.maximize();
+  win.show();
   if (isDev) {
     win.loadURL('http://localhost:5173');
   } else {

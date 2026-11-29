@@ -194,13 +194,13 @@ body.hide-undo-redo .undo-group { display: none; }
   transform: translateY(calc(-100% - 16px));
   transition: transform 180ms ease, visibility 180ms;
 }
-#desktop-titlebar[data-mouse-hover]:hover .desktop-titlebar-content {
+#desktop-titlebar[data-mouse-hover] .desktop-titlebar-content {
   visibility: visible;
   pointer-events: auto;
   transform: translateY(0);
 }
 /* Системная область заголовка поддерживает перетаскивание и разворачивание двойным щелчком. */
-#desktop-titlebar[data-mouse-hover]:hover .desktop-titlebar-caption {
+#desktop-titlebar[data-mouse-hover] .desktop-titlebar-caption {
   app-region: drag;
 }
 .desktop-titlebar-caption {

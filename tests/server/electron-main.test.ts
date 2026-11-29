@@ -137,6 +137,7 @@ describe('окно', () => {
     expect(prefs.preload).toBe(PRELOAD);
     expect(prefs.additionalArguments).toContain('--abax-window-titlebar');
     expect(w.opts.frame).toBe(false);
+    expect(w.maximized).toBe(true);
   });
 
   it('управляет окном только из главного фрейма и сообщает о разворачивании', async () => {
@@ -148,14 +149,14 @@ describe('окно', () => {
     await control({ ...event, senderFrame: {} }, 'close');
     await control({ ...event, sender: {} }, 'close');
     expect(w.destroyed).toBe(false);
-    expect(await control(event, 'status')).toBe(false);
+    expect(await control(event, 'status')).toBe(true);
 
-    await control(event, 'maximize');
-    expect(w.maximized).toBe(true);
-    expect(w.webContents.send).toHaveBeenLastCalledWith('window:maximized', true);
     await control(event, 'maximize');
     expect(w.maximized).toBe(false);
     expect(w.webContents.send).toHaveBeenLastCalledWith('window:maximized', false);
+    await control(event, 'maximize');
+    expect(w.maximized).toBe(true);
+    expect(w.webContents.send).toHaveBeenLastCalledWith('window:maximized', true);
 
     await control(event, 'minimize');
     expect(w.minimized).toBe(true);
