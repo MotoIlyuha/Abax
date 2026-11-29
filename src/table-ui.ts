@@ -1,4 +1,4 @@
-import { canEditBoard, PALETTE } from './app';
+import { canEditBoard, PALETTE, updateQuickMenu } from './app';
 import { ALIGN_ICONS, GRIP_ICON, ICONS, svg } from './icons';
 import { showToast } from './about';
 import { onBoardFrame } from './renderer';
@@ -57,7 +57,10 @@ export class TableUI {
   private layer = node('div', 'table-ui');
   private outline = node('div', 'table-range');
   private current = node('div', 'table-current');
-  private bar = node('div', 'table-bar');
+  private menuControls: HTMLElement[];
+  private moreButton = button('⋯', 'Действия с диапазоном', () => this.menu('actions'));
+  private mergeButton: HTMLButtonElement;
+  private splitButton: HTMLButtonElement;
   private popup = node('div', 'table-popup');
   private controls: HTMLButtonElement[] = [];
   private dropLine = node('div', 'table-drop-line');
@@ -78,7 +81,7 @@ export class TableUI {
       this.layer.append(el);
     };
     this.dropLine.hidden = this.dragPreview.hidden = true;
-    this.layer.append(this.outline, this.current, this.bar, this.popup, this.dropLine, this.dragPreview);
+    this.layer.append(this.outline, this.current, this.popup, this.dropLine, this.dragPreview);
     mark('+', 'Вставить строку выше', () => this.insert('rows', this.range.top));
     mark('+', 'Вставить строку ниже', () => this.insert('rows', this.range.bottom + 1));
     mark('+', 'Вставить столбец слева', () => this.insert('columns', this.range.left));
@@ -92,10 +95,19 @@ export class TableUI {
     this.bindBandGrip(this.controls[4], 'rows');
     this.bindBandGrip(this.controls[5], 'columns');
     this.bindGrip(grip);
-    const addRow = button('', 'Добавить строку вниз', () => this.insert('rows', this.table!.rows.length));
-    const addColumn = button('', 'Добавить столбец справа', () => this.insert('columns', this.table!.columns.length));
-    addRow.innerHTML = svg('<rect x="3" y="4" width="18" height="7" rx="1"/><path d="M12 14v7m-3.5-3.5h7"/>');
-    addColumn.innerHTML = svg('<rect x="3" y="3" width="7" height="18" rx="1"/><path d="M13 12h8m-4-4v8"/>');
+    const iconButton = (title: string, icon: string, action: () => void) => {
+      const el = button('', title, action);
+      el.innerHTML = svg(icon);
+      return el;
+    };
+    const addRow = iconButton('Добавить строку вниз', '<rect x="3" y="4" width="18" height="7" rx="1"/><path d="M12 14v7m-3.5-3.5h7"/>',
+      () => { const table = this.table; if (table) this.insert('rows', table.rows.length); });
+    const addColumn = iconButton('Добавить столбец справа', '<rect x="3" y="3" width="7" height="18" rx="1"/><path d="M13 12h8m-4-4v8"/>',
+      () => { const table = this.table; if (table) this.insert('columns', table.columns.length); });
+    this.mergeButton = iconButton('Объединить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="m7 9 3 3-3 3m10-6-3 3 3 3"/>',
+      () => this.changeMerge(mergeCells));
+    this.splitButton = iconButton('Разделить ячейки', '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M12 5v14m-5-9-2 2 2 2m10-4 2 2-2 2"/>',
+      () => this.changeMerge(splitCells));
     const setup = (el: HTMLSelectElement, label: string, values: string[], change: (v:string) => void) => {
       el.setAttribute('aria-label', label);
       el.title = label;
@@ -106,8 +118,8 @@ export class TableUI {
     };
     setup(this.face, 'Шрифт ячеек', ['Inter','Arial','Georgia','Verdana'], v => this.format('font',v));
     setup(this.pointSize, 'Размер текста ячеек', ['12','14','16','18','20','24','32','48','64'], v => this.format('size',Number(v)));
-    this.boldButton.className = 'table-bold';
-    this.colorButton.className = 'table-color';
+    this.boldButton.classList.add('table-bold');
+    this.colorButton.classList.add('table-color');
     const format = button('', 'Оформление текста', () => this.menu('text'));
     format.innerHTML = ALIGN_ICONS.left;
     const list = button('', 'Маркированный список в ячейках', () => {
@@ -115,19 +127,39 @@ export class TableUI {
       if (t) this.format('list', t.cells[cellKey(t,this.range.top,this.range.left)]?.list === 'bullet' ? undefined : 'bullet');
     });
     list.innerHTML = ICONS.list;
-    const more = button('⋯', 'Действия с диапазоном', () => this.menu('actions'));
-    this.bar.append(addRow,addColumn,this.colorButton,this.face,this.boldButton,format,list,this.pointSize,more);
-    this.bar.setAttribute('role','toolbar');
-    this.bar.setAttribute('aria-label','Таблица');
+    for (const el of [addRow, addColumn, this.mergeButton, this.splitButton, this.colorButton, this.boldButton, format, list, this.moreButton]) {
+      el.classList.add('qm-btn');
+    }
+    this.menuControls = [addRow, addColumn, this.mergeButton, this.splitButton, this.colorButton, this.face, this.boldButton, format, list, this.pointSize];
     this.layer.hidden = this.popup.hidden = true;
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
     document.addEventListener('pointerdown', e => {
-      if (!this.layer.contains(e.target as Node)) {
+      if (!this.layer.contains(e.target as Node) && !(e.target instanceof Element && e.target.closest('#quick-menu'))) {
         this.closeEditor(true);
         this.popup.hidden = true;
       }
     }, true);
+  }
+
+  mountQuickMenu(menu: HTMLElement, table: TableEl) {
+    if (!canEditBoard() || !canTouchElement(table)) return false;
+    if (table.locked) { menu.append(this.moreButton); return true; }
+    const range = this.range;
+    const mergedCell = table.merges.some(m => m.top === range.top && m.bottom === range.bottom &&
+      m.left === range.left && m.right === range.right);
+    const singleCell = range.top === range.bottom && range.left === range.right;
+    this.mergeButton.hidden = singleCell || mergedCell;
+    this.splitButton.hidden = !mergedCell;
+    this.syncToolbar(table);
+    menu.append(...this.menuControls, this.moreButton);
+    return true;
+  }
+
+  private changeMerge(operation: typeof mergeCells) {
+    this.closeEditor(true);
+    const table = this.table;
+    if (table && this.allowed(table)) this.write(operation(table, this.range));
   }
 
   private toggleBold() {
@@ -301,9 +333,11 @@ export class TableUI {
     this.resize = null;
     this.dropLine.hidden = this.dragPreview.hidden = true;
     this.popup.hidden = this.layer.hidden = true;
+    updateQuickMenu();
   }
   private select(t: TableEl, range: CellRange) {
     this.selection = expandRange(t, range);
+    updateQuickMenu();
     this.draw();
   }
   private extend(axis: TableAxis) {
@@ -369,6 +403,7 @@ export class TableUI {
     return true;
   }
   private insert(axis: TableAxis, index: number) {
+    this.closeEditor(true);
     const t = this.table;
     if (!t || !this.allowed(t)) return;
     try {
@@ -432,8 +467,6 @@ export class TableUI {
       b('Вставить строку ниже', () => this.insert('rows', r.bottom + 1));
       b('Вставить столбец слева', () => this.insert('columns', r.left));
       b('Вставить столбец справа', () => this.insert('columns', r.right + 1));
-      b('Объединить ячейки', () => { const current = this.table; if (current) this.write(mergeCells(current, this.range)); });
-      b('Разделить ячейки', () => { const current = this.table; if (current) this.write(splitCells(current, this.range)); });
       b('Удалить строки', () => this.remove('rows'));
       b('Удалить столбцы', () => this.remove('columns'));
       b('Цвет границ', () => { this.colorTarget = 'border'; this.menu('color'); });
@@ -591,13 +624,11 @@ export class TableUI {
       el.hidden = i < 4 && !editable;
       frame(el, positions[i][0], positions[i][1]);
     });
-    this.bar.hidden = !canEditBoard() || !canTouchElement(t);
-    this.syncToolbar(t);
-    for (const el of this.bar.children) (el as HTMLElement).hidden = !editable && el !== this.bar.lastElementChild;
-    const bx = Math.max(8, Math.min(window.innerWidth - this.bar.offsetWidth - 8, x + w / 2 - this.bar.offsetWidth / 2));
-    const by = Math.max(8, top - this.bar.offsetHeight - 16);
-    frame(this.bar, bx, by);
-    frame(this.popup, Math.min(bx, window.innerWidth - this.popup.offsetWidth - 8), Math.min(by + this.bar.offsetHeight, window.innerHeight - this.popup.offsetHeight - 8));
+    if (!this.popup.hidden) {
+      const menu = document.getElementById('quick-menu')!.getBoundingClientRect();
+      frame(this.popup, Math.min(menu.left, window.innerWidth - this.popup.offsetWidth - 8),
+        Math.min(menu.bottom + 4, window.innerHeight - this.popup.offsetHeight - 8));
+    }
     this.current.dataset.placeholder = !this.editor && r.top === r.bottom && r.left === r.right && !t.cells[cellKey(t, r.top, r.left)]?.text ? 'Напишите что-нибудь' : '';
     this.current.style.fontSize = 16 * z + 'px';
     if (this.editor && this.editAddress) {

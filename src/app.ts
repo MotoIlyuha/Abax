@@ -1,3 +1,4 @@
+import { tableLayout } from './table-layout';
 import { tableUI, fitTableText } from './table-ui';
 import { readTableClipboard, writeTableClipboard, pasteRange, wholeTable } from './table-clipboard';
 import { changeCells } from './table';
@@ -2096,7 +2097,7 @@ document.addEventListener('selectionchange', () => {
   if (indicator && color !== undefined) (indicator.firstElementChild as HTMLElement).style.background = color || 'transparent';
 });
 
-function updateQuickMenu(): void {
+export function updateQuickMenu(): void {
   const qm = quickMenuEl();
   // кегль набирают в поле меню — меню не пересобираем, иначе поле пропадёт из-под курсора
   if (fontEdit && !qm.hidden) { positionQuickMenu(); return; }
@@ -2118,6 +2119,12 @@ function updateQuickMenu(): void {
     if (toChat) qm.appendChild(toChat);
     if (!qm.hasChildNodes()) { qm.hidden = true; return; }
     positionQuickMenu();
+    return;
+  }
+  const table = tableUI?.table;
+  if (table) {
+    qm.hidden = !tableUI.mountQuickMenu(qm, table);
+    if (!qm.hidden) positionQuickMenu();
     return;
   }
   // цвет и толщина — одна кнопка и одна панель; толщина — только для «линейных» элементов и рамок картинок
@@ -2259,6 +2266,11 @@ function quickMenuTarget(wr: DOMRect): { sx: number; sy: number; sw: number; top
     return { sx: r.left - wr.left, sy: r.top - wr.top, sw: r.width, topGap: 10 };
   }
   const cam = state.camera;
+  const table = tableUI?.table;
+  if (table) {
+    const range = tableLayout(table).rect(tableUI.range);
+    return { sx: (range.x - cam.x) * cam.zoom, sy: (table.y - cam.y) * cam.zoom, sw: range.w * cam.zoom, topGap: 32 };
+  }
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const el of state.board.elements) {
     if (!state.selection.has(el.id)) continue;

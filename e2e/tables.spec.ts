@@ -15,7 +15,7 @@ test('создание таблицы, правка ячейки, оформле
   await page.getByRole('button', { name: '#ffdc4a', exact: true }).click();
   expect(Object.values((await read()).cells).filter(c => c.fill === '#ffdc4a')).toHaveLength(4);
   await board.click({ x: 280, y: 310 }, { button: 'right' });
-  await page.locator('.table-popup').getByRole('button', { name: 'Объединить ячейки' }).click();
+  await page.locator('#quick-menu').getByRole('button', { name: 'Объединить ячейки' }).click();
   expect((await read()).merges).toEqual([{ top: 0, left: 0, bottom: 1, right: 1 }]);
   await page.locator('.table-mark[aria-label="Вставить строку ниже"]').click();
   expect((await read()).rows).toHaveLength(4);
@@ -39,4 +39,36 @@ test('блокировка защищает таблицу от правки, п
   await page.keyboard.insertText('Правка');
   await page.keyboard.press('Tab');
   expect(Object.values(((await board.elements())[0] as TableEl).cells)[0].text).toBe('Правка');
+});
+
+test('штатное меню таблицы показывает подходящие иконки структуры', async ({ page, board }) => {
+  await board.tool('j');
+  await board.click({ x: 220, y: 280 });
+  const menu = page.locator('#quick-menu');
+  const merge = menu.getByRole('button', { name: 'Объединить ячейки' });
+  const split = menu.getByRole('button', { name: 'Разделить ячейки' });
+  const read = async () => (await board.elements()).find(e => e.type === 'table') as TableEl;
+
+  await expect(merge).toBeHidden();
+  await expect(split).toBeHidden();
+  for (const name of ['Добавить строку вниз', 'Добавить столбец справа']) {
+    const add = menu.getByRole('button', { name });
+    await expect(add.locator('svg')).toBeVisible();
+    await add.click();
+  }
+  const grown = await read();
+  expect(grown.rows).toHaveLength(4);
+  expect(grown.columns).toHaveLength(4);
+  await board.drag([{ x: 250, y: 300 }, { x: 520, y: 365 }]);
+  await expect(merge.locator('svg')).toBeVisible();
+  await expect(split).toBeHidden();
+  await merge.click();
+  await board.click({ x: 250, y: 300 });
+  await expect(merge).toBeHidden();
+  await expect(split.locator('svg')).toBeVisible();
+  await split.click();
+  expect((await read()).merges).toEqual([]);
+  await board.click({ x: 250, y: 300 });
+  await expect(merge).toBeHidden();
+  await expect(split).toBeHidden();
 });

@@ -1314,6 +1314,11 @@ body:not(.no-motion) .stiky-note-stack.peeling .stiky-note-sheet--next {
   color: var(--fg);
 }
 .qm-btn:hover { background: var(--hover); }
+#quick-menu .qm-btn[hidden] { display: none; }
+#quick-menu:has(.table-color) { align-items: center; max-width: calc(100% - 16px); }
+#quick-menu:has(.table-color) select { border: 0; padding: 4px 0; background: transparent; color: inherit; font: inherit; }
+#quick-menu .table-bold { font-weight: 700; }
+#quick-menu .table-bold[aria-pressed="true"] { background: var(--hover); }
 .qm-btn svg { width: 16px; height: 16px; }
 .qm-btn:disabled { opacity: 0.35; cursor: default; background: transparent; }
 
