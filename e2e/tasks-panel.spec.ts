@@ -235,6 +235,13 @@ test('банк: предметы, экзамены, номера, поиск и 
   await search.fill('#45b944');
   await expect(cards).toHaveCount(1);
   await expect(cards.first()).toContainText('ФИПИ #45B944');
+  const tag = cards.first().getByRole('button', { name: 'Геометрия', exact: true });
+  await expect(tag).toHaveAttribute('title', 'КЭС 7 Геометрия');
+  await tag.click();
+  await expect(search).toHaveValue('КЭС 7');
+  await expect(cards).toHaveCount(2);
+  await search.fill('#45b944');
+  await expect(cards).toHaveCount(1);
   const add = cards.first().getByRole('button', { name: '+ На доску' });
   await add.click();
   await add.click();

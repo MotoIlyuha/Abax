@@ -5,6 +5,7 @@ import type { SpringSelect } from './spring-select';
 import { attachOverlayScroll } from './overlay-scroll';
 import { CLOSE_ICON_BOLD, svg } from './icons';
 import { createTabPill } from './tab-pill';
+import { createStatementFolder } from './task-statement-fold';
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -70,7 +71,8 @@ function statement(text: string): HTMLElement {
 type DragTask = (task: CatalogTask | null, data?: DataTransfer | null) => void;
 
 
-function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTask, api: ApiClient | null): HTMLElement {
+function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTask, api: ApiClient | null,
+  folder: ReturnType<typeof createStatementFolder>, filterByKes: (code: string) => void): HTMLElement {
   const el = make('article', 'task-bank-card');
   el.dataset.taskId = task.id;
   let ready = task;
@@ -97,7 +99,21 @@ function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTas
   insert.addEventListener('click', () => add(ready));
   foot.append(answer, insert);
   const prompt = statement(task.statementMd);
-  el.append(head, make('h3', 'task-bank-topic', task.topic), prompt, foot);
+  el.append(head, make('h3', 'task-bank-topic', task.topic));
+  if (task.kes?.length) {
+    const tags = make('div', 'task-bank-tags');
+    tags.setAttribute('role', 'group');
+    tags.setAttribute('aria-label', 'КЭС');
+    for (const { code, title } of task.kes) {
+      const tag = button('task-bank-pill task-bank-tag', title.split('. ')[0]);
+      tag.title = 'КЭС ' + code + ' ' + title;
+      tag.setAttribute('aria-description', tag.title);
+      tag.addEventListener('click', () => filterByKes(code));
+      tags.append(tag);
+    }
+    el.append(tags);
+  }
+  el.append(folder.wrap(prompt, 'bank'), foot);
   if (task.imageCount) {
     insert.disabled = true;
     const load = button('task-bank-pill', 'Загрузить рисунки');
@@ -121,7 +137,7 @@ function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTas
       }
     }
     load.addEventListener('click', () => { void illustrations(); });
-    prompt.append(load);
+    foot.before(load);
     void illustrations();
   }
   return el;
@@ -157,6 +173,7 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
   search.setAttribute('aria-label', 'Поиск заданий');
   search.autocomplete = 'off';
   const results = make('div', 'task-bank-results');
+  const folder = createStatementFolder();
   results.setAttribute('role', 'region');
   results.setAttribute('aria-label', 'Список заданий');
   results.tabIndex = 0;
@@ -184,13 +201,21 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
     scroll.sync();
   };
   const cloud = getApi() ?? (import.meta.env.DEV ? createApiClient({ base: location.origin }) : null);
+  function filterByKes(code: string): void {
+    number = null;
+    search.value = 'КЭС ' + code;
+    search.focus();
+    renderResults();
+  }
   function show(items: CatalogTask[], append = false): void {
-    const cards = items.map(task => card(task, add, drag, cloud));
+    if (!append) folder.clear();
+    const cards = items.map(task => card(task, add, drag, cloud, folder, filterByKes));
     if (append) { results.append(...cards); return; }
     results.replaceChildren(...(cards.length ? cards : [make('p', 'task-bank-empty', 'Подходящих заданий нет')]));
     results.scrollTop = 0;
   }
   function failed(retry: () => void): void {
+    folder.clear();
     const again = button('task-bank-pill', 'Повторить');
     again.addEventListener('click', retry);
     results.replaceChildren(make('p', 'task-bank-empty', 'Не удалось загрузить каталог заданий.'), again);
@@ -213,7 +238,10 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
     hasMore = false;
     const query = new URLSearchParams({ subject: subjectId, exam, page: String(page), q: search.value.trim() });
     if (number !== null) query.set('number', String(number));
-    if (!append) results.replaceChildren(make('p', 'task-bank-empty', 'Загрузка заданий…'));
+    if (!append) {
+      folder.clear();
+      results.replaceChildren(make('p', 'task-bank-empty', 'Загрузка заданий…'));
+    }
     void cloud.request<CatalogPage>('GET', '/api/task-catalog/tasks?' + query, undefined, { anonymous: true })
       .then(data => {
         if (current !== generation) return;

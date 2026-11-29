@@ -1,6 +1,6 @@
 import { EGE, OGE, VPR, type ExerciseGroup } from './fipi-practice';
 import imported from './fipi-imported.json';
-import { BANK_EXAMS, type CatalogExam } from '../shared/task-catalog';
+import { BANK_EXAMS, catalogKesQuery, catalogSearchText, catalogTaskSearchText, type CatalogExam, type CatalogKesTag } from '../shared/task-catalog';
 
 export { BANK_EXAMS };
 export type BankExam = CatalogExam;
@@ -17,6 +17,7 @@ export interface BankTask {
   answer: string;
   solutionMd: string;
   code?: string;
+  kes?: CatalogKesTag[];
 }
 
 const PRACTICE: Record<BankExam, readonly ExerciseGroup[]> = { vpr: VPR, oge: OGE, ege_base: [], ege_prof: EGE };
@@ -35,15 +36,14 @@ const TEAM_TASKS = (Object.keys(PRACTICE) as BankExam[]).flatMap(exam =>
 );
 
 const SOURCE_TASKS = imported.flatMap((data): BankTask[] => {
-  const { exam, id, number, topic, statementMd, answer, solutionMd, code } = data;
+  const { exam, id, number, topic, statementMd, answer, solutionMd, code, kes } = data;
   if (exam !== 'oge' && exam !== 'ege_prof' && exam !== 'ege_base') return [];
   if (!bankNumbers(exam).includes(number) || !/^[0-9A-F]{6}$/.test(code)) return [];
-  return [{ id, exam, examType: exam, subject: 'math', number, topic, statementMd, answer, solutionMd, code }];
+  return [{ id, exam, examType: exam, subject: 'math', number, topic, statementMd, answer, solutionMd, code, kes }];
 });
 
 const BANK = [...SOURCE_TASKS, ...TEAM_TASKS].sort((a, b) => a.number - b.number);
-const normalize = (text: string): string => text.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
-const searchIndex = BANK.map(task => normalize([task.code, task.topic, task.statementMd, task.code ? 'ФИПИ' : 'Тренировка'].join(' ')));
+const searchIndex = BANK.map(catalogTaskSearchText);
 
 export interface BankFilters {
   subject: BankSubject;
@@ -54,7 +54,9 @@ export interface BankFilters {
 
 /** Поиск по всем словам запроса, включая шестизначный код с символом #. */
 export function filterBankTasks({ subject, exam, number, query = '' }: BankFilters): BankTask[] {
-  const words = normalize(query.replace(/#/g, '')).split(/\s+/).filter(Boolean);
+  const kes = catalogKesQuery(query);
+  const words = catalogSearchText(query.replace(/#/g, '')).split(/\s+/).filter(Boolean);
   return BANK.filter((task, index) => task.subject === subject && task.exam === exam
-    && (number == null || task.number === number) && words.every(word => searchIndex[index].includes(word)));
+    && (number == null || task.number === number)
+    && (kes ? task.kes?.some(tag => tag.code === kes) : words.every(word => searchIndex[index].includes(word))));
 }

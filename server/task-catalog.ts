@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { SUBJECTS } from '../src/task-element';
 import { isTaskIllustrations, TASK_ILLUSTRATION_DATA } from '../src/task-illustration';
-import { BANK_EXAMS, catalogSearchText, type CatalogPage, type CatalogTask, type CatalogTaskFields, type CatalogSubject } from '../shared/task-catalog';
+import { BANK_EXAMS, catalogKesQuery, catalogSearchText, catalogTaskSearchText, type CatalogKesTag, type CatalogPage, type CatalogTask, type CatalogTaskFields, type CatalogSubject } from '../shared/task-catalog';
 import type { Db } from './db';
 import { HttpError, type Ctx, type Router } from './router';
 
@@ -12,11 +12,13 @@ const FROM = 'FROM catalog_tasks t JOIN catalog_subjects p ON p.id = t.subject_i
 const COLUMNS = `t.id, t.subject_id AS subjectId, t.exam, t.number, t.topic, t.statement AS statementMd,
   t.answer, t.solution AS solutionMd, t.code, t.source_url AS sourceUrl, t.published,
   p.name AS subjectName, p.board_subject AS boardSubject,
-  json_array_length(t.illustrations) AS imageCount`;
-type TaskRow = Omit<CatalogTask, 'published' | 'illustrations'> & { published: number; imageJson?: string };
+  json_array_length(t.illustrations) AS imageCount, t.kes AS kesJson`;
+type TaskRow = Omit<CatalogTask, 'published' | 'illustrations' | 'kes'> & { published: number; imageJson?: string; kesJson: string };
 
-function view({ imageJson, published, ...task }: TaskRow): CatalogTask {
-  return { ...task, published: published === 1, ...(imageJson === undefined ? {} : { illustrations: JSON.parse(imageJson) }) };
+function view({ imageJson, kesJson, published, ...task }: TaskRow): CatalogTask {
+  const kes: CatalogKesTag[] = JSON.parse(kesJson);
+  return { ...task, published: published === 1, ...(kes.length ? { kes } : {}),
+    ...(imageJson === undefined ? {} : { illustrations: JSON.parse(imageJson) }) };
 }
 
 function subjects(db: Db, publicOnly: boolean): CatalogSubject[] {
@@ -57,9 +59,15 @@ function list({ app: { db }, query }: Ctx, publicOnly: boolean): CatalogPage {
     conditions.push('t.number = ?');
     params.push(Number(number));
   }
-  for (const word of catalogSearchText(q.replace(/#/g, '')).split(/\s+/).filter(Boolean)) {
-    conditions.push("instr(t.search_text || ' ' || p.name_key, ?) > 0");
-    params.push(word);
+  const kes = catalogKesQuery(q);
+  if (kes) {
+    conditions.push("EXISTS (SELECT 1 FROM json_each(t.kes) AS tag WHERE json_extract(tag.value, '$.code') = ?)");
+    params.push(kes);
+  } else {
+    for (const word of catalogSearchText(q.replace(/#/g, '')).split(/\s+/).filter(Boolean)) {
+      conditions.push("instr(t.search_text || ' ' || p.name_key, ?) > 0");
+      params.push(word);
+    }
   }
   const size = 24;
   const rows = db.prepare(`SELECT ${COLUMNS} ${FROM} ${where()}
@@ -89,6 +97,18 @@ function source(value: unknown): string {
   throw new HttpError(400, 'bad-catalog-task');
 }
 
+function cleanKes(value: unknown): CatalogKesTag[] {
+  if (!Array.isArray(value) || value.length > 30) throw new HttpError(400, 'bad-catalog-task');
+  const tags = new Map<string, CatalogKesTag>();
+  for (const item of value) {
+    const tag = record(item);
+    const code = str(tag.code, 32, true);
+    if (!/^\d+(?:\.\d+)*$/.test(code)) throw new HttpError(400, 'bad-catalog-task');
+    if (!tags.has(code)) tags.set(code, { code, title: str(tag.title, 2000, true) });
+  }
+  return [...tags.values()];
+}
+
 function writeTask(db: Db, raw: unknown, id: string, create: boolean): void {
   const data = record(raw);
   const subjectId = str(data.subjectId, 80, true);
@@ -116,12 +136,16 @@ function writeTask(db: Db, raw: unknown, id: string, create: boolean): void {
     }[mime];
     if (!marker || bytes.toString('base64') !== encoded) throw new HttpError(400, 'bad-catalog-image');
   }
-  const columns = 'subject_id, exam, number, topic, statement, answer, solution, code, source_url, published, illustrations, search_text';
-  const sql = create ? `INSERT INTO catalog_tasks (${columns}, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    : `UPDATE catalog_tasks SET (${columns}) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE id = ?`;
+  const previous = !create && data.kes === undefined
+    ? db.prepare('SELECT kes FROM catalog_tasks WHERE id = ?').pluck().get(id) as string | undefined
+    : undefined;
+  const kes = data.kes === undefined ? JSON.parse(previous ?? '[]') as CatalogKesTag[] : cleanKes(data.kes);
+  const columns = 'subject_id, exam, number, topic, statement, answer, solution, code, source_url, published, illustrations, search_text, kes';
+  const sql = create ? `INSERT INTO catalog_tasks (${columns}, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    : `UPDATE catalog_tasks SET (${columns}) = (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) WHERE id = ?`;
   const result = db.prepare(sql).run(task.subjectId, task.exam, task.number, task.topic, task.statementMd, task.answer, task.solutionMd,
     task.code, task.sourceUrl, Number(task.published), JSON.stringify(images.map(({ src, width, height, alt }) => ({ src, width, height, alt }))),
-    catalogSearchText([task.code, task.topic, task.statementMd, task.code ? 'ФИПИ' : 'Тренировка'].join(' ')), id);
+    catalogTaskSearchText({ ...task, kes }), JSON.stringify(kes), id);
   if (!result.changes) throw new HttpError(404, 'not-found');
 }
 
@@ -196,7 +220,7 @@ export function registerTaskCatalog(router: Router): void {
           writeTask(db, {
             subjectId, sourceUrl, code, exam: raw.exam, number: raw.number ?? null,
             topic: raw.topic ?? 'ФИПИ #' + code, statementMd: raw.statementMd,
-            answer: raw.answer ?? '', solutionMd: raw.solutionMd ?? '', illustrations: raw.illustrations, published: false,
+            answer: raw.answer ?? '', solutionMd: raw.solutionMd ?? '', illustrations: raw.illustrations, kes: raw.kes, published: false,
           }, randomUUID(), true);
           imported++;
         } catch (error) {

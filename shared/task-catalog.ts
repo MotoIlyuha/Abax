@@ -10,6 +10,8 @@ export interface CatalogSubject {
 export const BANK_EXAMS = { vpr: 'ВПР', oge: 'ОГЭ', ege_base: 'ЕГЭ | База', ege_prof: 'ЕГЭ | Профиль' } as const;
 export type CatalogExam = keyof typeof BANK_EXAMS;
 
+export interface CatalogKesTag { code: string; title: string }
+
 export interface CatalogTaskFields {
   subjectId: string;
   exam: CatalogExam;
@@ -21,6 +23,7 @@ export interface CatalogTaskFields {
   code: string;
   sourceUrl: string;
   published: boolean;
+  kes?: CatalogKesTag[];
 }
 
 export interface CatalogTask extends CatalogTaskFields {
@@ -45,3 +48,14 @@ export function catalogSourceLabel(task: Pick<CatalogTask, 'code' | 'sourceUrl'>
 }
 
 export const catalogSearchText = (text: string): string => text.toLocaleLowerCase('ru').replace(/ё/g, 'е').trim();
+
+export function catalogTaskSearchText(task: { code?: string; topic: string; statementMd: string; kes?: CatalogKesTag[] }): string {
+  return catalogSearchText([
+    task.code, task.topic, task.statementMd, task.code ? 'ФИПИ' : 'Тренировка',
+    ...(task.kes?.length ? ['КЭС', ...task.kes.map(tag => tag.code + ' ' + tag.title)] : []),
+  ].join(' '));
+}
+
+export function catalogKesQuery(query: string): string | undefined {
+  return /^кэс\s+(\d+(?:\.\d+)*)$/u.exec(catalogSearchText(query))?.[1];
+}

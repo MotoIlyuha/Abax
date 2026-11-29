@@ -70,3 +70,11 @@ export function migrateCatalogTaskSubjects(db: Db): void {
   `);
   indexCatalogTasks(db);
 }
+
+export function migrateCatalogKes(db: Db): void {
+  db.exec("ALTER TABLE catalog_tasks ADD COLUMN kes TEXT NOT NULL DEFAULT '[]'");
+  const update = db.prepare("UPDATE catalog_tasks SET kes = ?, search_text = search_text || ' ' || ? WHERE id = ? AND code = ? AND source_url = ?");
+  for (const { id, code, url, kes } of imported) {
+    update.run(JSON.stringify(kes), catalogSearchText('КЭС ' + kes.map(tag => tag.code + ' ' + tag.title).join(' ')), id, code, url);
+  }
+}

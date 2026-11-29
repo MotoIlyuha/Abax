@@ -6629,9 +6629,11 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
   overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent;
 }
 .task-bank-card {
+  --fg: #202631; --fg-secondary: #525d6b; --muted: #636e7b; --border: #dce2e9; --panel: #f6f8fa;
   display: grid; gap: 6px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 12px;
-  background: var(--surface-sunken);
+  background: #fff; color: var(--fg); color-scheme: light;
 }
+.task-bank-card[hidden] { display: none; }
 .task-bank-card-head, .task-bank-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .task-bank-number {
   padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--fg);
@@ -6662,6 +6664,27 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 }
 .task-bank-add:hover, .task-bank-answer summary:hover { background: var(--accent-soft); }
 .task-bank-empty { padding: 12px; color: var(--muted); text-align: center; }
+
+.task-statement-fold, .task-statement-viewport { min-width: 0; }
+.task-statement-viewport.is-collapsed { position: relative; max-height: var(--task-statement-height); overflow: clip; }
+.task-statement-viewport.is-collapsed::after {
+  content: ''; position: absolute; inset: auto 0 0; height: 46px;
+  background: linear-gradient(transparent, #fff); pointer-events: none;
+}
+.task-statement-toggle {
+  display: block; min-height: 32px; margin: 2px auto 0; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--fg); font: inherit;
+  font-size: 12px; font-weight: 650; cursor: pointer;
+}
+.task-statement-toggle[hidden] { display: none; }
+.task-statement-toggle:hover { background: var(--panel); }
+
+.task-bank-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.task-bank-tag.task-bank-pill {
+  height: auto; max-width: 100%; min-height: 24px; padding: 3px 7px;
+  background: var(--panel); color: var(--fg-secondary); text-align: left; white-space: normal; overflow-wrap: anywhere;
+}
+.task-bank-tag.task-bank-pill:hover { background: #eaf0f6; }
 
 /* Баннер аналитики: иллюстрация и анимация выбора. */
 .analytics-top { display:flex; align-items:center; gap:14px; }

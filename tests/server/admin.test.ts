@@ -295,7 +295,7 @@ it('миграция V9 сохраняет старые тарифы, платё
     } finally { old.close(); }
     const migrated = openDb(path);
     try {
-      expect(migrated.pragma('user_version', { simple: true })).toBe(14);
+      expect(migrated.pragma('user_version', { simple: true })).toBe(15);
       expect(migrated.pragma('integrity_check', { simple: true })).toBe('ok');
       expect(migrated.prepare('SELECT plan, plan_expires_at FROM users').get()).toEqual({ plan: 'pro', plan_expires_at: null });
       expect(migrated.prepare('SELECT status, resolved_at FROM payments').get()).toEqual({ status: 'paid', resolved_at: null });
@@ -339,7 +339,7 @@ describe('Каталог заданий', () => {
 
       migrate(db);
       migrate(db);
-      expect(db.pragma('user_version', { simple: true })).toBe(14);
+      expect(db.pragma('user_version', { simple: true })).toBe(15);
       expect(db.pragma('foreign_key_check')).toEqual([]);
       expect(db.prepare('SELECT id, subject_id, number, answer, published FROM catalog_tasks ORDER BY id').all()).toEqual([
         { id: 'draft', subject_id: 'physics', number: null, answer: '', published: 0 },
@@ -386,14 +386,24 @@ describe('Каталог заданий', () => {
     const path = '/api/admin/task-catalog';
     const demo = await call(app, 'GET', '/api/task-catalog/tasks/demo%3Aoge%3A2026%3A15');
     const card = { exam: 'oge', code: 'A0A0A0', url: 'https://oge.fipi.ru/bank/?qid=A0A0A0',
-      statementMd: 'Найдите площадь', needsImage: true, illustrations: demo.body.illustrations };
+      statementMd: 'Найдите площадь', needsImage: true, illustrations: demo.body.illustrations,
+      kes: [{ code: '7.3', title: 'Многоугольники' }] };
     const load = (items: unknown[]) => adminCall(app, 'POST', path + '/import', { subjectId: 'math', items }, cookie);
     expect(await load([card, { ...card, code: 'A0A0A1', illustrations: [] }]))
       .toMatchObject({ status: 400, body: { error: 'bad-catalog-image', row: 2 } });
     expect((await load([card])).body).toEqual({ imported: 1, skipped: 0 });
     expect((await load([card])).body).toEqual({ imported: 0, skipped: 1 });
     const drafts = await adminCall(app, 'GET', path + '/tasks?published=0&q=A0A0A0', undefined, cookie);
-    expect(drafts.body.items).toMatchObject([{ published: false, number: null, imageCount: 1 }]);
+    expect(drafts.body.items).toMatchObject([{ published: false, number: null, imageCount: 1, kes: card.kes }]);
     expect((await call(app, 'GET', '/api/task-catalog/tasks?q=A0A0A0')).body.items).toEqual([]);
+    const { id } = drafts.body.items[0];
+    const change = { ...drafts.body.items[0], kes: undefined, number: 15, answer: '9', published: true };
+    expect(await adminCall(app, 'PUT', path + '/tasks/' + id, change, cookie)).toMatchObject({ status: 200, body: { kes: card.kes } });
+    for (const q of ['многоугольники', 'КЭС 7.3']) {
+      const result = await call(app, 'GET', '/api/task-catalog/tasks?' + new URLSearchParams({ q }));
+      expect(result.body.items).toMatchObject([{ id, kes: card.kes }]);
+    }
+    const seed = await call(app, 'GET', '/api/task-catalog/tasks?' + new URLSearchParams({ q: 'КЭС 7' }));
+    expect(seed.body.items.map((task: { code: string }) => task.code)).toEqual(['426640', '45B944']);
   });
 });
