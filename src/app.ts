@@ -1,3 +1,6 @@
+import { tableUI, fitTableText } from './table-ui';
+import { readTableClipboard, writeTableClipboard, pasteRange, wholeTable } from './table-clipboard';
+import { changeCells } from './table';
 import { openOnboarding } from './onboarding';
 import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
@@ -3346,7 +3349,19 @@ function wireImageInput(): void {
     const sel = window.getSelection();
     if (sel && !sel.isCollapsed) return;
     if (cut && !canEditBoard()) return;
-    if (copySelection(e.clipboardData, cut)) e.preventDefault();
+    const active = tableUI?.table;
+    if (active && e.clipboardData) {
+      if (!canCopyCurrentBoard()) return;
+      writeTableClipboard(e.clipboardData, active, tableUI.range, true);
+      if (cut) tableUI.write(changeCells(active, tableUI.range, c => ({ ...c, text: '', runs: undefined })));
+      e.preventDefault();
+      return;
+    }
+    const single = state.selection.size === 1 ? state.board.elements.find(el => state.selection.has(el.id)) : null;
+    if (copySelection(e.clipboardData, cut)) {
+      if (single?.type === 'table' && e.clipboardData) writeTableClipboard(e.clipboardData, single, wholeTable(single), false);
+      e.preventDefault();
+    }
   };
   document.addEventListener('copy', e => copyOrCut(e, false));
   document.addEventListener('cut', e => copyOrCut(e, true));
@@ -3354,6 +3369,34 @@ function wireImageInput(): void {
     if (!boardClipboardEvent(e) || !canEditBoard()) return;
     // скопированное на доске важнее картинки: системный буфер хранит последнее копирование
     if (pasteFromSystem(e.clipboardData, viewRect())) { e.preventDefault(); return; }
+    if (e.clipboardData) {
+      try {
+        const active = tableUI?.table;
+        const source = readTableClipboard(e.clipboardData, !!active, uid);
+        if (source) {
+          e.preventDefault();
+          if (active) {
+            const { next, dest } = pasteRange(active, tableUI.range, source, uid);
+            const fitted = fitTableText(next, dest);
+            tableUI.write(fitted);
+            tableUI.activate(fitted, dest);
+          } else {
+            const v = viewRect(), cam = state.camera;
+            const table = fitTableText({ ...source, id: uid(),
+              x: state.hover ? cam.x + state.hover.x / cam.zoom : (v.x0 + v.x1) / 2,
+              y: state.hover ? cam.y + state.hover.y / cam.zoom : (v.y0 + v.y1) / 2 }, wholeTable(source));
+            addElement(table);
+            selectInserted(table.id);
+            tableUI.activate(table);
+          }
+          return;
+        }
+      } catch (err) {
+        e.preventDefault();
+        showToast(err instanceof Error ? err.message : 'Не удалось вставить таблицу');
+        return;
+      }
+    }
     for (const it of e.clipboardData?.items ?? []) {
       if (it.kind === 'file' && it.type.startsWith('image/')) {
         const f = it.getAsFile();
