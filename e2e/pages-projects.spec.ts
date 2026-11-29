@@ -1,6 +1,12 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, newProject, test } from './fixtures';
 
+/** Для сценариев прокрутки нужен список длиннее ограничения бесплатной доски. */
+async function allowLongPageList(page: Page): Promise<void> {
+  await page.evaluate(() => localStorage.setItem('doska.enforceLimits', '0'));
+  await page.reload();
+}
+
 /** Ответ на следующий confirm(). */
 function onConfirm(page: Page, accept: boolean): Promise<string> {
   return new Promise(resolve => page.once('dialog', d => {
@@ -264,6 +270,7 @@ test.describe('страницы проекта', () => {
   });
 
   test('много страниц: список прокручивается колёсиком', async ({ board, page }) => {
+    await allowLongPageList(page);
     for (let i = 0; i < 9; i++) await board.addPage();
     const list = page.locator('#pages-list');
     await board.settled();
@@ -282,6 +289,7 @@ test.describe('страницы проекта', () => {
   });
 
   test('панель инструментов внизу: кнопка страниц слева вверху, список колонкой, кнопка не двигается', async ({ board, page }) => {
+    await allowLongPageList(page);
     await board.loadToolbarPosition('bottom');
     const dock = page.locator('#pages-dock');
     await expect(dock).toHaveAttribute('data-side', 'top');

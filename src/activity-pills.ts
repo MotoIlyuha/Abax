@@ -1,6 +1,5 @@
 import { DEFAULT_CURSOR_ID } from './cursors';
-import { pushNotice, type NoticeIcon, type NoticeInput, type NoticeUser } from './notify-center';
-import { hideStackNotice } from './notify-stack';
+import { dismissNoticePreview, pushNotice, type NoticeIcon, type NoticeInput, type NoticeUser } from './notify-center';
 
 // Уведомления комнаты (бывшие Activity Pills, SPEC_NIGHT5 §5) — теперь уведомления центра (src/notify-center.ts)
 // в стопке под кнопкой «Чат и уведомления» (src/notify-stack.ts, SPEC_CHAT §2, §4). Здесь — обёртка совместимости
@@ -40,7 +39,7 @@ export function pillToNotice(opts: PillOptions): NoticeInput {
 /** Показать уведомление по старым опциям; возвращает функцию, убирающую его из стопки раньше времени. */
 export function showPill(opts: PillOptions): () => void {
   const n = pushNotice(pillToNotice(opts));
-  return () => hideStackNotice(n.id);
+  return () => dismissNoticePreview(n.id);
 }
 
 // ----- События из смены состава участников -----

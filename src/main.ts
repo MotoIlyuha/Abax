@@ -2,7 +2,7 @@ import './style.css';
 import { appHref, launchesTutor } from './tutor-launch';
 import { initRenderer, requestRender } from './renderer';
 import { initController } from './controller';
-import { initApp, importPdfFromDataUrl, openAllSettings, saveNow, deleteProjectForQuota } from './app';
+import { initApp, importPdfFromDataUrl, openAllSettings, saveNow, deleteProjectForQuota, quotaProjectCard } from './app';
 import { state, openProject, blankProject, projectMeta, onChange, undo, redo } from './state';
 import { storage, setStorage } from './storage';
 import { startCollab, connectCollab, netStorage, closedNotice, showCollabNotice, relayNotice, type CollabClosedDetail } from './collab';
@@ -138,6 +138,7 @@ async function boot(): Promise<void> {
     onProjectQuota: snapshot => quotaDialog?.update(snapshot),
   });
   const quotaDialog = !viewRoute && cloud ? createProjectQuotaDialog({
+    renderCard: quotaProjectCard,
     load: id => state.project.id === id ? Promise.resolve(state.project) : cloud.load(id),
     remove: deleteProjectForQuota,
     sync: () => cloud.syncProjectQuota(),

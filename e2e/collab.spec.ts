@@ -17,7 +17,9 @@ test.describe('совместная работа', () => {
     expect(await guest.board.count('shape')).toBe(1);
     await expect(guest.page.locator('body')).toHaveClass(/collab-guest/);
     await expect(guest.page.locator('body')).toHaveClass(/readonly-mode/);
-    await expect(guest.page.locator('#toolbar')).toBeHidden();
+    const toolbar = guest.page.locator('#toolbar');
+    await expect(toolbar.locator('[data-readonly-comment]')).toBeVisible();
+    await expect(toolbar.locator('[data-tool="pen"]')).toBeHidden();
     for (const id of ['btn-home', 'btn-import', 'btn-image', 'btn-share']) {
       await expect(guest.page.locator(`#${id}`)).toBeHidden();
     }

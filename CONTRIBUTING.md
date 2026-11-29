@@ -10,7 +10,7 @@
 
 - `npm run typecheck` и `npm run typecheck:tests` проверяют типы.
 - `npm test` запускает модульные и серверные тесты.
-- `npm run check:boundaries` проверяет разрешённые импорты сервером клиентских модулей.
+- `npm run check:boundaries` проверяет разрешённые импорты сервера и циклы локальных импортов исполняемого кода клиента.
 - `npm run format:check` проверяет формат файлов, уже включённых в постепенный переход на Prettier. Для их исправления используйте `npm run format`.
 - `npm run test:e2e` запускает браузерные сценарии. Перед первым запуском установите Chromium командой `npx playwright install chromium`. Для изменённой функции можно указать её spec-файл после `npm run test:e2e --`.
 - `npm run storybook` открывает пилотный каталог компонентов; `npm run build-storybook` проверяет его сборку.

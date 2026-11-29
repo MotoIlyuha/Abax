@@ -57,12 +57,30 @@ let seq = 0;
 /** «Не беспокоить», если localStorage недоступен. */
 let dndMemory = false;
 const subs = new Set<(ev: NoticeEvent) => void>();
+type NoticePreviewEvent = { type: 'dismiss'; id: string } | { type: 'reset' };
+const previewSubs = new Set<(event: NoticePreviewEvent) => void>();
 
-function emit(ev: NoticeEvent): void {
-  for (const fn of [...subs]) {
+function publish<T>(listeners: Set<(event: T) => void>, event: T): void {
+  for (const fn of [...listeners]) {
     // ошибка в интерфейсе уведомлений не должна ломать того, кто сообщил о событии (обработчик комнаты)
-    try { fn(ev); } catch (e) { console.error(e); }
+    try { fn(event); } catch (e) { console.error(e); }
   }
+}
+
+function emit(event: NoticeEvent): void { publish(subs, event); }
+
+/** Управление превью без изменения списка уведомлений и статуса прочтения. */
+export function onNoticePreview(fn: (event: NoticePreviewEvent) => void): () => void {
+  previewSubs.add(fn);
+  return () => { previewSubs.delete(fn); };
+}
+
+export function dismissNoticePreview(id: string): void {
+  publish(previewSubs, { type: 'dismiss', id });
+}
+
+export function resetNoticePreviews(): void {
+  publish(previewSubs, { type: 'reset' });
 }
 
 /** Новое уведомление; возвращает его запись (id, время, прочитано ли). */

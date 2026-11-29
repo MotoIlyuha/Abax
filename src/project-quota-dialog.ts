@@ -1,11 +1,12 @@
 import type { ProjectQuotaEntry, ProjectQuotaSnapshot } from './cloud-sync';
 import { closePlansDialog, onPlansDialogClose, openPlansDialog, plansDialogOpen } from './plans-dialog';
 import { renderSubscriptionSettings } from './subscription-settings';
-import { quotaProjectCard } from './app';
+import type { QuotaCard } from './board-projects';
 import { createQuotaBoardFrame } from './quota-board-view';
-import type { Project } from './types';
+import type { Project, ProjectMeta } from './types';
 
 interface QuotaActions {
+  renderCard(meta: ProjectMeta, options: QuotaCard): HTMLElement;
   load(id: string): Promise<Project | null>;
   remove(id: string): Promise<void>;
   sync(): Promise<boolean>;
@@ -178,7 +179,7 @@ export function createProjectQuotaDialog(actions: QuotaActions) {
       for (const target of content.querySelectorAll('.pq-drop-target')) target.classList.remove('pq-drop-target');
     });
     const data = loadCard(entry);
-    const cardOf = () => quotaProjectCard(entry.meta, {
+    const cardOf = () => actions.renderCard(entry.meta, {
       project: data.project ?? null,
       failed: data.project === null,
       positions,

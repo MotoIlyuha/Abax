@@ -20,7 +20,7 @@
 - `npm run typecheck` — проверка типов фронтенда (`tsconfig.json`)
 - `npm run typecheck:tests` — проверка типов тестов (`tsconfig.test.json`)
 - `npm test` — все unit и серверные тесты (Vitest)
-- `npm run check:boundaries` — граница прямых импортов сервера
+- `npm run check:boundaries` — граница прямых импортов сервера и отсутствие циклов в локальных импортах исполняемого кода `src/`
 - `npm run format:check` — формат файлов, подключённых к Prettier
 
 Задача НЕ считается выполненной, если какая-либо из этих проверок завершается с ошибкой. Сквозные тесты (`npm run test:e2e`, Playwright) — на последней задаче ночи и для затронутых спеков.

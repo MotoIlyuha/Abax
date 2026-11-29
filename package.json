@@ -29,8 +29,8 @@
     "server:plan": "npm run server:build && node dist-server/plan-cli.mjs",
     "server:promo": "npm run server:build && node dist-server/promo-cli.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs",
-    "format": "prettier --write .storybook stories scripts/check-boundaries.mjs src/board-preferences.ts src/document-text.ts src/pdf-pages.ts src/render-images.ts src/tool-cursor.ts src/tables/geometry.ts server/tutor-store.ts .prettierrc.json",
-    "format:check": "prettier --check .storybook stories scripts/check-boundaries.mjs src/board-preferences.ts src/document-text.ts src/pdf-pages.ts src/render-images.ts src/tool-cursor.ts src/tables/geometry.ts server/tutor-store.ts .prettierrc.json",
+    "format": "prettier --write .storybook stories scripts/check-boundaries.mjs src/board-preferences.ts src/board-projects.ts src/selection-menus.ts src/document-text.ts src/pdf-pages.ts src/render-images.ts src/tool-cursor.ts src/tables/geometry.ts server/tutor-store.ts .prettierrc.json",
+    "format:check": "prettier --check .storybook stories scripts/check-boundaries.mjs src/board-preferences.ts src/board-projects.ts src/selection-menus.ts src/document-text.ts src/pdf-pages.ts src/render-images.ts src/tool-cursor.ts src/tables/geometry.ts server/tutor-store.ts .prettierrc.json",
     "storybook": "storybook dev -p 6006 --no-open",
     "build-storybook": "storybook build"
   },

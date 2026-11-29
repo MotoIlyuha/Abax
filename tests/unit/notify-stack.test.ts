@@ -4,7 +4,8 @@ import {
 } from '../../src/notify-stack';
 import { initNotifyButton, notifyShownCount } from '../../src/notify-button';
 import { openSidePanel, registerPanelMode, resetSidePanelForTests, sidePanelMode, sidePanelOpen } from '../../src/side-panel';
-import { clearNotices, markRead, notices, pushNotice, setDoNotDisturb, unreadCount, type NoticeIcon } from '../../src/notify-center';
+import { clearNotices, markRead, notices, pushNotice, resetNoticePreviews, setDoNotDisturb, unreadCount, type NoticeIcon } from '../../src/notify-center';
+import { showPill } from '../../src/activity-pills';
 
 const stack = () => document.getElementById('notify-stack') as HTMLElement;
 const btn = () => document.getElementById('btn-notify') as HTMLButtonElement;
@@ -38,6 +39,23 @@ describe('стопка уведомлений («Выкл»: всё сразу)'
     localStorage.clear();
     vi.useRealTimers();
     document.body.className = '';
+  });
+
+  it('по команде из центра скрывает превью, сохраняя записи и счётчик непрочитанных', () => {
+    const dismiss = showPill({ text: 'Временное превью' });
+    pushNotice({ title: 'Остаётся в стопке' });
+
+    dismiss();
+    expect(stackCount()).toBe(1);
+    expect(unreadCount()).toBe(2);
+
+    resetNoticePreviews();
+    expect(stackCount()).toBe(0);
+    expect(stack().hidden).toBe(true);
+    expect(unreadCount()).toBe(2);
+
+    pushNotice({ title: 'Новое превью' });
+    expect(labels()).toEqual(['Новое превью']);
   });
 
   it('новое уведомление - карточка с аватаром участника, значком события и временем; живая область проговаривает', () => {

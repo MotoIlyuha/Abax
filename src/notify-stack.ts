@@ -22,7 +22,7 @@ import { S, clamp, register, step, tune, wake, type Spring } from './motion';
 import { menuMotion, type MenuMotion } from './menu-motion';
 import { CLOSE_ICON } from './icons';
 import { noticeContent, noticeMedia, paintNoticeTime } from './notice-card';
-import { doNotDisturb, markNoticeRead, noticeText, onNotices, type Notice, type NoticeEvent } from './notify-center';
+import { doNotDisturb, markNoticeRead, noticeText, onNoticePreview, onNotices, type Notice, type NoticeEvent } from './notify-center';
 import { notifyAbsorb, notifyButton, setNotifyPending } from './notify-button';
 import { onSidePanel, openSidePanel, sidePanelMode, sidePanelOpen } from './side-panel';
 import { revealChatMessage, setNotifyTab } from './notify-panel';
@@ -999,6 +999,10 @@ export function initNotifyStack(): void {
   if (!subscribed) {
     subscribed = true;
     onNotices(onEvent);
+    onNoticePreview(event => {
+      if (event.type === 'reset') clearNotifyStack();
+      else hideStackNotice(event.id);
+    });
     onSidePanel(s => {
       if (s.open && s.mode === 'notify') hideForPanel();
       else if (s.open && phase === 'shown' && !blocked()) tuck();
@@ -1074,7 +1078,7 @@ export function clearNotifyStack(): void {
 }
 
 /** Убрать из стопки одно уведомление, не помечая прочитанным (обёртка showPill). */
-export function hideStackNotice(id: string): void {
+function hideStackNotice(id: string): void {
   const c = cards.find(x => x.n.id === id);
   if (c) remove(c, 'fade');
 }

@@ -13,10 +13,9 @@ import { setStorage, storage, type BoardsStorage } from './storage';
 import { getApi } from './api-client';
 import { hydrateFromCloud } from './cloud-assets';
 import { diffUsers, showUserEvents } from './activity-pills';
-import { clearNotifyStack } from './notify-stack';
 import { chatReceive, chatReset, setChatAvatarLookup, setChatAvailable, setChatCanWrite, setChatSender } from './collab-chat';
 import type { ChatAttachment } from './room-chat';
-import { clearNotices, pushNotice } from './notify-center';
+import { clearNotices, pushNotice, resetNoticePreviews } from './notify-center';
 import { viewCenter, viewportSize } from './camera-anim';
 import { cancelActiveInteraction } from './interaction';
 import { nearestAvailablePage } from './presence';
@@ -1390,7 +1389,7 @@ export function stopCollab(): void {
   setChatAvatarLookup(null);
   setChatAvailable(false);
   // уведомления — о комнате: с концом совместной работы счётчик и стопка пустеют
-  clearNotifyStack();
+  resetNoticePreviews();
   clearNotices();
   if (allHidden) { allHidden = false; setAllHiddenBanner(false); }
   state.collabRole = null;
