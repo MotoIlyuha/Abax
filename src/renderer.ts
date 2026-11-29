@@ -1219,6 +1219,7 @@ export function drawSelectionPreview(ctx: CanvasRenderingContext2D, el: Element,
 }
 
 function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element): void {
+  if (el.type === 'table' && el.locked) return;
   const hs = elementHandles(el, cam.zoom);
   // у штриха собственных ручек нет — масштабируем за общую рамку
   if (hs.length === 0) { drawBoxHandles(ctx, cam, elementAABB(el)); return; }

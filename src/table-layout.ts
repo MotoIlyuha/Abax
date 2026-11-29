@@ -1,6 +1,5 @@
 import { cellKey, singleCell, type CellRange, type TableBand, type TableEl } from './table';
-import { wrapText } from './geom';
-import { styledSegments } from './text-runs';
+import { tableTextLines } from './table-text';
 
 function edges(start: number, bands: TableBand[]): number[] {
   const result = [start];
@@ -52,34 +51,22 @@ export function drawTable(ctx: CanvasRenderingContext2D, table: TableEl): void {
     if (cell.vertical) { ctx.translate(box.w, 0); ctx.rotate(Math.PI / 2); }
     const w = cell.vertical ? box.h : box.w, h = cell.vertical ? box.w : box.h;
     const size = cell.size || 16, step = size * 1.25;
-    const lines = wrapText(cell.text, size, Math.max(1, w - 16), cell.bold, cell.italic);
+    const lines = tableTextLines(cell, Math.max(1, w - 16));
     let y = cell.valign === 'bottom' ? h - lines.length * step - 8 : cell.valign === 'middle' ? (h - lines.length * step) / 2 : 8;
-    let offset = 0;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    for (const [index, line] of lines.entries()) {
-      const start = cell.text.indexOf(line, offset);
-      const segments = styledSegments({ ...cell, color: cell.color || '#20242a' }, start, start + line.length);
-      const parts = segments.map(s => {
-        const font = (s.style.italic ? 'italic ' : '') + (s.style.bold ? 'bold ' : '') + size + 'px ' + (cell.font || 'sans-serif');
-        ctx.font = font;
-        const text = cell.text.slice(s.from, s.to);
-        return { ...s.style, font, text, width: ctx.measureText(text).width };
-      });
-      const prefix = cell.list === 'number' ? String(index + 1) + '. ' : cell.list === 'bullet' ? '• ' : '';
-      const prefixWidth = ctx.measureText(prefix).width;
-      const width = parts.reduce((n, p) => n + p.width, prefixWidth);
+    for (const { width, parts } of lines) {
       let x = cell.align === 'right' ? w - 8 - width : cell.align === 'center' ? (w - width) / 2 : 8;
-      if (prefix) { ctx.fillStyle = cell.color || '#20242a'; ctx.fillText(prefix, x, y); x += prefixWidth; }
       for (const part of parts) {
         const background = part.background || cell.background;
         if (background) { ctx.fillStyle = background; ctx.fillRect(x, y, part.width, step); }
         ctx.font = part.font;
         ctx.fillStyle = part.color;
         ctx.fillText(part.text, x, y);
+        if (part.underline) ctx.fillRect(x, y + size, part.width, Math.max(1, size / 16));
+        if (part.strike) ctx.fillRect(x, y + size * .55, part.width, Math.max(1, size / 16));
         x += part.width;
       }
-      offset = start + line.length;
       y += step;
     }
     ctx.restore();
