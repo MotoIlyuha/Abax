@@ -35,9 +35,13 @@ async function mockModel(page: Page, answers: Answer[]) {
       window.Worker = function (source: string | URL, options?: WorkerOptions) {
         return options?.name === 'abax-math-recognition' ? new fakeWorker() : new WorkerImpl(source, options);
       } as unknown as typeof Worker;
+      let installed = true;
       Object.assign(window, {
         doskaAPI: {
-          mathModelStatus: async () => true,
+          mathModelStatus: async () => installed,
+          mathModelRemove: async () => {
+            installed = false;
+          },
           mathModelFile: async (index: number) => new ArrayBuffer(files[index].size),
           mathModelWasm: async () => new ArrayBuffer(1),
           copyText: async (value: string) => {
@@ -55,6 +59,9 @@ async function mockModel(page: Page, answers: Answer[]) {
 
 async function activate(page: Page) {
   await page.locator('.tool[data-tool="handwrittenMath"]').click();
+  const handwriting = page.getByRole('button', { name: /Рукописный ввод/ });
+  await expect(handwriting.getByText('Доступно офлайн')).toBeVisible();
+  await handwriting.click();
   await expect(page.getByText('Запуск модели…')).toBeHidden();
 }
 const controls = (page: Page) => page.locator('.math-input-panel');
@@ -133,14 +140,16 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(original.w).toBeGreaterThan(moved.w);
   expect(original.strokes).toEqual(initial.strokes);
 
-  await board.quickMenu.getByText('Редактировать').click();
+  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
+  await board.quickMenu.getByRole('button', { name: 'Редактировать от руки' }).click();
   await expect(panel.locator('img')).toHaveAttribute('alt', '(1)/(2)');
   await panel.getByRole('button', { name: 'Очистить' }).click();
   await expect(panel.getByRole('button', { name: 'Преобразовать' })).toBeDisabled();
   await panel.getByRole('button', { name: 'Отмена' }).click();
   expect(await board.elements()).toEqual([original]);
 
-  await board.quickMenu.getByText('Редактировать').click();
+  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
+  await board.quickMenu.getByRole('button', { name: 'Редактировать от руки' }).click();
   await board.drag(
     [
       { x: 680, y: 360 },
@@ -161,6 +170,49 @@ test('штрихи, превью, копирование, экспорт, пов
   await page.reload();
   await board.ready();
   expect(await board.elements()).toEqual([updated]);
+});
+
+test('клавиатурная правка отключает устаревшие штрихи, удаление модели сохраняет формулу', async ({ page }) => {
+  const board = new Board(page);
+  await board.open('/', null);
+  await mockModel(page, [{ latex: 'x^2' }]);
+  await activate(page);
+  await board.drag([
+    { x: 480, y: 300 },
+    { x: 520, y: 325 },
+  ]);
+  await controls(page).getByRole('button', { name: 'Преобразовать' }).click();
+  const [original] = await board.elements();
+  expect(original.strokes).toHaveLength(1);
+
+  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
+  await board.quickMenu.getByRole('button', { name: 'Редактировать с клавиатуры' }).click();
+  const editor = page.getByRole('region', { name: 'Редактор формулы' });
+  await expect(editor.locator('img')).toHaveAttribute('alt', original.math);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('2+3');
+  await expect(editor.locator('img')).toHaveAttribute('alt', '2+3');
+  await editor.getByRole('button', { name: 'Сохранить' }).click();
+  const [updated] = await board.elements();
+  expect(updated).toMatchObject({ id: original.id, source: 'handwritten', latex: '2+3' });
+  expect(updated.strokes).toBeUndefined();
+  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
+  await expect(board.quickMenu.getByRole('button', { name: 'Редактировать от руки' })).toBeDisabled();
+
+  await page.locator('#btn-undo').click();
+  expect(await board.elements()).toEqual([original]);
+  await page.keyboard.press('Control+Comma');
+  const settings = page.locator('#settings-dialog');
+  await settings.getByRole('button', { name: 'Распознавание формул' }).click();
+  const remove = settings.getByRole('button', { name: 'Удалить модель' });
+  await expect(settings.getByText('Модель готова к распознаванию')).toBeVisible();
+  await remove.click();
+  await settings.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(settings.getByText('Модель готова к распознаванию')).toBeVisible();
+  await remove.click();
+  await settings.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(settings.getByText('Модель не скачана')).toBeVisible();
+  expect(await board.elements()).toEqual([original]);
 });
 
 test.describe('формула на сенсорном экране', () => {

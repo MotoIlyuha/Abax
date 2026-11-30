@@ -596,11 +596,21 @@ function syncStyleFromSelection(): void {
   if (opacities.size === 1) setOpacityOf(state.style, inked[0].opacity ?? 1);
 }
 
+let formulaToolPicker: ((anchor?: HTMLElement) => void) | undefined;
+
+export function registerFormulaToolPicker(open: (anchor?: HTMLElement) => void): void {
+  formulaToolPicker = open;
+}
+
 /**
  * Выбор инструмента на панели или клавишей: выделение снимается. Само «Задание» — кнопка, а не режим,
  * поэтому выделение не трогает. Программные переключения (после вставки и т. п.) идут через setTool.
  */
-export function pickTool(tool: ToolId): void {
+export function pickTool(tool: ToolId, anchor?: HTMLElement): void {
+  if (tool === 'handwrittenMath' && formulaToolPicker) {
+    formulaToolPicker(anchor);
+    return;
+  }
   if (tool !== state.tool && tool !== 'task' && state.selection.size > 0) setSelection([]);
   setTool(tool);
 }

@@ -14,11 +14,13 @@ import {
 import { clamp, reduceMotion, S, step, type Spring } from '../motion';
 import { MAX_MATH_POINTS, MAX_MATH_STROKES, inkBounds, mathInkPoint } from './data';
 import { mathLayer } from './layer';
+import type { ModelStatus } from './local-model';
 import { createMathRecognition, type MathPreview } from './recognition';
 import type { MathPicture } from './typeset';
 
 interface InputOptions {
   canEdit: () => boolean;
+  keyboardActive: () => boolean;
   requestRender: () => void;
   picture: (latex: string, color: string) => { promise: Promise<MathPicture> };
 }
@@ -57,8 +59,10 @@ export function editHandwrittenMath(el: MathEl): void {
 function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const local = () => import('./local-model');
   let session: Session | undefined;
-  let model: 'unknown' | 'missing' | 'loading' | 'ready' | 'error' = 'unknown';
-  let progress = 0;
+  let model: ModelStatus = { phase: 'checking' };
+  let modelModule: typeof import('./local-model') | undefined;
+  let observedModel = false;
+  let wasActive = false;
   let animationEl: MathEl | undefined;
   let animationFrame = 0;
   const recognition = createMathRecognition<MathPicture>(
@@ -94,19 +98,68 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const convert = button('Преобразовать', () => commit());
   convert.className = 'math-convert';
   const cancel = button('Отмена', () => cancelTool());
-  const download = button('Скачать модель', () => void startModel(true));
+  const download = button('Повторить загрузку', () => void startModel(true));
   const retry = button('Повторить', () => schedule());
-  actions.append(clear, retry, download, convert, cancel);
+  const stop = button('Отменить загрузку', () => {
+    modelModule?.cancelModel();
+    cancelTool();
+  });
+  actions.append(clear, retry, download, stop, convert, cancel);
   panel.append(previewNode, status, actions);
   canvas.parentElement!.append(panel);
 
-  const activeTool = () => state.view === 'board' && state.tool === 'handwrittenMath' && options.canEdit();
+  const setup = document.createElement('section');
+  setup.className = 'math-model-popup';
+  setup.hidden = true;
+  setup.setAttribute('role', 'dialog');
+  setup.setAttribute('aria-labelledby', 'math-model-title');
+  const title = document.createElement('h2');
+  title.id = 'math-model-title';
+  title.textContent = 'Скачать модель распознавания?';
+  const description = document.createElement('p');
+  const offline = document.createElement('p');
+  offline.textContent = 'После скачивания распознавание будет доступно без подключения к интернету.';
+  const size = document.createElement('p');
+  const setupActions = document.createElement('div');
+  setupActions.className = 'math-input-actions';
+  const setupCancel = button('Отмена', () => cancelTool());
+  const setupDownload = button('Скачать', () => void startModel(true));
+  setupDownload.className = 'math-convert';
+  setupActions.append(setupCancel, setupDownload);
+  setup.append(title, description, offline, size, setupActions);
+  document.body.append(setup);
+  setup.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelTool();
+    } else if (event.key === 'Tab') {
+      event.preventDefault();
+      (document.activeElement === setupCancel ? setupDownload : setupCancel).focus();
+    }
+    event.stopPropagation();
+  });
+
+  const activeTool = () =>
+    state.view === 'board' && state.tool === 'handwrittenMath' && !options.keyboardActive() && options.canEdit();
   const stillCurrent = (draft: Session) =>
     state.project.id === draft.project &&
     state.pageId === draft.page &&
     (!draft.original || (state.board.elements.includes(draft.original) && canTouchElement(draft.original)));
 
   function position(cam = state.camera) {
+    if (!setup.hidden) {
+      const toolbar = document.getElementById('toolbar');
+      const anchor = toolbar?.querySelector('[data-tool="handwrittenMath"], [data-tools~="handwrittenMath"]');
+      const rect = anchor?.getBoundingClientRect();
+      const margin = 10;
+      const width = setup.offsetWidth;
+      const height = setup.offsetHeight;
+      const right = rect ? rect.right + margin : (innerWidth - width) / 2;
+      const x = rect && right + width + margin > innerWidth ? rect.left - width - margin : right;
+      const y = rect?.top ?? (innerHeight - height) / 2;
+      setup.style.left = clamp(x, margin, Math.max(margin, innerWidth - width - margin)) + 'px';
+      setup.style.top = clamp(y, margin, Math.max(margin, innerHeight - height - margin)) + 'px';
+    }
     if (panel.hidden) return;
     const bounds = mathLayer.current?.bounds;
     const width = canvas.clientWidth;
@@ -132,9 +185,15 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     const streams = draft ? (draft.active ? [...draft.strokes, draft.active] : draft.strokes) : [];
     const bounds = inkBounds(streams);
     if (!animationEl) mathLayer.current = draft && bounds ? { ...draft, bounds } : null;
-    const canShow =
-      activeTool() &&
-      (bounds !== null || !!draft?.original || model === 'missing' || model === 'loading' || model === 'error');
+    const active = activeTool();
+    const phase = model.phase;
+    const loading = phase === 'downloading' || phase === 'initializing';
+    const showSetup = active && phase === 'missing';
+    if (showSetup === setup.hidden) {
+      setup.hidden = !showSetup;
+      if (showSetup) setupCancel.focus({ preventScroll: true });
+    }
+    const canShow = active && !showSetup && (bounds !== null || !!draft?.original || loading || phase === 'error');
     panel.hidden = !canShow;
     if (canShow) {
       const preview = draft?.preview;
@@ -149,18 +208,19 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       clear.disabled = !bounds;
       clear.hidden = !draft;
       convert.hidden = !draft;
-      download.hidden = model !== 'missing' && model !== 'error';
-      download.textContent = model === 'error' ? 'Повторить загрузку' : 'Скачать модель';
-      retry.hidden = preview?.status !== 'error' || model !== 'ready';
+      download.hidden = phase !== 'error';
+      stop.hidden = !loading;
+      cancel.hidden = loading;
+      retry.hidden = preview?.status !== 'error' || phase !== 'ready';
       const text =
-        model === 'missing'
-          ? 'Скачайте модель (209 МБ), чтобы распознавать формулы на устройстве.'
-          : model === 'loading'
-            ? progress < 1
-              ? 'Загрузка модели: ' + Math.round(progress * 100) + '%'
-              : 'Запуск модели…'
-            : model === 'error'
-              ? 'Не удалось подготовить модель распознавания.'
+        phase === 'downloading'
+          ? model.progress === undefined
+            ? 'Загрузка модели…'
+            : 'Загрузка модели: ' + Math.floor(model.progress * 100) + '%'
+          : phase === 'initializing'
+            ? 'Запуск модели…'
+            : phase === 'error'
+              ? (model.message ?? 'Не удалось подготовить модель распознавания')
               : preview?.status === 'pending'
                 ? 'Распознаём формулу…'
                 : preview?.status === 'error'
@@ -172,49 +232,56 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
                       : '';
       if (status.textContent !== text) status.textContent = text;
       status.hidden = !text;
-      position();
     }
+    position();
     options.requestRender();
   }
 
   async function inspectModel() {
-    if (model !== 'unknown') return;
-    model = 'loading';
-    progress = 1;
     try {
-      if (await (await local()).modelInstalled()) {
-        await startModel(false);
-        return;
+      modelModule ??= await local();
+      if (!observedModel) {
+        observedModel = true;
+        const native = 'doskaAPI' in window;
+        description.textContent =
+          'Для распознавания рукописных формул используется локальная модель. Она будет скачана один раз и сохранена ' +
+          (native ? 'в папке данных Abax.' : 'в локальном хранилище браузера (IndexedDB).');
+        size.textContent =
+          'Размер загрузки: ' +
+          (modelModule.modelBytes / 1_000_000).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) +
+          ' МБ';
+        modelModule.watchModel((next) => {
+          model = next;
+          if (
+            activeTool() &&
+            next.phase === 'ready' &&
+            session &&
+            session.preview.status !== 'ready' &&
+            !session.active
+          )
+            schedule();
+          else refresh();
+        });
       }
-      model = 'missing';
+      const status = await modelModule.inspectModelStorage();
+      if (activeTool() && status.phase === 'stored') await startModel(false);
     } catch {
-      model = 'error';
+      model = { phase: 'error', message: 'Не удалось загрузить средства распознавания' };
+      refresh();
     }
-    refresh();
   }
 
   async function startModel(downloadNeeded: boolean) {
-    model = 'loading';
-    progress = downloadNeeded ? 0 : 1;
-    refresh();
-    try {
-      await (
-        await local()
-      ).prepareModel(downloadNeeded, (value) => {
-        progress = value;
-        refresh();
-      });
-      model = 'ready';
-      if (session?.preview.status !== 'ready' && !session?.active) schedule();
-    } catch {
-      model = 'error';
+    if (!modelModule) {
+      await inspectModel();
+      return;
     }
-    refresh();
+    await modelModule.prepareModel(downloadNeeded).catch(() => {});
   }
 
   function schedule() {
     if (!session) return;
-    if (model !== 'ready') {
+    if (model.phase !== 'ready') {
       session.preview = { status: 'empty' };
       refresh();
       return;
@@ -346,7 +413,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   function begin(point: Pt) {
-    if (!activeTool()) return false;
+    if (!activeTool() || model.phase === 'missing') return false;
     finishAnimation();
     session ??= {
       project: state.project.id,
@@ -426,9 +493,14 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   onChange(() => {
-    if (session && (!activeTool() || !stillCurrent(session))) discard();
-    if (activeTool() && model === 'unknown') void inspectModel();
-    if (!panel.hidden && !activeTool()) refresh();
+    const active = activeTool();
+    if (session && (!active || !stillCurrent(session))) discard();
+    const entered = active && !wasActive;
+    if (active !== wasActive) {
+      wasActive = active;
+      refresh();
+    }
+    if (entered) void inspectModel();
     if (!session || session.original) return;
     const { color, width, opacity = 1 } = state.style;
     const colorChanged = session.color !== color;

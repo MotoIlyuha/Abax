@@ -54,7 +54,7 @@ import {
 import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { RichTextEditor } from './rich-text-editor';
 import type { StylePatch, StyleValue } from './state';
-import { requestRender } from './renderer';
+import { mathPicture, requestRender } from './renderer';
 import { hasBaseSides, SIDES_MAX, SIDES_MIN, solidSides } from './solid';
 import {
   elementAABB,
@@ -77,6 +77,7 @@ import {
 } from './geom';
 import type { MathEl } from './types';
 import { editHandwrittenMath } from './math/input';
+import { editKeyboardMath } from './math/keyboard';
 import { canTouchElement } from './state';
 import { collabActive } from './collab';
 import { type ToolbarGroup, toolDef, toolTip } from './toolbar';
@@ -1351,7 +1352,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         if (dropClickBlocked()) return;
         // откреплённая панель работает как палитра — остаётся открытой, подсветку обновит refresh()
         if (!cp.detached) closePanel(cp);
-        pickTool(id);
+        pickTool(id, cp.detached ? b : (document.getElementById('btn-' + groupId) ?? undefined));
       });
       grid.appendChild(b);
     }
@@ -2693,6 +2694,43 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     return button;
   }
 
+  function mathEditMenu(el: MathEl): HTMLElement {
+    if (el.source === 'keyboard') {
+      const edit = document.createElement('button');
+      edit.type = 'button';
+      edit.className = 'qm-btn qm-math-action';
+      edit.textContent = 'Редактировать';
+      edit.addEventListener('click', () => editKeyboardMath(el));
+      return edit;
+    }
+    const menu = document.createElement('details');
+    menu.className = 'qm-math-copy';
+    const label = document.createElement('summary');
+    label.className = 'qm-btn qm-math-action';
+    label.textContent = 'Редактировать';
+    const list = document.createElement('div');
+    list.className = 'qm-math-formats';
+    const ink = document.createElement('button');
+    ink.type = 'button';
+    ink.textContent = 'Редактировать от руки';
+    ink.disabled = !el.strokes?.length;
+    if (ink.disabled) ink.title = 'Нет штрихов, соответствующих текущей формуле';
+    ink.addEventListener('click', () => {
+      menu.open = false;
+      editHandwrittenMath(el);
+    });
+    const keyboard = document.createElement('button');
+    keyboard.type = 'button';
+    keyboard.textContent = 'Редактировать с клавиатуры';
+    keyboard.addEventListener('click', () => {
+      menu.open = false;
+      editKeyboardMath(el);
+    });
+    list.append(ink, keyboard);
+    menu.append(label, list);
+    return menu;
+  }
+
   function mathCopyMenu(el: MathEl): HTMLDetailsElement {
     const menu = document.createElement('details');
     menu.className = 'qm-math-copy';
@@ -2710,14 +2748,15 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       const option = document.createElement('button');
       option.type = 'button';
       option.textContent = format!;
-      option.disabled = value === undefined;
       option.addEventListener('click', async () => {
-        if (!value || !canCopyCurrentBoard()) return;
+        if (!canCopyCurrentBoard()) return;
         menu.open = false;
         try {
+          const text = value ?? (await mathPicture(el.latex, el.color).promise).mathml;
+          if (!canCopyCurrentBoard()) return;
           const native = (window as unknown as { doskaAPI?: { copyText?: (text: string) => Promise<void> } }).doskaAPI;
-          if (native?.copyText) await native.copyText(value);
-          else await navigator.clipboard.writeText(value);
+          if (native?.copyText) await native.copyText(text);
+          else await navigator.clipboard.writeText(text);
           showToast('Формула скопирована');
         } catch {
           showToast('Не удалось скопировать формулу');
@@ -2754,7 +2793,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     qm.hidden = false;
     qm.textContent = '';
     const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
-    if (formula?.source === 'handwritten' && canCopyCurrentBoard()) qm.append(mathCopyMenu(formula));
+    if (formula && canCopyCurrentBoard()) qm.append(mathCopyMenu(formula));
     // читатель (править доску не может): если автор разрешил — копия картинкой и в чат; реакции и комментарии —
     // кнопками под объектом (src/annot-layer.ts)
     if (!canEditBoard()) {
@@ -2824,14 +2863,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (formula && tp) {
       if (canTouchElement(formula)) {
         qm.append(fontSizeControl(tp));
-        if (formula.source === 'handwritten') {
-          const edit = document.createElement('button');
-          edit.type = 'button';
-          edit.className = 'qm-btn qm-math-action';
-          edit.textContent = 'Редактировать';
-          edit.addEventListener('click', () => editHandwrittenMath(formula));
-          qm.append(edit);
-        }
+        qm.append(mathEditMenu(formula));
       }
     } else if (tp && (textTargets().length > 0 || editingNewText() || editing?.target === 'stikyNote')) {
       if (editing?.target !== 'stikyNote' && !(selEls.length > 0 && selEls.every((e) => e.type === 'stikyNote')))

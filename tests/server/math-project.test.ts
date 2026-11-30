@@ -52,6 +52,7 @@ it('сервер и хаб Electron принимают одинаковые об
   for (const value of [
     formula,
     { ...formula, source: 'keyboard', strokes: undefined },
+    { ...formula, strokes: undefined },
     { ...formula, strokes: [[{ x: 0, y: 0, p: 2 }]] },
     { ...formula, latex: '' },
     { ...formula, w: 0 },

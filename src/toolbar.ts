@@ -24,7 +24,7 @@ export const TOOL_DEFS: ToolDef[] = [
   // стирает часть линии: маленький ластик над разрывом волнистой линии
   { id: 'partEraser', title: 'Ластик для пера и маркера', icon: TOOL_ICONS.partEraser },
   { id: 'text', title: 'Текст', icon: TOOL_ICONS.text },
-  { id: 'handwrittenMath', title: 'Рукописная формула', icon: TOOL_ICONS.handwrittenMath },
+  { id: 'handwrittenMath', title: 'Формула', icon: TOOL_ICONS.handwrittenMath },
   { id: 'table', title: 'Таблица', icon: TOOL_ICONS.table },
   { id: 'stikyNote', title: 'Липкие стикеры', icon: TOOL_ICONS.stikyNote },
   // раздвинуть: всё, что ниже линии, уезжает вниз

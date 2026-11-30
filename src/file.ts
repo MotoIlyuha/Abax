@@ -162,11 +162,10 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     Object.assign(out, fields);
   }
   if (raw.type === 'math') {
-    if (raw.source === 'handwritten') {
-      const strokes = readMathInk(raw.strokes);
-      if (!strokes) return null;
-      out.strokes = strokes;
-    } else {
+    const strokes = raw.source === 'handwritten' ? readMathInk(raw.strokes) : null;
+    if (strokes) out.strokes = strokes;
+    else {
+      if (raw.source === 'handwritten' && raw.strokes !== undefined) return null;
       delete out.strokes;
       delete out.inkWidth;
     }

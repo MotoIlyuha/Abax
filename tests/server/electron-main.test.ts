@@ -521,7 +521,7 @@ describe('preload', () => {
     const [name, api] = fakeElectron.contextBridge.exposeInMainWorld.mock.calls[0];
     expect(name).toBe('doskaAPI');
     expect(Object.keys(api).sort()).toEqual([
-      'appInfo', 'copyImage', 'copyText', 'exportPng', 'list', 'load', 'mathModelFile', 'mathModelStatus', 'mathModelWasm', 'pickImage', 'pickPdf', 'remove', 'save', 'setAppIcon',
+      'appInfo', 'copyImage', 'copyText', 'exportPng', 'list', 'load', 'mathModelCancel', 'mathModelFile', 'mathModelRemove', 'mathModelStatus', 'mathModelStoredBytes', 'mathModelWasm', 'pickImage', 'pickPdf', 'remove', 'save', 'setAppIcon',
       'shareCloudStart', 'shareCloudStop', 'shareOpenTestWindow', 'shareSetRights', 'shareStart', 'shareStatus', 'shareStop',
     ]);
     api.save({ id: 'x' });
@@ -531,6 +531,9 @@ describe('preload', () => {
     api.setAppIcon('data:image/png;base64,AA');
     api.shareCloudStart({ relayUrl: 'wss://r.example' });
     api.shareCloudStop();
+    api.mathModelStoredBytes();
+    api.mathModelCancel();
+    api.mathModelRemove();
     expect(fakeElectron.ipcRenderer.invoke.mock.calls).toEqual([
       ['boards:save', { id: 'x' }],
       ['export:png', { dataUrl: 'data:', name: 'a.png' }],
@@ -539,6 +542,9 @@ describe('preload', () => {
       ['app:setIcon', 'data:image/png;base64,AA'],
       ['share:cloudStart', { relayUrl: 'wss://r.example' }],
       ['share:cloudStop'],
+      ['math-model:stored-bytes'],
+      ['math-model:cancel'],
+      ['math-model:remove'],
     ]);
   });
 });

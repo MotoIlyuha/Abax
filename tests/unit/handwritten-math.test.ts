@@ -3,6 +3,7 @@ import { applyBoardPatch, diffElements } from '../../src/delta';
 import { parseProject, serializeProject } from '../../src/file';
 import { applyHandle, elementAABB, hitTest, translateElement } from '../../src/geom';
 import { inkBounds, mathInkPoint } from '../../src/math/data';
+import { keyboardRevision, mathExpression, parseMathExpression } from '../../src/math/expression';
 import { createMathRecognition, type MathPreview } from '../../src/math/recognition';
 import type { MathEl, Page, Project } from '../../src/types';
 
@@ -67,6 +68,38 @@ describe('рукописная формула', () => {
     const updated = { ...formula, latex: '1+1', math: '1+1', mathml: undefined };
     const patch = { t: 'patch' as const, pageId: page.id, rev: 1, ops: diffElements(page.elements, [updated]) };
     expect(applyBoardPatch(page, patch).elements).toEqual([updated]);
+  });
+
+  it('сохраняет способ создания, положение и оформление, а устаревшие штрихи удаляет', () => {
+    const expression = { latex: 'x+1', math: 'x+1', mathml: '<math><mi>x</mi><mo>+</mo><mn>1</mn></math>' };
+    expect(keyboardRevision(formula, formula, 1)).toBe(formula);
+    const edited = keyboardRevision(formula, expression, 2);
+    expect(edited).toMatchObject({
+      ...expression,
+      id: formula.id,
+      source: 'handwritten',
+      h: formula.h,
+      y: formula.y,
+      rot: formula.rot,
+      color: formula.color,
+      opacity: formula.opacity,
+    });
+    expect(edited.x + edited.w / 2).toBe(formula.x + formula.w / 2);
+    expect(edited.strokes).toBeUndefined();
+    expect(edited.inkWidth).toBeUndefined();
+    const nextProject = { ...project, pages: [{ ...page, elements: [edited] }] };
+    expect(parseProject(JSON.parse(serializeProject(nextProject)))?.pages[0].elements).toEqual([edited]);
+    expect(mathExpression(edited)).toBe(expression.latex);
+    expect(parseMathExpression(edited, (latex) => [latex])).toEqual({
+      latex: expression.latex,
+      expression: [expression.latex],
+    });
+    const error = new Error('Неизвестное выражение');
+    expect(
+      parseMathExpression(edited, () => {
+        throw error;
+      }),
+    ).toEqual({ latex: expression.latex, error });
   });
 
   it('дожидается конца серии штрихов и отбрасывает устаревшие ответы', async () => {

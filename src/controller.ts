@@ -1,11 +1,13 @@
 import { initMathInput } from './math/input';
+import { initMathKeyboard, mathEditorTarget } from './math/keyboard';
+import { createFormulaPicker } from './math/picker';
 import { initTableUI, tableUI } from './tables/ui';
 import { createTable } from './tables/model';
 import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
 import type { Camera, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
 import {
-  state, update, onChange, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
+  state, update, onChange, registerFormulaToolPicker, setTool, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
   addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly,
   bringForward, sendBackward, moveSelectionLayer, expandSelectionWithGroups, groupSelected, ungroupSelected, selectAll, selectInserted, opacityField,
   zoomAtPoint, ZOOM_MAX, ZOOM_MIN, insertCopies, isDraftId, touchProject, canCopyCurrentBoard, canTouchElement,
@@ -68,6 +70,7 @@ const ZOOM_KEYS = new Set(['Equal', 'Minus']);
 type Action = { pid: number } & (
   | { kind: 'draw'; hold?: InkHold }
   | { kind: 'math-ink' }
+  | { kind: 'math-keyboard'; sx: number; sy: number }
   | { kind: 'comment'; sx: number; sy: number; point: { x: number; y: number }; targetId?: string }
   | { kind: 'erase'; pre: Element[]; removed: Element[]; skipped: Set<string>; last: { x: number; y: number } | null }
   | { kind: 'erasePart'; pre: Element[]; changed: boolean; skipped: Set<string>; last: { x: number; y: number } | null }
@@ -118,8 +121,22 @@ export function initController(canvas: HTMLCanvasElement): void {
       syncStylePanelSelection();
     },
   });
-  const mathInput = initMathInput(canvas, { canEdit: canEditBoard, requestRender, picture: mathPicture });
-  onBoardFrame((cam) => mathInput.position(cam));
+  const mathKeyboard = initMathKeyboard(canvas, { canEdit: canEditBoard, picture: mathPicture });
+  const mathInput = initMathInput(canvas, { canEdit: canEditBoard, keyboardActive: mathKeyboard.active, requestRender, picture: mathPicture });
+  const formulaPicker = createFormulaPicker({
+    canEdit: canEditBoard,
+    keyboard: mathKeyboard.activate,
+    handwritten: () => {
+      mathKeyboard.discard();
+      if (state.tool === 'handwrittenMath') update();
+      else setTool('handwrittenMath');
+    },
+  });
+  registerFormulaToolPicker(formulaPicker.open);
+  onBoardFrame((cam) => {
+    mathInput.position(cam);
+    mathKeyboard.position(cam);
+  });
   const pointers = new Map<number, Ptr>();
   let gesture: { dist: number; mx: number; my: number; cam: Camera } | null = null;
   let penDown = false;
@@ -754,6 +771,10 @@ export function initController(canvas: HTMLCanvasElement): void {
         if (canAnnotate()) action = { pid: e.pointerId, kind: 'comment', sx: lp.x, sy: lp.y, point: s, targetId: topHit(s.x, s.y)?.id };
         break;
       case 'handwrittenMath':
+        if (mathKeyboard.active()) {
+          if (!topHit(s.x, s.y)) action = { pid: e.pointerId, kind: 'math-keyboard', sx: lp.x, sy: lp.y };
+          break;
+        }
         if (mathInput.begin({ ...s, p: pressureOf(e) })) action = { pid: e.pointerId, kind: 'math-ink' };
         break;
       case 'pen':
@@ -1301,6 +1322,15 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (touchBlocked && touchPtrs().length === 0) touchBlocked = false;
     if (action && action.pid !== e.pointerId) return;
     const a = action;
+    if (a?.kind === 'math-keyboard') {
+      action = null;
+      const lp = localPos(e);
+      if (e.type === 'pointerup' && Math.hypot(lp.x - a.sx, lp.y - a.sy) <= MOVE_THRESHOLD_PX) {
+        const point = toScene(a.sx, a.sy);
+        mathKeyboard.place(point.x, point.y, e.pointerType === 'touch');
+      }
+      return;
+    }
     if (a?.kind === 'math-ink') {
       action = null;
       if (e.type === 'pointerup') {
@@ -1503,9 +1533,15 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (mathEditorTarget(e.target)) return;
+    if (e.key === 'Escape' && formulaPicker.escape()) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape' && state.tool === 'handwrittenMath' && state.view === 'board' && !settingsDialogOpen()) {
       e.preventDefault();
-      mathInput.cancelTool();
+      if (mathKeyboard.active()) mathKeyboard.cancel();
+      else mathInput.cancelTool();
       return;
     }
     if (isTypingTarget(e.target)) return;
@@ -1693,6 +1729,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   // автор скрыл страницу под гостем (SPEC_NIGHT5 §7): незавершённый жест отменяется без записи в историю
   onCancelInteraction(() => {
     mathInput.discard();
+    mathKeyboard.discard();
     stopAutoPan();
     cancelCameraAnim();
     if (action?.kind === 'draw') clearInkHold(action);

@@ -2,6 +2,8 @@ import { persistStyle, restoreStyle, restoreSettings, persistSettings } from './
 import { documentText } from './document-text';
 import { renderPdfPages } from './pdf-pages';
 import { tableUI, fitTableText } from './tables/ui';
+import { mathEditorTarget, mathKeyboardEditorOpen } from './math/keyboard';
+import { renderMathModelSettings } from './math/model-settings';
 import { readTableClipboard, writeTableClipboard, pasteRange } from './tables/clipboard';
 import { changeCells, wholeTable } from './tables/model';
 import { openOnboarding } from './onboarding';
@@ -439,6 +441,7 @@ export function openAllSettings(section?: string): void {
         };
       },
     },
+    { id: 'math-model', title: 'Распознавание формул', icon: ICONS.pen, render: renderMathModelSettings },
     { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host) },
     {
       id: 'hotkeys',
@@ -900,6 +903,7 @@ export async function pasteImageFromClipboard(): Promise<void> {
 /** Событие буфера обмена относится к доске, а не к полю ввода или окну настроек. */
 function boardClipboardEvent(e: ClipboardEvent): boolean {
   return !e.defaultPrevented && state.view === 'board' && !settingsDialogOpen()
+    && !mathKeyboardEditorOpen()
     && !isTypingField(e.target) && !isTypingField(document.activeElement);
 }
 
@@ -2228,7 +2232,7 @@ function buildToolbar(): void {
         const group = toolbarGroup(groupId);
         if (!group) return;
         const last = lastGroupTool[groupId];
-        pickTool(group.tools.includes(last) ? last : group.tools[0]);
+        pickTool(group.tools.includes(last) ? last : group.tools[0], b);
       };
       let suppressClick = false;
       b.addEventListener('pointerdown', e => {
@@ -2282,7 +2286,7 @@ function buildToolbar(): void {
           if (event.type === 'pointerup' && id) {
             suppressClick = true;
             closePanel(panel);
-            pickTool(id);
+            pickTool(id, b);
           } else if (moved || event.type === 'pointercancel') {
             suppressClick = true;
             closePanel(panel);
@@ -2313,6 +2317,12 @@ function buildToolbar(): void {
       const id = item.id;
       b.dataset.tool = id;
       b.title = toolTip(id);
+      if (id === 'handwrittenMath') {
+        b.setAttribute('aria-label', toolDef(id).title);
+        b.setAttribute('aria-haspopup', 'dialog');
+        b.setAttribute('aria-controls', 'formula-picker');
+        b.setAttribute('aria-expanded', 'false');
+      }
       b.innerHTML = toolDef(id).icon;
       // панель липких стикеров открывается с этим инструментом и встаёт по центру его кнопки
       if (id === 'stikyNote') b.dataset.ctx = 'stikyNote';
@@ -2324,7 +2334,7 @@ function buildToolbar(): void {
       }
       b.addEventListener('click', () => {
         if (dropClickBlocked()) return;
-        pickTool(id);
+        pickTool(id, b);
       });
     }
     tools.appendChild(b);
@@ -2384,7 +2394,7 @@ function syncPresetButtons(tb: HTMLElement): void {
   const kind = presetKind(state.tool);
   const set = state.presets[kind];
   const multi = set.list.length > 1;
-  const title = kind === 'handwrittenMath' ? 'Рукописная формула' : kind === 'pen' ? 'Перо' : kind === 'highlighter' ? 'Маркер' : kind === 'laser' ? 'Указка' : '';
+  const title = kind === 'handwrittenMath' ? 'Формула' : kind === 'pen' ? 'Перо' : kind === 'highlighter' ? 'Маркер' : kind === 'laser' ? 'Указка' : '';
   for (const b of tb.querySelectorAll<HTMLButtonElement>('.style-btn[data-preset]')) {
     const i = Number(b.dataset.preset);
     const preset = set.list[i];
@@ -2794,7 +2804,7 @@ function wireTopbar(): void {
   }
   window.addEventListener('keydown', e => {
     // Esc у открытого окна настроек закрывает только его
-    if (settingsDialogOpen() || eyedropperActive()) return;
+    if (settingsDialogOpen() || eyedropperActive() || mathEditorTarget(e.target)) return;
     if (e.key === 'Escape') {
       // Esc закрывает только верхнее: выделение на доске (см. controller.ts) остаётся до следующего нажатия
       if (!gridMenu().hidden) { e.stopPropagation(); closeGridMenu(); gridButton().focus(); return; }

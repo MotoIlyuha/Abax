@@ -134,11 +134,12 @@ export interface MathEl extends BaseEl {
   rot?: number;
   color: string;
   opacity?: number;
+  /** Способ создания формулы, сохраняется при клавиатурной правке. */
   source: 'handwritten' | 'keyboard';
   latex: string;
   math: string;
   mathml?: string;
-  /** Штрихи в долях рамки до поворота. */
+  /** Актуальные штрихи в долях рамки до поворота. */
   strokes?: Pt[][];
   /** Толщина штриха в долях высоты формулы. */
   inkWidth?: number;
