@@ -3,10 +3,11 @@ import { MAX_GUESTS_LIMIT } from './limits';
 import { isPrincipal } from './access';
 import type { TaskAttempt, CommentMessage, CommentThread, Element, GridMode, Page, PageRight, Project, ProjectPermissions, Pt } from './types';
 import { MAX_AUTHOR_NAME, MAX_COMMENT_TEXT, MAX_REACTION_LEN } from './comments';
-import { EXAM_TYPES, MAX_ATTEMPTS, MAX_DRAFT, SUBJECTS } from './task-element';
+import { EXAM_TYPES, MAX_ATTEMPTS, MAX_DRAFT, SUBJECTS, fipiUrl } from './task-element';
 import { isPageRight, isPlanTier } from './limits';
 import { sanitizeRuns } from './text-runs';
 import { isTaskIllustrations } from './task-illustration';
+import { isTaskBoardContent } from '../shared/task-content';
 
 // Проверка данных на границе: файл, localStorage, сеть. Неизвестные поля сохраняются (проект из
 // более новой версии не теряет данные), поля известных имён с неверным типом отбрасываются.
@@ -89,6 +90,9 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
     opt: {
       title: isStr, solutionMd: isStr, studentDraft: isStr, attempts: Array.isArray, markedHard: isBool, solutionVisibleToStudent: isBool,
       subjectLabel: v => isStr(v) && v.length <= 240, statementImages: isTaskIllustrations,
+      statementContent: isTaskBoardContent, manualReview: isBool, catalogTaskId: v => isStr(v) && v.length <= 160,
+      fipiSource: v => isObj(v) && isStr(v.code) && v.code.length > 0 && v.code.length <= 80
+        && isStr(v.url) && v.url.length <= 2048 && !!fipiUrl(v.url),
       subject: v => SUBJECTS.includes(v as never), answerUnit: isStr, codeSnippet: codeSnippetCheck,
     },
   },

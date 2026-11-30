@@ -1,5 +1,6 @@
 import type { TableEl } from './tables/model';
 import type { TaskIllustration } from './task-illustration';
+import type { TaskBoardContent } from '../shared/task-content';
 
 /** Стереометрические тела (id инструмента совпадает с видом тела). */
 export type SolidKind =
@@ -208,12 +209,16 @@ export interface TaskEl extends BaseEl {
   type: 'task';
   x: number; y: number; w: number; h: number;
   taskId: string;
+  catalogTaskId?: string;
+  fipiSource?: { code: string; url: string };
   examType: TaskExamType;
   topic: string;
   /** Заголовок карточки из банка заданий. */
   title?: string;
   statementMd: string;
   statementImages?: TaskIllustration[];
+  statementContent?: TaskBoardContent;
+  manualReview?: boolean;
   subjectLabel?: string;
   /** Правильный ответ; несколько допустимых — через «|». Ученику не отправляется. */
   answer: string;
@@ -221,7 +226,7 @@ export interface TaskEl extends BaseEl {
   /** Текущий ввод ученика в реальном времени. */
   studentDraft?: string;
   attempts?: TaskAttempt[];
-  /** Помечено репетитором как сложное для повторения. */
+  /** Отметка задания на доске. Имя поля сохранено для совместимости проектов. */
   markedHard?: boolean;
   /** Показывать ли решение ученику. */
   solutionVisibleToStudent?: boolean;

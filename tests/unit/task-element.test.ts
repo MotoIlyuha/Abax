@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   answersMatch, createTaskElement, mergeGuestTask, normalizeAnswer, projectTaskForRole, submitTaskAttempt, taskStatus,
-  toggleTaskHardFlag, updateStudentDraft,
+  taskFipiSource, toggleTaskHardFlag, updateStudentDraft,
 } from '../../src/task-element';
 import { parseProject, sanitizeElement, serializeProject } from '../../src/file';
 import { applyBoardPatch } from '../../src/delta';
@@ -10,6 +10,7 @@ import { elementAABB, hitTest, scaleElement, applyHandle, elementHandles } from 
 import { renderScene } from '../../src/renderer';
 import { blankProject } from '../../src/state';
 import type { Element, TaskEl } from '../../src/types';
+import type { TaskBoardContent } from '../../shared/task-content';
 
 const task = (extra: Partial<TaskEl> = {}): TaskEl =>
   createTaskElement({ x: 10, y: 20, taskId: 'oge-1', statementMd: 'Найдите значение выражения 1/4 + 0,5.', answer: '0,75', id: 't1', ...extra });
@@ -67,6 +68,26 @@ describe('проверка ответа', () => {
 });
 
 describe('попытки и черновик', () => {
+  it('условие ФИПИ и рисунок переживают сохранение проекта, а ручной ответ не оценивается', () => {
+    const statementContent: TaskBoardContent = {
+      hint: 'Впишите ответ.',
+      content: { version: 1, blocks: [{ type: 'table', rows: [[
+        { header: true, rowSpan: 1, colSpan: 1, content: [{ type: 'image', asset: 0, alt: 'Схема' }] },
+      ]] }] },
+      assets: [{ url: '', src: 'data:image/png;base64,AAAA', width: 10, height: 10 }],
+    };
+    const el = task({ statementContent, catalogTaskId: 'fipi:task', answer: '', manualReview: true });
+    const project = blankProject('Проверка сохранения');
+    project.pages[0].elements = [el as Element];
+    expect(parseProject(JSON.parse(serializeProject(project)))?.pages[0].elements[0]).toMatchObject({
+      statementContent, catalogTaskId: 'fipi:task', manualReview: true,
+    });
+    expect(submitTaskAttempt(el, '42').updated).toBe(el);
+    expect(mergeGuestTask(el, { ...el, studentDraft: '42', attempts: [{ value: '42', timestamp: 1, isCorrect: true }] }))
+      .toEqual({ ...el, studentDraft: '42' });
+    const invalid = { ...statementContent, assets: [{ ...statementContent.assets[0], src: 'javascript:alert(1)' }] };
+    expect(sanitizeElement({ ...el, statementContent: invalid })).not.toHaveProperty('statementContent');
+  });
   it('верная и неверная попытки пишутся в attempts', () => {
     const t0 = task({ answer: '0,25' });
     const wrong = submitTaskAttempt(t0, ' 0,3 ', 100);
@@ -113,7 +134,7 @@ describe('попытки и черновик', () => {
     expect(updateStudentDraft(t0, 'я'.repeat(5000)).studentDraft).toHaveLength(1000);
   });
 
-  it('флаг «Сложное» переключается туда и обратно', () => {
+  it('отметка задания переключается туда и обратно', () => {
     const t0 = task();
     const hard = toggleTaskHardFlag(t0);
     expect(hard.markedHard).toBe(true);
@@ -274,13 +295,22 @@ describe('рисование на холсте', () => {
   };
 
   it('карточка показывает экзамен, тему, условие и статус, но не ответ и не решение', () => {
-    const texts = draw(task({ answer: 'СЕКРЕТНЫЙ-ОТВЕТ', solutionMd: 'СЕКРЕТНОЕ-РЕШЕНИЕ', examType: 'oge', topic: 'Дроби', markedHard: true }));
-    expect(texts).toContain('ОГЭ');
+    const texts = draw(task({ answer: 'СЕКРЕТНЫЙ-ОТВЕТ', solutionMd: 'СЕКРЕТНОЕ-РЕШЕНИЕ', examType: 'oge', topic: 'Дроби' }));
+    expect(texts).toContain('Математика · ОГЭ');
     expect(texts).toContain('Дроби');
-    expect(texts).toContain('Сложное');
     expect(texts).toContain('Нет ответа');
     expect(texts.join(' ')).toContain('Найдите');
     expect(texts.join('\n')).not.toContain('СЕКРЕТН');
+  });
+
+  it('восстанавливает источник старой карточки ФИПИ и переносит код в шапку', () => {
+    const bank = 'A'.repeat(32);
+    const el = task({ examType: 'oge', title: 'ОГЭ № 7 · ФИПИ #494C47', catalogTaskId: `fipi:${bank}:${'B'.repeat(32)}` });
+    expect(taskFipiSource(el)).toEqual({
+      code: '494C47', url: `https://oge.fipi.ru/bank/index.php?proj=${bank}&qid=494C47`,
+    });
+    expect(draw(el)).toEqual(expect.arrayContaining(['Математика · ОГЭ', 'ФИПИ #494C47', 'Задание № 7']));
+    expect(draw(el)).not.toContain(el.title);
   });
 
   it('статусы и ввод ученика', () => {
@@ -288,7 +318,6 @@ describe('рисование на холсте', () => {
     expect(draw(submitTaskAttempt(task(), '1', 1).updated)).toContain('Не решено');
     const typing = draw(updateStudentDraft(task({ answerUnit: 'м' }), '0,7'));
     expect(typing).toContain('Ответ: 0,7 м');
-    expect(draw(task())).not.toContain('Сложное');
   });
 });
 

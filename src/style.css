@@ -2990,8 +2990,33 @@ body.link-view :is(#page-name, #project-name) { pointer-events: none; }
 body.link-view #project-icon { pointer-events: none; }
 
 /* ---- задания: контролы поверх карточек ---- */
-#task-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 8; overflow: hidden; }
+#task-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
 .task-panel { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; font-size: 13px; }
+.task-head-controls {
+  position: absolute; inset: 6px 12px auto; display: flex; align-items: center; justify-content: flex-end; gap: 4px;
+}
+.task-source { max-width: calc(38% + 13px); min-width: 0; }
+.task-source:empty { display: none; }
+.task-source a {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px;
+  color: #305bab; background: #fff; font: 700 12px/22px "Segoe UI", Inter, system-ui, sans-serif;
+  border-radius: 3px; text-decoration: underline; pointer-events: auto;
+}
+.task-source a:hover, .task-source a:focus-visible { color: #173d86; background: #edf3ff; }
+.task-flag {
+  display: inline-grid; place-items: center; flex: none; width: 26px; height: 24px; padding: 0;
+  border: 0; border-radius: 6px; color: var(--icon-secondary); background: transparent; cursor: pointer;
+}
+.task-flag svg { width: 16px; height: 16px; }
+.task-flag:hover { background: var(--hover); }
+.task-flag[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.task-flag[aria-pressed="true"] svg { fill: currentColor; }
+.task-flag:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.task-head-controls .task-flag { color: #526174; background: #fff; pointer-events: auto; }
+.task-head-controls .task-flag:hover { background: #edf3ff; }
+.task-head-controls .task-flag[aria-pressed="true"] { color: #305bab; background: #e8f0ff; }
+.task-flag[hidden] { display: none; }
+body.comment-tool #task-overlay :is(.task-source a, .task-flag) { pointer-events: none; }
 .task-foot {
   position: absolute; right: 1.5px; bottom: 1.5px; left: 92px; height: 28px;
   display: flex; align-items: center; gap: 6px; padding: 0 8px 0 0;
@@ -3005,6 +3030,16 @@ body.link-view #project-icon { pointer-events: none; }
 .task-input:disabled { opacity: 0.6; }
 .task-unit { color: var(--muted); white-space: nowrap; }
 .task-unit[hidden], .task-result[hidden] { display: none; }
+.task-foot[hidden], .task-check[hidden], .task-rich-board[hidden] { display: none; }
+.task-rich-board {
+  position: absolute; inset-inline: 1.5px; overflow: auto; overscroll-behavior: contain;
+  padding: 0 12.5px 8px; background: #fff; color-scheme: light;
+  --fg: #202631; --fg-secondary: #525d6b; --border: #dce2e9; --panel: #f6f8fa;
+}
+.task-rich-measure { position: absolute; top: 0; left: -10000px; visibility: hidden; pointer-events: none; }
+.task-rich-board .task-bank-statement, .task-bank-statement.task-rich-measure { font-size: 14px; }
+.task-rich-board.is-scrollable, .task-rich-board :is(.task-bank-table, a) { pointer-events: auto; }
+body.comment-tool #task-overlay .task-rich-board, body.comment-tool #task-overlay .task-rich-board * { pointer-events: none; }
 .task-check, .task-more {
   height: 22px; padding: 0 9px; border: 1px solid var(--accent); border-radius: 6px;
   background: var(--accent); color: var(--fg-inverse); font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap;
@@ -3042,7 +3077,6 @@ body.link-view #project-icon { pointer-events: none; }
 }
 .task-toggle:hover { border-color: var(--accent); color: var(--accent); }
 .task-toggle.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
-.task-hard.on { border-color: var(--error-text); background: var(--danger-soft); color: var(--error-text); }
 
 /* ---- форма задания ---- */
 #task-dialog { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; background: var(--scrim-light); }
@@ -6575,6 +6609,7 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
   gap: 8px; padding: 0 12px 12px;
 }
 .task-bank-filters { flex: none; display: grid; min-width: 0; gap: 8px; }
+.task-bank-filters[hidden], .task-bank-subject[hidden] { display: none; }
 .task-bank-image { display: block; max-width: 100%; height: auto; max-height: 320px; object-fit: contain; margin: 8px auto; }
 @media (max-width: 759.98px) {
   #side-panel.sp-left .sp-head { padding-right: 8px; }
@@ -6624,9 +6659,12 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 .task-bank-answer summary:focus-visible, .task-bank-results:focus-visible {
   outline: 2px solid var(--accent); outline-offset: -2px;
 }
-.task-bank-results {
-  display: grid; align-content: start; gap: 8px; min-height: 0; overflow-y: auto;
-  overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent;
+.task-bank-results-frame { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.task-bank-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.task-bank-results-content { display: grid; gap: 8px; padding-bottom: 56px; }
+.task-bank-scope.tp {
+  position: absolute; z-index: 1; left: 50%; bottom: 4px; translate: -50% 0;
+  max-width: 100%; border: 1px solid var(--border); background: var(--panel); box-shadow: var(--shadow-card);
 }
 .task-bank-card {
   --fg: #202631; --fg-secondary: #525d6b; --muted: #636e7b; --border: #dce2e9; --panel: #f6f8fa;
@@ -6635,6 +6673,7 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 }
 .task-bank-card[hidden] { display: none; }
 .task-bank-card-head, .task-bank-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.task-bank-card-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .task-bank-number {
   padding: 2px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--fg);
   font-size: 11px; font-weight: 700;
@@ -6685,6 +6724,17 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
   background: var(--panel); color: var(--fg-secondary); text-align: left; white-space: normal; overflow-wrap: anywhere;
 }
 .task-bank-tag.task-bank-pill:hover { background: #eaf0f6; }
+.task-bank-source-link { color: var(--fg-secondary); font-size: 12px; }
+.task-rich-statement { min-width: 0; gap: 8px; }
+.task-rich-hint { color: var(--fg-secondary); }
+.task-rich-statement .task-bank-table { min-width: 0; touch-action: pan-x pan-y; }
+.task-rich-statement table { width: 100%; min-width: 22rem; font-variant-numeric: tabular-nums; }
+.task-rich-statement :is(th, td) { padding: 4px; vertical-align: top; overflow-wrap: normal; }
+.task-rich-statement th { background: var(--panel); }
+.task-rich-options { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+.task-rich-options > li { display: flex; align-items: start; gap: 6px; }
+.task-rich-options > li > div { min-width: 0; }
+.task-rich-image { max-width: 100%; height: auto; vertical-align: middle; background: #fff; }
 
 /* Баннер аналитики: иллюстрация и анимация выбора. */
 .analytics-top { display:flex; align-items:center; gap:14px; }

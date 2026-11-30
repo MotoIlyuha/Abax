@@ -271,14 +271,17 @@ test.describe('задания', () => {
     await expect(panel.locator('.task-solution')).toHaveCount(0);
     await panel.locator('.task-peek').click();
     await expect(panel.locator('.task-solution-text')).toHaveText('v = s/t');
-    await panel.locator('.task-hard').click();
+    const flag = panel.getByRole('button', { name: 'Отметить задание' });
+    await flag.click();
+    await expect(flag).toHaveAttribute('aria-pressed', 'true');
     expect((await board.elements())[0].markedHard).toBe(true);
-    // ввод карточки не мешает отмене: Ctrl+Z убирает «Сложное», а не ответы
+    // Ctrl+Z снимает отметку, сохраняя ответы.
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.keyboard.press('Control+z');
     const el = (await board.elements())[0];
     expect(el.markedHard).toBeUndefined();
     expect(el.attempts).toHaveLength(2);
+    await expect(flag).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('кнопка «Задание» на панели открывает форму и не остаётся инструментом', async ({ board, page }) => {

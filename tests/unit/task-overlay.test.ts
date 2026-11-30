@@ -130,7 +130,7 @@ describe('ответ у автора и зрителя без сети', () => {
 });
 
 describe('учитель и ученик', () => {
-  it('учитель: ввод ученика, попытки, переключатели «Решение ученику» и «Сложное» с историей', () => {
+  it('учитель: ввод ученика, попытки, показ решения и отметка с историей', () => {
     addElement(task({ solutionMd: 'Сложить дроби', studentDraft: '0,7', attempts: [{ value: '1', timestamp: 1, isCorrect: false }] }));
     sync();
     expect(isTeacher()).toBe(true);
@@ -141,16 +141,19 @@ describe('учитель и ученик', () => {
     expect(document.querySelector('.task-solution')).toBeNull();
     click(document.querySelector('.task-peek'));
     expect(document.querySelector('.task-solution-text')!.textContent).toBe('Сложить дроби');
-    click(document.querySelector('.task-hard'));
+    const flag = document.querySelector('.task-flag')!;
+    click(flag);
     expect(cur().markedHard).toBe(true);
+    expect(flag.getAttribute('aria-pressed')).toBe('true');
     click(document.querySelector('.task-solution-toggle'));
     expect(cur().solutionVisibleToStudent).toBe(true);
     expect(document.querySelector('.task-solution-toggle')!.textContent).toBe('Решение видно ученику');
     undo();
     expect(cur().solutionVisibleToStudent).toBeUndefined();
     expect(cur().markedHard).toBe(true);
-    click(document.querySelector('.task-hard'));
+    click(flag);
     expect(cur().markedHard).toBeUndefined();
+    expect(flag.getAttribute('aria-pressed')).toBe('false');
   });
 
   it('ученик: без блока учителя; решение - только если хаб его прислал; поле недоступно без связи', () => {

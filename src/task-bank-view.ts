@@ -6,6 +6,8 @@ import { attachOverlayScroll } from './overlay-scroll';
 import { CLOSE_ICON_BOLD, svg } from './icons';
 import { createTabPill } from './tab-pill';
 import { createStatementFolder } from './task-statement-fold';
+import { fipiLink, richTaskStatement } from './task-rich-view';
+import { isCatalogTaskMarked, markCatalogTask, markedCatalogTaskIds, onCatalogMarksChange, taskFlagButton, updateTaskFlag } from './task-marks';
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -72,11 +74,12 @@ type DragTask = (task: CatalogTask | null, data?: DataTransfer | null) => void;
 
 
 function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTask, api: ApiClient | null,
-  folder: ReturnType<typeof createStatementFolder>, filterByKes: (code: string) => void): HTMLElement {
+  folder: ReturnType<typeof createStatementFolder>, filterByKes: (code: string) => void,
+  toggleMark: (task: CatalogTask) => void): HTMLElement {
   const el = make('article', 'task-bank-card');
   el.dataset.taskId = task.id;
   let ready = task;
-  el.draggable = !task.imageCount;
+  el.draggable = !!task.rich || !task.imageCount;
   el.addEventListener('dragstart', e => {
     if (!el.draggable) { e.preventDefault(); return; }
     drag(ready, e.dataTransfer);
@@ -84,22 +87,32 @@ function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTas
   el.addEventListener('dragend', () => drag(null));
 
   const head = make('header', 'task-bank-card-head');
-  const label = BANK_EXAMS[task.exam];
-  head.append(
-    make('span', 'task-bank-number', label + (task.number === null ? '' : ' · № ' + task.number)),
-    make('span', 'task-bank-source', catalogSourceLabel(task)),
-  );
+  const label = task.rich && task.exam === 'ege_prof' && task.boardSubject !== 'math' ? 'ЕГЭ' : BANK_EXAMS[task.exam];
+  const flag = taskFlagButton();
+  const source = make('span', 'task-bank-card-controls');
+  updateTaskFlag(flag, isCatalogTaskMarked(task.id));
+  flag.addEventListener('click', () => toggleMark(ready));
+  source.append(make('span', 'task-bank-source', catalogSourceLabel(task)), flag);
+  head.append(make('span', 'task-bank-number', label + (task.number === null ? '' : ' · № ' + task.number)), source);
   const foot = make('footer', 'task-bank-card-foot');
   const answer = make('details', 'task-bank-answer');
   answer.append(make('summary', '', 'Ответ'));
   const answerValue = make('span', 'task-bank-answer-text');
   formulaText(answerValue, task.answer.split('|')[0]);
   answer.append(answerValue);
-  const insert = button('task-bank-add', '+ На доску');
+  const insert = button('task-bank-add', 'На доску');
   insert.addEventListener('click', () => add(ready));
-  foot.append(answer, insert);
-  const prompt = statement(task.statementMd);
-  el.append(head, make('h3', 'task-bank-topic', task.topic));
+  if (task.rich) {
+    const source = fipiLink(task.sourceUrl, 'Открыть в ФИПИ');
+    if (source) {
+      source.className = 'task-bank-source-link';
+      foot.append(source);
+    }
+    foot.append(insert);
+  } else foot.append(answer, insert);
+  const prompt = task.rich ? richTaskStatement(task.rich) : statement(task.statementMd);
+  el.append(head);
+  if (task.topic) el.append(make('h3', 'task-bank-topic', task.topic));
   if (task.kes?.length) {
     const tags = make('div', 'task-bank-tags');
     tags.setAttribute('role', 'group');
@@ -114,7 +127,7 @@ function card(task: CatalogTask, add: (task: CatalogTask) => void, drag: DragTas
     el.append(tags);
   }
   el.append(folder.wrap(prompt, 'bank'), foot);
-  if (task.imageCount) {
+  if (task.imageCount && !task.rich) {
     insert.disabled = true;
     const load = button('task-bank-pill', 'Загрузить рисунки');
     async function illustrations(): Promise<void> {
@@ -153,6 +166,8 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
   let subjects: CatalogSubject[] | null = null;
   let hasMore = false;
   let fetching = false;
+  let markedOnly = false;
+  const markedTasks = new Map<string, CatalogTask>();
   const filters = make('div', 'task-bank-filters');
   const numbers = make('div', 'task-bank-numbers');
   numbers.setAttribute('role', 'group');
@@ -172,7 +187,22 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
   search.title = 'Поиск по условию, теме или коду';
   search.setAttribute('aria-label', 'Поиск заданий');
   search.autocomplete = 'off';
+  const resultsFrame = make('div', 'task-bank-results-frame');
   const results = make('div', 'task-bank-results');
+  const resultsContent = make('div', 'task-bank-results-content');
+  results.append(resultsContent);
+  resultsFrame.append(results);
+  const scope = createTabPill({
+    tabs: [{ value: 'all', label: 'Все задачи' }, { value: 'marked', label: 'Отмеченные' }],
+    value: 'all', label: 'Показывать задания', className: 'task-bank-scope',
+    onChange(value) {
+      markedOnly = value === 'marked';
+      filters.hidden = markedOnly;
+      subject.el.hidden = markedOnly;
+      renderResults();
+    },
+  });
+  resultsFrame.append(scope.el);
   const folder = createStatementFolder();
   results.setAttribute('role', 'region');
   results.setAttribute('aria-label', 'Список заданий');
@@ -200,36 +230,83 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
     scroller.scrollLeft = 0;
     scroll.sync();
   };
-  const cloud = getApi() ?? (import.meta.env.DEV ? createApiClient({ base: location.origin }) : null);
+  const cloud = import.meta.env.DEV ? createApiClient({ base: location.origin }) : getApi();
   function filterByKes(code: string): void {
+    if (markedOnly) {
+      markedOnly = false;
+      scope.setValue('all');
+      filters.hidden = false;
+      subject.el.hidden = false;
+    }
     number = null;
     search.value = 'КЭС ' + code;
     search.focus();
     renderResults();
   }
+  function toggleMark(task: CatalogTask): void {
+    const marked = !isCatalogTaskMarked(task.id);
+    if (marked) markedTasks.set(task.id, task);
+    else markedTasks.delete(task.id);
+    markCatalogTask(task.id, marked);
+    if (markedOnly) scope.tab('marked')?.focus();
+  }
   function show(items: CatalogTask[], append = false): void {
     if (!append) folder.clear();
-    const cards = items.map(task => card(task, add, drag, cloud, folder, filterByKes));
-    if (append) { results.append(...cards); return; }
-    results.replaceChildren(...(cards.length ? cards : [make('p', 'task-bank-empty', 'Подходящих заданий нет')]));
+    const cards = items.map(task => card(task, add, drag, cloud, folder, filterByKes, toggleMark));
+    if (append) { resultsContent.append(...cards); return; }
+    const empty = markedOnly ? 'Пока нет отмеченных заданий' : 'Подходящих заданий нет';
+    resultsContent.replaceChildren(...(cards.length ? cards : [make('p', 'task-bank-empty', empty)]));
     results.scrollTop = 0;
   }
   function failed(retry: () => void): void {
     folder.clear();
     const again = button('task-bank-pill', 'Повторить');
     again.addEventListener('click', retry);
-    results.replaceChildren(make('p', 'task-bank-empty', 'Не удалось загрузить каталог заданий.'), again);
+    resultsContent.replaceChildren(make('p', 'task-bank-empty', 'Не удалось загрузить каталог заданий.'), again);
+  }
+  function localTasks(exam: CatalogExam, number: number | null, query: string): CatalogTask[] {
+    return filterBankTasks({ subject: 'math', exam, number, query }).map(task => ({
+      ...task, code: task.code ?? '', subjectId: 'math',
+      subjectName: 'Математика', boardSubject: 'math', sourceUrl: '', published: true, imageCount: 0,
+    }));
+  }
+  async function showMarked(current: number): Promise<void> {
+    const ids = markedCatalogTaskIds();
+    if (!ids.length) { show([]); return; }
+    if (!cloud) {
+      const tasks = (Object.keys(BANK_EXAMS) as CatalogExam[]).flatMap(exam => localTasks(exam, null, ''));
+      show(tasks.filter(task => isCatalogTaskMarked(task.id)));
+      return;
+    }
+    if (!ids.every(id => markedTasks.has(id))) {
+      folder.clear();
+      resultsContent.replaceChildren(make('p', 'task-bank-empty', 'Загрузка отмеченных заданий…'));
+    }
+    const loaded = await Promise.allSettled(ids.map(id => markedTasks.get(id) ?? cloud.request<CatalogTask>(
+      'GET', '/api/task-catalog/tasks/' + encodeURIComponent(id), undefined, { anonymous: true },
+    )));
+    if (current !== generation) return;
+    const tasks = loaded.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    for (const task of tasks) markedTasks.set(task.id, task);
+    show(tasks);
+    if (tasks.length < ids.length) {
+      const again = button('task-bank-pill', 'Повторить загрузку отмеченных');
+      again.addEventListener('click', () => renderResults());
+      if (!tasks.length) resultsContent.replaceChildren();
+      resultsContent.append(again);
+    }
   }
   function renderResults(append = false): void {
     window.clearTimeout(searchTimer);
     const current = ++generation;
+    if (markedOnly) {
+      hasMore = fetching = false;
+      void showMarked(current);
+      return;
+    }
     if (!cloud) {
-      const tasks = filterBankTasks({ subject: 'math', exam, number, query: search.value });
       renderNumbers(bankNumbers(exam));
-      show(tasks.map(task => ({
-        ...task, code: task.code ?? '', subjectId: 'math',
-        subjectName: 'Математика', boardSubject: 'math', sourceUrl: '', published: true, imageCount: 0,
-      })), false);
+      show(localTasks(exam, number, search.value));
       return;
     }
     if (!subjects) return;
@@ -240,12 +317,12 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
     if (number !== null) query.set('number', String(number));
     if (!append) {
       folder.clear();
-      results.replaceChildren(make('p', 'task-bank-empty', 'Загрузка заданий…'));
+      resultsContent.replaceChildren(make('p', 'task-bank-empty', 'Загрузка заданий…'));
     }
     void cloud.request<CatalogPage>('GET', '/api/task-catalog/tasks?' + query, undefined, { anonymous: true })
       .then(data => {
         if (current !== generation) return;
-        const defaults = subjectId === 'math' ? bankNumbers(exam) : [];
+        const defaults = subjectId === 'math' && !data.localFipi ? bankNumbers(exam) : [];
         renderNumbers([...new Set([...defaults, ...data.numbers])].sort((a, b) => a - b));
         hasMore = data.hasMore;
         show(data.items, append);
@@ -254,19 +331,21 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
         if (!append) { failed(() => renderResults()); return; }
         const again = button('task-bank-pill', 'Повторить загрузку заданий');
         again.addEventListener('click', () => { again.remove(); renderResults(true); });
-        results.append(again);
+        resultsContent.append(again);
       }).finally(() => { if (current === generation) fetching = false; });
   }
   function setSubject(value: string): void {
     subjectId = value;
     const name = subjects?.find(item => item.id === value)?.name;
     if (name) subject.el.setAttribute('aria-label', 'Предмет: ' + name);
+    syncExams();
     page = 1;
     number = null;
     renderResults();
   }
   let loading = false;
   function refresh(): void {
+    if (markedOnly) { renderResults(); return; }
     if (!cloud) { if (!generation) renderResults(); return; }
     if (loading) return;
     loading = true;
@@ -276,12 +355,13 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
         subjectId = data[0]?.id ?? '';
         number = null;
       }
+      syncExams();
       const options = data.map(item => ({ value: item.id, label: item.name }));
       const upcoming = [
         { value: 'informatics', label: 'Информатика' },
         { value: 'physics', label: 'Физика' },
         { value: 'russian', label: 'Русский' },
-      ].filter(item => !options.some(option => option.label === item.label))
+      ].filter(item => !options.some(option => option.value === item.value || option.label === item.label))
         .map(item => ({ ...item, disabled: true, badge: 'Скоро', title: 'Банк заданий появится в ближайшем обновлении' }));
       subject.setOptions([...options, ...upcoming], subjectId);
       subject.setDisabled(!data.length);
@@ -290,18 +370,36 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
       renderResults();
     }).catch(() => failed(refresh)).finally(() => { loading = false; });
   }
-  const exams = createTabPill({
-    tabs: Object.entries(BANK_EXAMS).map(([value, label]) => ({ value, label })),
-    value: exam,
-    label: 'Тип экзамена',
-    className: 'task-bank-exams',
-    onChange(value) {
-      exam = value as CatalogExam;
-      number = null;
-      page = 1;
-      renderResults();
-    },
-  });
+  function examPill(values: CatalogExam[], math: boolean) {
+    return createTabPill({
+      tabs: values.map(value => ({ value, label: value === 'ege_prof' && !math ? 'ЕГЭ' : BANK_EXAMS[value] })),
+      value: exam, label: 'Тип экзамена', className: 'task-bank-exams',
+      onChange(value) {
+        exam = value as CatalogExam;
+        number = null;
+        page = 1;
+        renderResults();
+      },
+    });
+  }
+  const examTypes = Object.keys(BANK_EXAMS) as CatalogExam[];
+  let exams = examPill(examTypes, true);
+  let examLayout = 'math:' + examTypes.join(',');
+  function syncExams(): void {
+    const current = subjects?.find(item => item.id === subjectId);
+    const math = !current?.exams || current.boardSubject === 'math';
+    const supported = current?.exams;
+    const values = supported ? examTypes.filter(value => supported.includes(value)) : examTypes;
+    if (!values.length) return;
+    if (!values.includes(exam)) exam = exam === 'ege_base' && values.includes('ege_prof') ? 'ege_prof' : values[0];
+    const layout = (math ? 'math:' : 'other:') + values.join(',');
+    if (layout === examLayout) return;
+    const previous = exams;
+    exams = examPill(values, math);
+    previous.el.replaceWith(exams.el);
+    previous.dispose();
+    examLayout = layout;
+  }
   search.maxLength = 200;
   search.addEventListener('input', () => {
     page = 1;
@@ -353,10 +451,18 @@ export function mountTaskBank(host: HTMLElement, subject: SpringSelect, add: (ta
     }
   });
   filters.append(exams.el, row);
-  host.replaceChildren(filters, results);
+  host.replaceChildren(filters, resultsFrame);
+  attachOverlayScroll(results, { axis: 'y', host: resultsFrame });
+  onCatalogMarksChange(() => {
+    if (markedOnly) { renderResults(); return; }
+    resultsContent.querySelectorAll<HTMLElement>('.task-bank-card').forEach(card => {
+      const flag = card.querySelector<HTMLButtonElement>('.task-flag');
+      if (flag && card.dataset.taskId) updateTaskFlag(flag, isCatalogTaskMarked(card.dataset.taskId));
+    });
+  });
   if (cloud) {
     renderNumbers(bankNumbers(exam));
-    results.append(make('p', 'task-bank-empty', 'Загрузка заданий…'));
+    resultsContent.append(make('p', 'task-bank-empty', 'Загрузка заданий…'));
   }
   refresh();
   return { setSubject, refresh };

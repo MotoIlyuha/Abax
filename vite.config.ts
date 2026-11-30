@@ -39,6 +39,7 @@ function abaxDevServer(): Plugin {
         const dataDir = resolve(process.env.DATA_DIR || '.data');
         const srv = createAppServer({
           dbPath: join(dataDir, 'abax.db'),
+          localFipiDir: resolve(server.config.root, '.data/fipi-export'),
           assetsDir: join(dataDir, 'assets'),
           jwtSecret: loadJwtSecret(process.env, dataDir),
           telegramBotToken: process.env.TELEGRAM_BOT_TOKEN,
@@ -92,7 +93,7 @@ export default defineConfig(({ command }) => ({
     rollupOptions: { input: { board: resolve(__dirname, 'index.html'), contacts: resolve(__dirname, 'contacts/index.html') } },
   },
   // через https-туннель (PUBLIC_API_URL=https://….ngrok-free.app) dev-сервер должен принимать его имя хоста
-  server: { port: 5173, strictPort: true, allowedHosts: tunnelHost ? [tunnelHost] : [] },
+  server: { host: '127.0.0.1', port: 5173, strictPort: true, allowedHosts: tunnelHost ? [tunnelHost] : [] },
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version),
     __DEFAULT_API_URL__: JSON.stringify(apiUrl),

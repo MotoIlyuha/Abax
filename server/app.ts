@@ -23,10 +23,13 @@ import { adminOrigin } from './config';
 import { isAdminHost, requireAdmin } from './admin-auth';
 import { registerAdminRoutes } from './admin';
 import { registerTaskCatalog } from './task-catalog';
+import { openLocalFipiCatalog } from './local-fipi-catalog';
 
 export interface AppOptions {
   /** Файл базы или ':memory:'. */
   dbPath: string;
+  /** Путь к подготовленной выгрузке ФИПИ для локального каталога Vite. */
+  localFipiDir?: string;
   /** Каталог блобов картинок (если не задан assetBackend). */
   assetsDir: string;
   jwtSecret: string;
@@ -195,11 +198,17 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   registerEmailInviteRoutes(router);
   registerBillingRoutes(router);
   registerAdminRoutes(router, app);
-  registerTaskCatalog(router);
+  let localFipi;
+  if (options.localFipiDir) {
+    try { localFipi = openLocalFipiCatalog(db, options.localFipiDir); }
+    catch (error) { logError(error); }
+  }
+  registerTaskCatalog(router, localFipi);
   for (const mod of extraRoutes) mod(router, app);
 
   const upgradeHandlers: Parameters<AppServer['onUpgrade']>[0][] = [];
   const closers: (() => void | Promise<void>)[] = [];
+  if (localFipi) closers.push(localFipi.close);
 
   async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = (req.method ?? 'GET').toUpperCase();

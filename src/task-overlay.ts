@@ -1,9 +1,12 @@
 import type { Element, TaskEl } from './types';
 import { canCopyCurrentBoard, onChange, pushHistory, replaceElements, state } from './state';
 import { myCollabCaps, sendTaskDraft, sendTaskSubmit, taskInputOnline } from './collab';
-import { submitTaskAttempt, taskStatus, toggleTaskHardFlag, updateStudentDraft } from './task-element';
+import { submitTaskAttempt, TASK_FOOT_H, TASK_HEAD_H, taskCardTitle, taskFipiSource, taskStatus, toggleTaskHardFlag, updateStudentDraft } from './task-element';
+import { RICH_TASK_BODY_TOP } from './task-board-content';
+import { fipiLink, richTaskStatement } from './task-rich-view';
 import { showToast } from './about';
 import { ICONS } from './icons';
+import { isCatalogTaskMarked, markCatalogTask, onCatalogMarksChange, taskFlagButton, updateTaskFlag } from './task-marks';
 
 // Живые контролы поверх карточек заданий: поле ответа, «Проверить», результат, код, решение.
 // Карточку рисует холст (renderer.ts); здесь — DOM, который следует за камерой и масштабируется вместе с ней.
@@ -14,6 +17,13 @@ const ATTEMPTS_SHOWN = 5;
 
 interface Panel {
   root: HTMLElement;
+  source: HTMLElement;
+  flag: HTMLButtonElement;
+  foot: HTMLElement;
+  statement: TaskEl['statementContent'];
+  rich: HTMLElement;
+  richWidth: number;
+  richHeight: number;
   input: HTMLInputElement;
   unit: HTMLElement;
   check: HTMLButtonElement;
@@ -65,6 +75,7 @@ function submit(id: string, p: Panel): void {
   if (value === '') return;
   const el = find(id);
   if (!el) return;
+  if (el.manualReview) { p.input.blur(); return; }
   p.input.value = '';
   // в комнате ответ проверяет хаб (у него настоящий ответ); у себя — сами
   if (sendTaskSubmit(state.pageId, id, value)) return;
@@ -75,6 +86,26 @@ function submit(id: string, p: Panel): void {
 function buildPanel(id: string): Panel {
   const root = make(null, 'div', 'task-panel');
   root.dataset.id = id;
+  const head = make(root, 'div', 'task-head-controls');
+  const flag = taskFlagButton();
+  head.append(flag);
+  const source = make(head, 'div', 'task-source');
+  flag.addEventListener('click', () => {
+    const el = find(id);
+    if (!el || !isTeacher()) return;
+    if (el.catalogTaskId) {
+      markCatalogTask(el.catalogTaskId, !isCatalogTaskMarked(el.catalogTaskId, el.markedHard));
+    } else {
+      change(id, toggleTaskHardFlag, true);
+    }
+  });
+  flag.addEventListener('keydown', e => e.stopPropagation());
+  const rich = make(root, 'div', 'task-rich-board');
+  rich.style.bottom = `${TASK_FOOT_H}px`;
+  rich.hidden = true;
+  rich.addEventListener('wheel', e => {
+    if (!e.ctrlKey && (rich.scrollHeight > rich.clientHeight || (e.target as HTMLElement).closest('.task-bank-table'))) e.stopPropagation();
+  });
   const foot = make(root, 'div', 'task-foot');
   const input = make(foot, 'input', 'task-input') as HTMLInputElement;
   input.type = 'text';
@@ -93,7 +124,8 @@ function buildPanel(id: string): Panel {
   more.title = 'Подробнее';
   const details = make(root, 'div', 'task-details');
   details.hidden = true;
-  const p: Panel = { root, input, unit, check, result, more, details, detailsKey: '', showSolution: false };
+  const p: Panel = { root, source, flag, foot, rich, statement: undefined, richWidth: 0, richHeight: 0,
+    input, unit, check, result, more, details, detailsKey: '', showSolution: false };
 
   input.addEventListener('input', () => {
     if (!sendTaskDraft(state.pageId, id, input.value) && state.collabRole !== 'guest') {
@@ -129,7 +161,7 @@ function copyCode(code: string): void {
 /** Содержимое раскрывающейся панели; пересобирается, только если изменилось то, что в ней показано. */
 function renderDetails(p: Panel, el: TaskEl, teacher: boolean): void {
   const key = JSON.stringify([
-    teacher, el.codeSnippet ?? null, el.solutionMd ?? null, el.solutionVisibleToStudent ?? false, el.markedHard ?? false,
+    teacher, el.codeSnippet ?? null, el.solutionMd ?? null, el.solutionVisibleToStudent ?? false,
     p.showSolution, teacher ? el.studentDraft ?? '' : '', teacher ? (el.attempts ?? []).slice(-ATTEMPTS_SHOWN) : (el.attempts ?? []).length,
   ]);
   if (key === p.detailsKey) return;
@@ -183,21 +215,45 @@ function renderDetails(p: Panel, el: TaskEl, teacher: boolean): void {
         return { ...t, solutionVisibleToStudent: true };
       }, true);
     }, 'task-solution-toggle');
-    toggle('Сложное', !!el.markedHard, () => change(el.id, toggleTaskHardFlag, true), 'task-hard');
     const edit = make(row, 'button', 'task-toggle task-edit', 'Редактировать') as HTMLButtonElement;
     edit.type = 'button';
     edit.addEventListener('click', () => { const t = find(el.id); if (t) editTask(t); });
   }
 }
 
-function update(p: Panel, el: TaskEl): void {
+function update(p: Panel, el: TaskEl, source: TaskEl['fipiSource']): void {
   const teacher = isTeacher();
+  updateTaskFlag(p.flag, el.catalogTaskId ? isCatalogTaskMarked(el.catalogTaskId, el.markedHard) : !!el.markedHard);
   const online = taskInputOnline();
   // ответ без сети возможен у автора и у зрителя по ссылке; ученик в комнате отвечает через хаб; читатель — не отвечает
   const reader = state.collabRole === 'guest' && myCollabCaps()?.comment === false;
   const canAnswer = !reader && (state.collabRole !== 'guest' || online);
+  const label = source ? 'ФИПИ #' + source.code : '';
+  const currentLink = p.source.firstElementChild;
+  if (currentLink?.getAttribute('href') !== source?.url || currentLink?.textContent !== (source ? label : undefined)) {
+    const link = source && fipiLink(source.url, label);
+    if (link) link.title = 'Открыть задание в ФИПИ';
+    p.source.replaceChildren(...(link ? [link] : []));
+  }
+  const changed = el.statementContent !== p.statement;
+  if (changed) {
+    p.statement = el.statementContent;
+    p.rich.replaceChildren(...(p.statement ? [richTaskStatement(p.statement)] : []));
+  }
+  const richTop = taskCardTitle(el, source) ? RICH_TASK_BODY_TOP : TASK_HEAD_H + 14;
+  const richTopStyle = `${richTop}px`;
+  const topChanged = p.rich.style.top !== richTopStyle;
+  if (topChanged) p.rich.style.top = richTopStyle;
+  p.rich.hidden = !p.statement || el.h <= richTop + TASK_FOOT_H;
+  if (!p.rich.hidden && (changed || topChanged || p.richWidth !== el.w || p.richHeight !== el.h)) {
+    p.richWidth = el.w;
+    p.richHeight = el.h;
+    p.rich.classList.toggle('is-scrollable', p.rich.scrollHeight > p.rich.clientHeight + 1);
+  }
   p.input.disabled = !canAnswer;
   p.check.disabled = !canAnswer;
+  p.check.hidden = !!el.manualReview;
+  p.input.placeholder = el.manualReview ? 'Ответ для учителя' : 'Ответ...';
   p.input.title = reader ? 'Читатели не отвечают на задания' : canAnswer ? '' : 'Ответ сейчас недоступен: нет связи с автором';
   if (document.activeElement !== p.input) {
     const draft = el.studentDraft ?? '';
@@ -225,10 +281,12 @@ export function sync(): void {
   const z = cam.zoom;
   const w = host.clientWidth;
   const h = host.clientHeight;
-  const show = state.view === 'board' && z >= OVERLAY_ZOOM_MIN && !state.layerPreview;
+  const show = state.view === 'board' && !state.layerPreview;
   const seen = new Set<string>();
   if (show) {
     for (const el of tasksOnPage()) {
+      const source = taskFipiSource(el);
+      if (z < OVERLAY_ZOOM_MIN && !el.statementContent && !source) continue;
       const sx = (el.x - cam.x) * z;
       const sy = (el.y - cam.y) * z;
       if (sx > w || sy > h || sx + el.w * z < 0 || sy + el.h * z < 0) continue;
@@ -242,7 +300,10 @@ export function sync(): void {
       p.root.style.width = `${el.w}px`;
       p.root.style.height = `${el.h}px`;
       p.root.style.transform = `translate(${sx}px, ${sy}px) scale(${z})`;
-      update(p, el);
+      update(p, el, source);
+      p.flag.hidden = z < OVERLAY_ZOOM_MIN || !isTeacher();
+      p.foot.hidden = z < OVERLAY_ZOOM_MIN;
+      if (p.foot.hidden) p.details.hidden = true;
     }
   }
   for (const [id, p] of panels) {
@@ -259,6 +320,7 @@ export function initTaskOverlay(edit: (el: TaskEl) => void): void {
   panels.clear();
   detailsState.clear();
   onChange(sync);
+  onCatalogMarksChange(sync);
   window.addEventListener('resize', sync);
   sync();
 }

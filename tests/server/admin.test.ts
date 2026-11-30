@@ -307,6 +307,42 @@ it('миграция V9 сохраняет старые тарифы, платё
 });
 
 describe('Каталог заданий', () => {
+  it('показывает локальную выгрузку ФИПИ рядом с каталогом Abax', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'abax-local-fipi-'));
+    const bank = 'E040A72A1A3DABA14C90C97E0B6EE7DC';
+    const guid = 'C'.repeat(32);
+    const kes = [{ code: '1.2', title: 'Рациональные числа' }];
+    const content = { version: 1, blocks: [{ type: 'paragraph', content: [{ type: 'text', text: 'Цена гостиницы' }] }] };
+    try {
+      const source = new Database(join(dir, 'progress.sqlite'));
+      try {
+        source.exec('CREATE TABLE banks (bank TEXT, exam TEXT, subject TEXT); CREATE TABLE tasks (bank TEXT, guid TEXT, payload TEXT)');
+        source.prepare('INSERT INTO banks VALUES (?, ?, ?)').run(bank, 'ege', 'Математика. Базовый уровень');
+        source.prepare('INSERT INTO tasks VALUES (?, ?, ?)').run(bank, guid, JSON.stringify({
+          source: { projectId: bank, guid, code: '402147', url: 'https://ege.fipi.ru/bank/index.php?proj=' + bank + '&qid=402147' },
+          hint: '', kes, content, assets: [],
+        }));
+      } finally { source.close(); }
+      const app = await makeApp({ localFipiDir: dir });
+      const catalog = '/api/task-catalog';
+      expect((await call(app, 'GET', catalog)).body).toContainEqual({
+        id: 'math', name: 'Математика', boardSubject: 'math', exams: expect.arrayContaining(['ege_base', 'oge', 'vpr']),
+      });
+      for (const q of ['гостиницы', 'КЭС 1.2', '402147']) {
+        const query = new URLSearchParams({ subject: 'math', exam: 'ege_base', q });
+        expect(await call(app, 'GET', catalog + '/tasks?' + query)).toMatchObject({
+          status: 200, body: { localFipi: true, items: [{ code: '402147', number: null, kes, rich: { content } }] },
+        });
+      }
+      expect((await call(app, 'GET', catalog + '/tasks/oge%3A45B944')).body).toMatchObject({ answer: '1' });
+      expect(app.db.prepare('SELECT id FROM catalog_tasks WHERE code = ?').get('402147')).toBeUndefined();
+      expect((await call(app, 'GET', catalog + '/fipi-images/not-an-image')).status).toBe(404);
+    } finally {
+      await closeApps();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('переносит опубликованные задания и черновики из разделов ранней схемы V13', () => {
     const db = new Database(':memory:');
     try {

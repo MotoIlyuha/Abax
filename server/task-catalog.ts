@@ -1,40 +1,52 @@
 import { randomUUID } from 'node:crypto';
 import { SUBJECTS } from '../src/task-element';
 import { isTaskIllustrations, TASK_ILLUSTRATION_DATA } from '../src/task-illustration';
-import { BANK_EXAMS, catalogKesQuery, catalogSearchText, catalogTaskSearchText, type CatalogKesTag, type CatalogPage, type CatalogTask, type CatalogTaskFields, type CatalogSubject } from '../shared/task-catalog';
+import { BANK_EXAMS, catalogKesQuery, catalogSearchText, catalogTaskSearchText, type CatalogExam, type CatalogKesTag, type CatalogPage, type CatalogTask, type CatalogTaskFields, type CatalogSubject } from '../shared/task-catalog';
 import type { Db } from './db';
+import type { LocalFipiCatalog } from './local-fipi-catalog';
 import { HttpError, type Ctx, type Router } from './router';
 
 const PUBLIC = '/api/task-catalog';
 const ADMIN = '/api/admin/task-catalog';
 const BODY = { maxBody: 8 * 1024 * 1024 };
 const FROM = 'FROM catalog_tasks t JOIN catalog_subjects p ON p.id = t.subject_id';
-const COLUMNS = `t.id, t.subject_id AS subjectId, t.exam, t.number, t.topic, t.statement AS statementMd,
+const TASK_COLUMNS = `t.id, t.subject_id AS subjectId, t.exam, t.number, t.topic, t.statement AS statementMd,
   t.answer, t.solution AS solutionMd, t.code, t.source_url AS sourceUrl, t.published,
-  p.name AS subjectName, p.board_subject AS boardSubject,
-  json_array_length(t.illustrations) AS imageCount, t.kes AS kesJson`;
+  p.name AS subjectName, p.board_subject AS boardSubject, t.kes AS kesJson`;
+const COLUMNS = TASK_COLUMNS + ', json_array_length(t.illustrations) AS imageCount';
+const FIPI_FROM = 'FROM fipi_public_tasks t JOIN fipi_public_subjects p ON p.id = t.subject_id';
+const FIPI_COLUMNS = TASK_COLUMNS + ', t.image_count AS imageCount';
 type TaskRow = Omit<CatalogTask, 'published' | 'illustrations' | 'kes'> & { published: number; imageJson?: string; kesJson: string };
 
-function view({ imageJson, kesJson, published, ...task }: TaskRow): CatalogTask {
+function view({ imageJson, kesJson, published, ...task }: TaskRow, local?: LocalFipiCatalog): CatalogTask {
   const kes: CatalogKesTag[] = JSON.parse(kesJson);
+  const rich = local?.get(task.id);
   return { ...task, published: published === 1, ...(kes.length ? { kes } : {}),
+    ...(rich ? { rich } : {}),
     ...(imageJson === undefined ? {} : { illustrations: JSON.parse(imageJson) }) };
 }
 
-function subjects(db: Db, publicOnly: boolean): CatalogSubject[] {
+function subjects(db: Db, publicOnly: boolean, local?: LocalFipiCatalog): CatalogSubject[] {
+  if (local) {
+    const rows = db.prepare(`SELECT id, name, board_subject AS boardSubject FROM fipi_public_subjects p
+      WHERE EXISTS (SELECT 1 FROM fipi_public_tasks t WHERE t.subject_id = p.id AND t.published = 1)
+      ORDER BY name_key`).all() as CatalogSubject[];
+    const exams = db.prepare('SELECT DISTINCT exam FROM fipi_public_tasks WHERE published = 1 AND subject_id = ?').pluck();
+    return rows.map(row => ({ ...row, exams: exams.all(row.id) as CatalogExam[] }));
+  }
   return db.prepare(`SELECT id, name, board_subject AS boardSubject FROM catalog_subjects p
     ${publicOnly ? 'WHERE EXISTS (SELECT 1 FROM catalog_tasks t WHERE t.subject_id = p.id AND t.published = 1)' : ''}
     ORDER BY name_key`).all() as CatalogSubject[];
 }
 
-function detail(db: Db, id: string, publicOnly: boolean): CatalogTask {
-  const row = db.prepare(`SELECT ${COLUMNS}, t.illustrations AS imageJson ${FROM}
+function detail(db: Db, id: string, publicOnly: boolean, local?: LocalFipiCatalog): CatalogTask {
+  const row = db.prepare(`SELECT ${local ? FIPI_COLUMNS : COLUMNS}, t.illustrations AS imageJson ${local ? FIPI_FROM : FROM}
     WHERE t.id = ? ${publicOnly ? 'AND t.published = 1' : ''}`).get(id) as TaskRow | undefined;
   if (!row) throw new HttpError(404, 'not-found');
-  return view(row);
+  return view(row, local);
 }
 
-function list({ app: { db }, query }: Ctx, publicOnly: boolean): CatalogPage {
+function list({ app: { db }, query }: Ctx, publicOnly: boolean, local?: LocalFipiCatalog): CatalogPage {
   const page = Number(query.get('page') ?? '1');
   const q = query.get('q') ?? '';
   if (!Number.isSafeInteger(page) || page < 1 || page > 10000) throw new HttpError(400, 'bad-page');
@@ -51,7 +63,8 @@ function list({ app: { db }, query }: Ctx, publicOnly: boolean): CatalogPage {
     params.push(value);
   }
   const where = () => conditions.length ? 'WHERE ' + conditions.join(' AND ') : '';
-  const numbers = (db.prepare(`SELECT DISTINCT t.number ${FROM} ${where()} ${conditions.length ? 'AND' : 'WHERE'} t.number IS NOT NULL ORDER BY t.number`)
+  const from = local ? FIPI_FROM : FROM;
+  const numbers = (db.prepare(`SELECT DISTINCT t.number ${from} ${where()} ${conditions.length ? 'AND' : 'WHERE'} t.number IS NOT NULL ORDER BY t.number`)
     .all(...params) as { number: number }[]).map(row => row.number);
   const number = query.get('number');
   if (number) {
@@ -70,9 +83,11 @@ function list({ app: { db }, query }: Ctx, publicOnly: boolean): CatalogPage {
     }
   }
   const size = 24;
-  const rows = db.prepare(`SELECT ${COLUMNS} ${FROM} ${where()}
-    ORDER BY t.number IS NULL, t.number, t.code = '', t.id LIMIT ? OFFSET ?`).all(...params, size + 1, (page - 1) * size) as TaskRow[];
-  return { items: rows.slice(0, size).map(view), page, hasMore: rows.length > size, numbers };
+  const rows = db.prepare(`SELECT ${local ? FIPI_COLUMNS : COLUMNS} ${from} ${where()}
+    ORDER BY ${local ? 't.sort_order = 0, t.sort_order, ' : ''}t.number IS NULL, t.number, t.code = '', t.id LIMIT ? OFFSET ?`)
+    .all(...params, size + 1, (page - 1) * size) as TaskRow[];
+  return { items: rows.slice(0, size).map(row => view(row, local)), page, hasMore: rows.length > size, numbers,
+    ...(local ? { localFipi: true } : {}) };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -156,10 +171,11 @@ function constraint(error: unknown): never {
   throw error;
 }
 
-export function registerTaskCatalog(router: Router): void {
-  router.get(PUBLIC, ({ app }) => ({ json: subjects(app.db, true) }));
-  router.get(PUBLIC + '/tasks', ctx => ({ json: list(ctx, true) }));
-  router.get(PUBLIC + '/tasks/:id', ({ app, params }) => ({ json: detail(app.db, params.id, true) }));
+export function registerTaskCatalog(router: Router, local?: LocalFipiCatalog): void {
+  router.get(PUBLIC, ({ app }) => ({ json: subjects(app.db, true, local) }));
+  router.get(PUBLIC + '/tasks', ctx => ({ json: list(ctx, true, local) }));
+  router.get(PUBLIC + '/tasks/:id', ({ app, params }) => ({ json: detail(app.db, params.id, true, local) }));
+  if (local) router.get(PUBLIC + '/fipi-images/:file', ({ params }) => local.image(params.file));
   router.get(ADMIN, ({ app }) => ({ json: subjects(app.db, false) }));
   router.get(ADMIN + '/tasks', ctx => ({ json: list(ctx, false) }));
   router.get(ADMIN + '/tasks/:id', ({ app, params }) => ({ json: detail(app.db, params.id, false) }));

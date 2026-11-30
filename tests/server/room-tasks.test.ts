@@ -23,7 +23,7 @@ describe('room-tasks.cjs совпадает с task-element.ts', () => {
   });
 
   it('попытка ответа и черновик', () => {
-    for (const el of [base(), base({ answerUnit: 'м/с', answer: '5' }), base({ attempts: [{ value: 'x', timestamp: 1, isCorrect: false }], studentDraft: 'd' })]) {
+    for (const el of [base(), base({ manualReview: true, answer: '' }), base({ answerUnit: 'м/с', answer: '5' }), base({ attempts: [{ value: 'x', timestamp: 1, isCorrect: false }], studentDraft: 'd' })]) {
       for (const input of INPUTS) {
         expect(cjs.submitTaskAttempt(el, input, 42), input).toEqual(ts.submitTaskAttempt(el, input, 42));
         expect(cjs.updateStudentDraft(el, input), input).toEqual(ts.updateStudentDraft(el, input));
@@ -53,6 +53,8 @@ describe('room-tasks.cjs совпадает с task-element.ts', () => {
       { ...host, studentDraft: undefined },
     ];
     for (const g of guests) expect(cjs.mergeGuestTask(host, g)).toEqual(ts.mergeGuestTask(host, g));
+    expect(cjs.mergeGuestTask({ ...host, manualReview: true }, guests[0]))
+      .toEqual({ ...host, manualReview: true, studentDraft: 'новый' });
     const known = base({ attempts: [{ value: '1', timestamp: 5, isCorrect: false }], studentDraft: 'свежий' });
     for (const inc of [base({ x: 9 }), { ...base({ x: 9 }), studentDraft: 'чужой', attempts: [] as never }, known]) {
       expect(cjs.mergeHostTask(known, inc)).toEqual(ts.mergeHostTask(known, inc));

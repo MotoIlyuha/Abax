@@ -31,8 +31,8 @@ export function createStatementFolder() {
         toggle.textContent = expanded ? 'Свернуть' : 'Показать полностью';
         toggle.setAttribute('aria-expanded', String(expanded));
         viewport.classList.toggle('is-collapsed', collapsed);
-        for (const table of statement.querySelectorAll<HTMLElement>('.task-bank-table[tabindex]')) {
-          table.tabIndex = collapsed ? -1 : 0;
+        for (const control of statement.querySelectorAll<HTMLElement>('.task-bank-table[tabindex], a[href]')) {
+          control.tabIndex = collapsed ? -1 : 0;
         }
       };
       toggle.addEventListener('click', () => {

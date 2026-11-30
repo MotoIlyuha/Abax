@@ -89,6 +89,10 @@ export function openTaskDialog(initial: TaskEl | null, onSave: (v: TaskFormValue
   const topic = input(initial?.topic ?? '', 'Например, «Проценты»', 80);
   const statement = area(initial?.statementMd ?? '', 5, 'Условие задачи');
   const answer = input(initial?.answer ?? '', 'Правильный ответ; несколько допустимых - через «|»', 200);
+  if (initial?.statementContent) {
+    statement.readOnly = true;
+    answer.placeholder = 'Оставьте пустым для ручной проверки';
+  }
   const unit = input(initial?.answerUnit ?? '', 'м/с, кДж…', 20);
   const lang = select(CODE_LANGS, initial?.codeSnippet?.lang ?? 'python');
   const code = area(initial?.codeSnippet?.code ?? '', 6, 'Фрагмент кода');
@@ -161,8 +165,8 @@ export function openTaskDialog(initial: TaskEl | null, onSave: (v: TaskFormValue
   const submit = () => {
     const statementMd = statement.value.trim();
     const answerText = answer.value.trim();
-    if (statementMd === '') { fail('Напишите условие задания', statement); return; }
-    if (answerText === '') { fail('Укажите правильный ответ', answer); return; }
+    if (statementMd === '' && !initial?.statementContent) { fail('Напишите условие задания', statement); return; }
+    if (answerText === '' && !initial?.statementContent) { fail('Укажите правильный ответ', answer); return; }
     const values: TaskFormValues = {
       subject: subject.value as TaskSubject,
       examType: exam.value as TaskExamType,

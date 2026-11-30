@@ -5,6 +5,8 @@ import type { TaskAttempt, TaskEl, TaskExamType, TaskSubject } from './types';
 
 export const TASK_W = 360;
 export const TASK_H = 220;
+export const TASK_HEAD_H = 34;
+export const TASK_FOOT_H = 30;
 export const MAX_ATTEMPTS = 100;
 export const MAX_DRAFT = 1000;
 
@@ -16,6 +18,31 @@ export const SUBJECT_LABELS: Record<TaskSubject, string> = {
 };
 export const EXAM_TYPES = Object.keys(EXAM_LABELS) as TaskExamType[];
 export const SUBJECTS = Object.keys(SUBJECT_LABELS) as TaskSubject[];
+
+export function fipiUrl(value: string): URL | undefined {
+  try {
+    const url = new URL(value);
+    if (url.origin !== 'https://oge.fipi.ru' && url.origin !== 'https://ege.fipi.ru') return;
+    if (!url.username && !url.password) return url;
+  } catch { return undefined; }
+}
+
+export function taskFipiSource(el: TaskEl): TaskEl['fipiSource'] {
+  if (el.fipiSource) return el.fipiSource;
+  const bank = /^fipi:([a-f0-9]{32}):[a-f0-9]{32}$/i.exec(el.catalogTaskId ?? '')?.[1];
+  const code = / · ФИПИ #([a-f0-9]{6})$/i.exec(el.title ?? '')?.[1];
+  if (!bank || !code) return;
+  const exam = el.examType === 'oge' ? 'oge' : 'ege';
+  const query = new URLSearchParams({ proj: bank, qid: code });
+  return { code, url: `https://${exam}.fipi.ru/bank/index.php?${query}` };
+}
+
+export function taskCardTitle(el: TaskEl, source = taskFipiSource(el)): string {
+  const title = source
+    ? el.title?.replace(/^.*?(?: № (\d+))? · ФИПИ #.*$/, (_, number) => number ? 'Задание № ' + number : '')
+    : el.title;
+  return title || el.topic;
+}
 
 let seq = 1;
 function newId(): string {
@@ -82,7 +109,7 @@ function capAttempts(list: TaskAttempt[]): TaskAttempt[] {
  */
 export function submitTaskAttempt(el: TaskEl, rawInput: string, now: number = Date.now()): { updated: TaskEl; isCorrect: boolean } {
   const value = rawInput.trim().slice(0, MAX_DRAFT);
-  if (value === '') return { updated: el, isCorrect: false };
+  if (value === '' || el.manualReview) return { updated: el, isCorrect: false };
   const isCorrect = answersMatch(el.answer, value, el.answerUnit);
   const attempts = capAttempts([...(el.attempts ?? []), { value, timestamp: now, isCorrect }]);
   return { updated: { ...el, attempts }, isCorrect };
@@ -125,6 +152,7 @@ export function mergeGuestTask(hostEl: TaskEl, guestEl: TaskEl): TaskEl {
   let out = hostEl;
   // нет поля — ввод не менялся (чужая правка страницы не должна стирать черновик ученика); пустая строка — ученик очистил поле
   if (typeof guestEl.studentDraft === 'string') out = updateStudentDraft(out, guestEl.studentDraft);
+  if (hostEl.manualReview) return out;
   const known = new Set((hostEl.attempts ?? []).map(attemptKey));
   const fresh = (guestEl.attempts ?? []).filter(a => !known.has(attemptKey(a)) && a.value.trim() !== '');
   if (fresh.length > 0) {

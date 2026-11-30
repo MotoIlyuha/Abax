@@ -1,10 +1,12 @@
 import type { TaskIllustration } from '../src/task-illustration';
 import type { TaskSubject } from '../src/types';
+import type { TaskRichContent } from './task-content';
 
 export interface CatalogSubject {
   id: string;
   name: string;
   boardSubject: TaskSubject;
+  exams?: CatalogExam[];
 }
 
 export const BANK_EXAMS = { vpr: 'ВПР', oge: 'ОГЭ', ege_base: 'ЕГЭ | База', ege_prof: 'ЕГЭ | Профиль' } as const;
@@ -32,6 +34,7 @@ export interface CatalogTask extends CatalogTaskFields {
   boardSubject: TaskSubject;
   imageCount: number;
   illustrations?: TaskIllustration[];
+  rich?: TaskRichContent;
 }
 
 export interface CatalogPage {
@@ -39,6 +42,7 @@ export interface CatalogPage {
   page: number;
   hasMore: boolean;
   numbers: number[];
+  localFipi?: boolean;
 }
 
 export function catalogSourceLabel(task: Pick<CatalogTask, 'code' | 'sourceUrl'>): string {

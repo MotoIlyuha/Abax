@@ -37,7 +37,7 @@ const capAttempts = list => (list.length > MAX_ATTEMPTS ? list.slice(list.length
 
 function submitTaskAttempt(el, rawInput, now = Date.now()) {
   const value = String(rawInput).trim().slice(0, MAX_DRAFT);
-  if (value === '') return { updated: el, isCorrect: false };
+  if (value === '' || el.manualReview) return { updated: el, isCorrect: false };
   const isCorrect = answersMatch(el.answer, value, el.answerUnit);
   const attempts = capAttempts([...(el.attempts || []), { value, timestamp: now, isCorrect }]);
   return { updated: { ...el, attempts }, isCorrect };
@@ -61,6 +61,7 @@ const attemptKey = a => `${a.timestamp}\u0000${a.value}`;
 function mergeGuestTask(hostEl, guestEl) {
   let out = hostEl;
   if (typeof guestEl.studentDraft === 'string') out = updateStudentDraft(out, guestEl.studentDraft);
+  if (hostEl.manualReview) return out;
   const known = new Set((hostEl.attempts || []).map(attemptKey));
   const fresh = (guestEl.attempts || []).filter(a => !known.has(attemptKey(a)) && typeof a.value === 'string' && a.value.trim() !== '');
   if (fresh.length > 0) {

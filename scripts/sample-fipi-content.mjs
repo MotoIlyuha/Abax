@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 // Пробная выборка для сравнения форматов. Файлы выгрузки не входят в каталог Abax.
@@ -13,7 +14,25 @@ const samples = [
   ['ege_base', 'E040A72A1A3DABA14C90C97E0B6EE7DC', '402147'],
 ];
 
-function extractCard(card, code) {
+export function extractCard(card, input) {
+  const code = typeof input === 'string' ? input : input.code;
+  const hint = card.querySelector('.hint')?.textContent.trim() ?? '';
+  let properties = card.nextElementSibling;
+  while (properties && !properties.matches('.qblock, [id^="i"]')) properties = properties.nextElementSibling;
+  if (properties?.id.toUpperCase() !== 'I' + code.toUpperCase()) {
+    properties = document.getElementById('i' + card.id.slice(1)) ?? document.getElementById('i' + code);
+  }
+  const propertyRows = [...(properties?.querySelectorAll('tr') ?? [])];
+  const kesRow = propertyRows.find(row => /^КЭС\s*:/i.test(row.cells[0]?.textContent.trim() ?? ''));
+  const kes = (kesRow?.cells[1]?.innerText ?? '').split('\n').flatMap(line => {
+    const match = /^(\d+(?:\.\d+)*)\s+(.+)$/.exec(line.trim());
+    return match ? [{ code: match[1], title: match[2] }] : [];
+  });
+  const answerType = propertyRows.find(row => /^Тип ответа\s*:/i.test(row.cells[0]?.textContent.trim() ?? ''))
+    ?.cells[1]?.innerText.trim() ?? null;
+  const metadata = { hint, kes, answerType };
+  if (typeof input !== 'string' && input.metadataOnly) return metadata;
+
   const form = card.querySelector('form[id^="checkform"]');
   const guid = form?.querySelector('input[name="guid"]')?.value;
   const statement = form?.querySelector('.cell_0');
@@ -21,11 +40,15 @@ function extractCard(card, code) {
     throw new Error(`У задания ${code} не найдено условие или GUID.`);
   }
   const images = [];
-  const ignored = 'script, style, input, button, select, textarea, iframe';
+  const ignored = 'script, style, input, button, select, textarea, .hint';
   const styles = { b: 'bold', strong: 'bold', i: 'italic', em: 'italic', u: 'underline',
     s: 'strike', strike: 'strike', sup: 'superscript', sub: 'subscript' };
-  const mathTags = new Set('math mstyle semantics mrow mi mn mo mtext mspace mfrac msqrt mroot msup msub msubsup mfenced munder mover munderover mtable mtr mtd'.split(' '));
-  const mathAttrs = ['displaystyle', 'mathvariant', 'open', 'close', 'separators', 'width'];
+  const mathTags = new Set('math mstyle semantics mrow mi mn mo mtext mspace mfrac msqrt mroot msup msub msubsup mfenced munder mover munderover mtable mtr mlabeledtr mtd mphantom mpadded mmultiscripts mprescripts none menclose merror ms malignmark maligngroup'.split(' '));
+  const mathAttrs = [
+    'display', 'displaystyle', 'scriptlevel', 'mathvariant', 'open', 'close', 'separators', 'width', 'height', 'depth',
+    'linethickness', 'bevelled', 'stretchy', 'symmetric', 'fence', 'separator', 'form', 'largeop', 'movablelimits',
+    'lspace', 'rspace', 'accent', 'accentunder', 'notation', 'rowalign', 'columnalign', 'rowspan', 'columnspan',
+  ];
 
   function formula(node) {
     const tag = node.localName.replace(/^m:/, '');
@@ -53,12 +76,34 @@ function extractCard(card, code) {
       return [{ type: 'math', mathml: formula(node) }];
     }
     if (node.localName === 'img') {
-      if (!node.naturalWidth || !node.naturalHeight) throw new Error(`Рисунок задания ${code} не загрузился.`);
+      const url = node.currentSrc || node.src;
+      if (/\.(?:mp3|wav|ogg|m4a|mp4|webm)(?:[?#]|$)/i.test(url)) {
+        const asset = images.length;
+        images.push({ url });
+        return [{ type: 'attachment', asset, label: node.alt || url.split('/').pop() }];
+      }
       const asset = images.length;
       const fallback = code === '4F5745' ? 'Чертёж прямоугольной трапеции' : '';
       const alt = node.alt && node.alt !== 'undefined' ? node.alt : fallback;
-      images.push({ url: node.currentSrc, width: node.naturalWidth, height: node.naturalHeight });
+      images.push({ url, width: node.naturalWidth, height: node.naturalHeight,
+        ...(!node.naturalWidth || !node.naturalHeight ? { missing: true } : {}) });
       return [{ type: 'image', asset, alt }];
+    }
+    if (node.matches('audio, video, a[href], iframe, object, embed, svg, canvas, mjx-container')) {
+      const value = node.getAttribute('href') ?? node.getAttribute('src') ?? node.getAttribute('data')
+        ?? node.querySelector('source')?.getAttribute('src') ?? '';
+      const resource = /^javascript:/i.test(value) ? /['"]([^'"]*\/docs\/[^'"]+)['"]/i.exec(value)?.[1] : value;
+      if (resource) {
+        const resolved = new URL(resource, document.baseURI);
+        if (resolved.origin === location.origin && resolved.pathname.startsWith('/docs/')) {
+          const asset = images.length;
+          images.push({ url: resolved.href });
+          return [{ type: 'attachment', asset, label: node.textContent.trim() || resolved.pathname.split('/').pop() }];
+        }
+      }
+      if (node.localName !== 'a' || /^javascript:/i.test(value)) {
+        throw new Error(`Неподдерживаемое вложение или разметка ${node.localName} в ${code}.`);
+      }
     }
     const mark = styles[node.localName];
     return [...node.childNodes].flatMap(child => inline(child, mark ? [...marks, mark] : marks));
@@ -82,7 +127,9 @@ function extractCard(card, code) {
         flush();
         // Одноколоночные таблицы в этой выборке служат обёртками разметки ФИПИ.
         const rows = [...node.rows].map(row => [...row.cells]);
-        if (rows.length && rows.every(row => row.length === 1 && row[0].rowSpan === 1 && row[0].colSpan === 1)) {
+        const layout = !node.hasAttribute('border') && !node.querySelector('th')
+          || ['4F5745', '496A40'].includes(code) && rows.length === 1 && node.querySelector('img');
+        if (layout && rows.length && rows.every(row => row.length === 1 && row[0].rowSpan === 1 && row[0].colSpan === 1)) {
           result.push(...rows.flatMap(([cell]) => blocks(cell)));
         } else if (code === 'FADB4B' && rows.length === 1 && rows[0].length === 6
           && rows[0].filter((_, i) => i % 2 === 0).every(cell => /^[АБВ1-3]\)$/.test(cell.textContent.trim()))) {
@@ -100,7 +147,11 @@ function extractCard(card, code) {
             rowSpan: cell.rowSpan, colSpan: cell.colSpan, content: blocks(cell),
           }))) });
         }
-      } else if (node instanceof Element && node.matches('div, p')) {
+      } else if (node instanceof Element && node.matches('ul, ol')) {
+        flush();
+        result.push({ type: 'list', ordered: node.localName === 'ol', start: node.localName === 'ol' ? node.start : undefined,
+          items: [...node.children].filter(item => item.localName === 'li').map(item => blocks(item)) });
+      } else if (node instanceof Element && node.matches('div, p') && !node.matches(ignored)) {
         flush();
         result.push(...blocks(node));
       } else {
@@ -112,72 +163,113 @@ function extractCard(card, code) {
   }
 
   const content = blocks(statement);
-  const optionRows = [...form.querySelectorAll('.distractors-table tr')];
-  if (optionRows.length) {
-    content.push({ type: 'options', items: optionRows.map(row => ({
-      label: row.cells[1].textContent.trim(),
-      content: blocks(row.cells[2]),
-    })) });
-    const instruction = optionRows[0].closest('table').nextSibling?.textContent.trim();
+  for (const table of form.querySelectorAll('.distractors-table')) {
+    const items = [...table.rows].map(row => {
+      const control = row.cells[0]?.querySelector('input[type=radio], input[type=checkbox]');
+      const description = row.cells[row.cells.length - 1];
+      if (row.cells.length < 2 || !control) throw new Error(`Необычная разметка вариантов ответа в ${code}.`);
+      const label = row.cells.length > 2 ? row.cells[1].textContent.trim() : '';
+      return { label, value: control.value, content: blocks(description) };
+    });
+    if (items.length) content.push({ type: 'options', items });
+    const instruction = table.nextSibling?.textContent.trim();
     if (instruction) content.push({ type: 'paragraph', content: [{ type: 'text', text: instruction }] });
   }
   if (!content.length) throw new Error(`У задания ${code} пустое условие.`);
-  const hint = card.querySelector('.hint')?.textContent.trim() ?? '';
-  const properties = document.getElementById('i' + code);
-  const kesRow = [...(properties?.querySelectorAll('tr') ?? [])]
-    .find(row => /^КЭС\s*:/i.test(row.cells[0]?.textContent.trim() ?? ''));
-  const kes = (kesRow?.cells[1]?.innerText ?? '').split('\n').flatMap(line => {
-    const match = /^(\d+(?:\.\d+)*)\s+(.+)$/.exec(line.trim());
-    return match ? [{ code: match[1], title: match[2] }] : [];
-  });
-  return { guid, hint, kes, content, images };
+  let shared = null;
+  for (let sibling = card.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+    if (!sibling.matches('.qblock:not([id])')) continue;
+    const marker = [...sibling.querySelectorAll('script')].map(node => node.textContent).join('\n')
+      .match(/(?:^|[^a-z0-9])docs\/[0-9a-f]{32}\/docs\/([0-9a-f]{32})\//im);
+    if (marker) shared = { guid: marker[1].toUpperCase(), hint: sibling.querySelector('.hint')?.textContent.trim() ?? '', blocks: blocks(sibling) };
+    break;
+  }
+  return { guid, ...metadata, content, images, shared };
 }
 
-async function saveAsset(card, image, pageUrl, output) {
+export async function saveAsset(card, image, pageUrl, output) {
   const url = new URL(image.url);
   if (url.origin !== pageUrl.origin) throw new Error(`Рисунок расположен на другом сайте: ${url.href}`);
   // Запрос в контексте фрейма сохраняет оригинал и использует ту же сессию, что и карточка.
-  const bytes = Buffer.from(await card.evaluate(async (_card, href) => {
-    const response = await fetch(href, { mode: 'same-origin' });
-    if (!response.ok) throw new Error(`Не удалось скачать рисунок: HTTP ${response.status}.`);
-    return Array.from(new Uint8Array(await response.arrayBuffer()));
-  }, url.href));
-  if (bytes.length < 24 || bytes.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a'
-    || bytes.readUInt32BE(16) !== image.width || bytes.readUInt32BE(20) !== image.height) {
+  const { data, mime, dimensions } = await card.evaluate(async (_card, { href, decode }) => {
+    const response = await fetch(href, { mode: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error(`Файл недоступен: HTTP ${response.status} (${href}).`);
+    const blob = await response.blob();
+    if (!blob.size || blob.size > 64 * 1024 * 1024) throw new Error('Файл пуст или больше 64 МБ.');
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    if (!decode) return { data, mime: blob.type };
+    const bitmap = await createImageBitmap(blob);
+    const dimensions = { width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return { data, mime: blob.type, dimensions };
+  }, { href: url.href, decode: Boolean(image.missing) });
+  const { missing, ...metadata } = { ...image, ...dimensions };
+  const bytes = Buffer.from(data, 'base64');
+  const signature = bytes.subarray(0, 8).toString('hex');
+  const type = signature === '89504e470d0a1a0a' ? 'png'
+    : signature.startsWith('ffd8ff') ? 'jpg'
+    : /^47494638(?:37|39)61/.test(signature) ? 'gif'
+    : signature.startsWith('52494646') && bytes.toString('ascii', 8, 12) === 'WEBP' ? 'webp' : null;
+  if (metadata.width && (!type || type === 'png' && (bytes.length < 24 || bytes.readUInt32BE(16) !== metadata.width || bytes.readUInt32BE(20) !== metadata.height))) {
     throw new Error(`Неожиданный формат или размер рисунка: ${url.href}`);
   }
+  if (/^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml)/i.test(mime)) throw new Error(`Неподдерживаемый MIME файла: ${mime}.`);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
-  const file = `images/${sha256}.png`;
-  await writeFile(join(output, file), bytes);
-  return { ...image, file, sha256 };
+  const file = metadata.width ? `images/${sha256}.${type}` : `attachments/${sha256}`;
+  await mkdir(join(output, metadata.width ? 'images' : 'attachments'), { recursive: true });
+  const destination = join(output, file);
+  const exists = async () => (await stat(destination).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  }))?.size === bytes.length;
+  if (!await exists()) {
+    const temp = destination + '.' + randomUUID() + '.tmp';
+    try {
+      await writeFile(temp, bytes, { flag: 'wx' });
+      await rename(temp, destination).catch(async error => {
+        if (!await exists()) throw error;
+      });
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+  return { ...metadata, file, sha256, mime };
 }
 
-const output = resolve(process.argv[2] ?? '.data/fipi-pilot');
-await mkdir(join(output, 'images'), { recursive: true });
-const browser = await chromium.launch();
-try {
-  const page = await browser.newPage();
-  // Считываем исходный MathML до преобразования в разметку MathJax.
-  await page.route('**/lib/mml/mathjax-4/**', route => route.abort());
-  const tasks = [];
-  for (const [exam, projectId, code] of samples) {
-    const host = exam === 'oge' ? 'oge' : 'ege';
-    const url = new URL(`https://${host}.fipi.ru/bank/index.php`);
-    url.search = new URLSearchParams({ proj: projectId, qid: code }).toString();
-    const response = await page.goto(url.href, { waitUntil: 'load', timeout: 15000 });
-    if (!response?.ok()) throw new Error(`Не удалось открыть ${code}: HTTP ${response?.status()}.`);
-    const card = page.frameLocator('iframe[src*="questions.php"]').locator(`#q${code}`);
-    const { guid, hint, kes, content, images } = await card.evaluate(extractCard, code, { timeout: 10000 });
-    const assets = [];
-    for (const image of images) assets.push(await saveAsset(card, image, url, output));
-    tasks.push({
-      exam, subject: 'math', source: { provider: 'fipi', projectId, code, guid, url: url.href },
-      hint, kes, content: { version: 1, blocks: content }, assets,
-    });
-    console.log(`${code}: блоков ${content.length}, рисунков ${assets.length}`);
+async function main() {
+  const output = resolve(process.argv[2] ?? '.data/fipi-pilot');
+  await mkdir(join(output, 'images'), { recursive: true });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    // Считываем исходный MathML до преобразования в разметку MathJax.
+    await page.route('**/lib/mml/mathjax-4/**', route => route.abort());
+    const tasks = [];
+    for (const [exam, projectId, code] of samples) {
+      const host = exam === 'oge' ? 'oge' : 'ege';
+      const url = new URL(`https://${host}.fipi.ru/bank/index.php`);
+      url.search = new URLSearchParams({ proj: projectId, qid: code }).toString();
+      const response = await page.goto(url.href, { waitUntil: 'load', timeout: 15000 });
+      if (!response?.ok()) throw new Error(`Не удалось открыть ${code}: HTTP ${response?.status()}.`);
+      const card = page.frameLocator('iframe[src*="questions.php"]').locator(`#q${code}`);
+      const { guid, hint, kes, content, images } = await card.evaluate(extractCard, code, { timeout: 10000 });
+      const assets = [];
+      for (const image of images) assets.push(await saveAsset(card, image, url, output));
+      tasks.push({
+        exam, subject: 'math', source: { provider: 'fipi', projectId, code, guid, url: url.href },
+        hint, kes, content: { version: 1, blocks: content }, assets,
+      });
+      console.log(`${code}: блоков ${content.length}, рисунков ${assets.length}`);
+    }
+    await writeFile(join(output, 'tasks.json'), JSON.stringify(tasks, null, 2) + '\n');
+    console.log(join(output, 'tasks.json'));
+  } finally {
+    await browser.close();
   }
-  await writeFile(join(output, 'tasks.json'), JSON.stringify(tasks, null, 2) + '\n');
-  console.log(join(output, 'tasks.json'));
-} finally {
-  await browser.close();
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

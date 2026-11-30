@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures';
 import { test as collaboration } from './host';
+import type { CatalogTask } from '../shared/task-catalog';
 
 function storageForPlan(origin: string, plan: 'free' | 'pro' | 'tutor') {
   return { cookies: [], origins: [{ origin, localStorage: [
@@ -128,7 +129,7 @@ test.describe('узкий экран 390 × 844', () => {
 collaboration('у гостя нет кнопки заданий', async ({ host, join }) => {
   await host.page.locator('#btn-tasks').click();
   await host.page.getByRole('searchbox', { name: 'Поиск заданий' }).fill('#45B944');
-  await host.page.getByRole('button', { name: '+ На доску' }).click();
+  await host.page.getByRole('button', { name: 'На доску', exact: true }).click();
   await host.page.locator('#btn-tasks').click();
   const guest = await join(await host.share(), 'Ученик');
   await expect(guest.page.locator('body')).toHaveClass(/collab-guest/);
@@ -242,7 +243,7 @@ test('банк: предметы, экзамены, номера, поиск и 
   await expect(cards).toHaveCount(2);
   await search.fill('#45b944');
   await expect(cards).toHaveCount(1);
-  const add = cards.first().getByRole('button', { name: '+ На доску' });
+  const add = cards.first().getByRole('button', { name: 'На доску', exact: true });
   await add.click();
   await add.click();
   const tasks = (await board.elements()).filter(el => el.type === 'task');
@@ -254,6 +255,99 @@ test('банк: предметы, экзамены, номера, поиск и 
   expect(tasks[1].x).toBeGreaterThan(tasks[0].x);
   expect(tasks[1].y).toBeGreaterThan(tasks[0].y);
   await expect(page.locator('#task-overlay .task-input')).toHaveCount(2);
+});
+
+test('перетаскивает задание ФИПИ с таблицей и сохраняет рисунок без каталога', async ({ board, page }) => {
+  const imageFile = 'a'.repeat(64) + '.png';
+  const task: CatalogTask = {
+    id: 'fipi:fixture', code: '402147', sourceUrl: 'https://ege.fipi.ru/bank/index.php?qid=402147',
+    subjectId: 'math', subjectName: 'Математика', boardSubject: 'math', exam: 'ege_base',
+    number: null, topic: '', statementMd: '', solutionMd: '', answer: '', published: true, imageCount: 1,
+    rich: {
+      hint: '',
+      assets: [{ url: '', file: 'images/' + imageFile, width: 1, height: 1 }],
+      content: { version: 1, blocks: [
+        { type: 'table', rows: [[{ header: true, colSpan: 1, rowSpan: 1,
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Гостиница' }] }] }]] },
+        { type: 'image', asset: 0, alt: 'Чертёж' },
+      ] },
+    },
+  };
+  let catalogOnline = true;
+  await page.addInitScript(() => localStorage.setItem('doska.apiUrl', location.origin));
+  await page.route('**/api/**', route => {
+    if (!catalogOnline) return route.abort();
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/api/task-catalog') {
+      return route.fulfill({ json: [{ id: 'math', name: 'Математика', boardSubject: 'math', exams: ['ege_base'] }] });
+    }
+    if (path === '/api/task-catalog/tasks') return route.fulfill({ json: { items: [task], hasMore: false, numbers: [], localFipi: true } });
+    if (path.endsWith('/fipi-images/' + imageFile)) {
+      return route.fulfill({ contentType: 'image/png',
+        body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jCt0AAAAASUVORK5CYII=', 'base64') });
+    }
+    return route.abort();
+  });
+  await page.reload();
+  await board.ready();
+  await page.locator('#btn-tasks').click();
+  await page.locator('.task-bank-card').locator('header').dragTo(board.canvas, { targetPosition: { x: 900, y: 300 } });
+  const overlay = page.locator('#task-overlay');
+  const source = overlay.getByRole('link', { name: 'ФИПИ #402147' });
+  await expect(source).toBeVisible();
+  await expect(source).toHaveAttribute('href', task.sourceUrl);
+  await expect(source).toHaveAttribute('target', '_blank');
+  await page.context().route(task.sourceUrl, route => route.fulfill({ body: 'Задание ФИПИ' }));
+  const [original] = await Promise.all([page.waitForEvent('popup'), source.click()]);
+  await expect(original).toHaveURL(task.sourceUrl);
+  await original.close();
+  await expect(overlay.getByRole('columnheader', { name: 'Гостиница' })).toBeVisible();
+  await expect(overlay.getByRole('img', { name: 'Чертёж' })).toHaveAttribute('src', /^data:image\/png;base64,/);
+  await expect(overlay.getByRole('button', { name: 'Проверить' })).toHaveCount(0);
+  const answer = overlay.getByPlaceholder('Ответ для учителя');
+  await answer.fill('9300');
+  await answer.press('Enter');
+  const [el] = await board.elements();
+  expect(el).toMatchObject({ catalogTaskId: task.id, manualReview: true, studentDraft: '9300', answer: '' });
+  expect(el.attempts).toBeUndefined();
+  await page.locator('#btn-undo').click();
+  await expect(overlay.getByRole('table')).toHaveCount(0);
+  await page.locator('#btn-redo').click();
+  await expect(overlay.getByRole('table')).toBeVisible();
+  catalogOnline = false;
+  await page.reload();
+  await board.ready();
+  await expect(source).toHaveAttribute('href', task.sourceUrl);
+  await expect(overlay.getByRole('columnheader', { name: 'Гостиница' })).toBeVisible();
+  await expect.poll(() => overlay.getByRole('img', { name: 'Чертёж' }).evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(1);
+});
+
+test('отметка задачи в банке и на доске общая и сохраняется после перезагрузки', async ({ board, page }) => {
+  await page.locator('#btn-tasks').click();
+  const cards = page.locator('.task-bank-card');
+  const bankFlag = cards.first().getByRole('button', { name: 'Отметить задание' });
+  const marked = page.getByRole('tab', { name: 'Отмеченные', exact: true });
+  const all = page.getByRole('tab', { name: 'Все задачи', exact: true });
+  const boardFlag = page.locator('#task-overlay').getByRole('button', { name: 'Отметить задание' });
+  await marked.click();
+  await expect(page.getByText('Пока нет отмеченных заданий')).toBeVisible();
+  await all.click();
+  await bankFlag.click();
+  await expect(bankFlag).toHaveAttribute('aria-pressed', 'true');
+  await marked.click();
+  await expect(cards).toHaveCount(1);
+  await cards.first().getByRole('button', { name: 'На доску' }).click();
+  await expect(boardFlag).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await board.ready();
+  await expect(boardFlag).toHaveAttribute('aria-pressed', 'true');
+  const toggle = page.locator('#btn-tasks');
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await marked.click();
+  await expect(cards).toHaveCount(1);
+  await boardFlag.click();
+  await expect(boardFlag).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByText('Пока нет отмеченных заданий')).toBeVisible();
 });
 
 test('кнопка заданий скрыта в демонстрации и по ссылкам просмотра', async ({ board, page }) => {

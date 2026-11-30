@@ -66,6 +66,7 @@ import { setPanelActions } from './panel-actions';
 import { setChatAttachActions } from './chat-attach-view';
 import { registerPanelModes } from './panel-modes';
 import { draggedBankTask, initTasksPanel, setTasksButtonHidden, tasksButtonHidden } from './tasks-panel';
+import { plainTaskStatement, richTaskHeight, RICH_TASK_W, snapshotTaskContent } from './task-board-content';
 import { catalogSourceLabel, type CatalogTask } from '../shared/task-catalog';
 import { SIDE_PANEL_NARROW, closeSidePanel, onSidePanel, openSidePanel, sidePanelMode, sidePanelOpen, toggleSidePanel } from './side-panel';
 import { setNotifyTab } from './notify-panel';
@@ -82,7 +83,7 @@ import { initAnnotLayer } from './annot-layer';
 import { initAttention } from './attention';
 import { initNoteNotices } from './note-notices';
 import { openTaskDialog, taskDialogOpen, type TaskFormValues } from './task-dialog';
-import { EXAM_LABELS, TASK_H, TASK_W, createTaskElement } from './task-element';
+import { EXAM_LABELS, TASK_H, TASK_W, createTaskElement, fipiUrl } from './task-element';
 import { createToggleSwitch, setToggleChecked } from './toggle-switch';
 import { BACKGROUND_ICON, BACK_ARROW_ICON, COORD_ICON_ZERO, GRID_ICONS, GRIP_ICON, ICONS, PROFILE_ICON, GUIDES_ICON, INTERACTIONS_ICON, SMOOTH_PAN_ICON, SNAP_ICON, PROPORTIONAL_ICON } from './icons';
 import { setTopbarGroupHidden } from './topbar-hide';
@@ -954,15 +955,31 @@ let lastBankPage = '';
 let bankOffset = 0;
 
 /** Добавляет карточку через общий механизм истории и выделения объектов. */
-function addBankTask(task: CatalogTask, at?: { x: number; y: number }): void {
+async function addBankTask(task: CatalogTask, at?: { x: number; y: number }): Promise<void> {
   if (state.view !== 'board' || !canEditBoard() || !isTeacher() || userPlan() !== 'tutor') return;
+  const projectId = state.project.id;
+  const pageId = state.pageId;
   const r = canvas.getBoundingClientRect();
+  const start = state.camera;
+  const drop = at ? { x: start.x + (at.x - r.left) / start.zoom, y: start.y + (at.y - r.top) / start.zoom } : null;
+  let rich;
+  if (task.rich) {
+    try { rich = await snapshotTaskContent(task.rich, fileToDataUrl); }
+    catch (error) {
+      showToast(error instanceof Error && error.message.startsWith('Не удалось') ? error.message : 'Не удалось добавить задание ФИПИ');
+      return;
+    }
+    if (state.project.id !== projectId || state.pageId !== pageId || state.view !== 'board'
+      || !canEditBoard() || !isTeacher() || userPlan() !== 'tutor') return;
+  }
   const narrow = window.innerWidth < SIDE_PANEL_NARROW;
   const panel = document.getElementById('side-panel');
   const left = !narrow && panel && sidePanelOpen() && sidePanelMode() === 'tasks'
     ? Math.max(r.left, panel.getBoundingClientRect().right + 12) : r.left;
   const cam = state.camera;
-  const h = bankTaskHeight(task.statementMd, task.illustrations);
+  const statementMd = rich ? plainTaskStatement(rich) : task.statementMd;
+  const w = rich ? RICH_TASK_W : TASK_W;
+  const h = rich ? richTaskHeight(rich) : bankTaskHeight(statementMd, task.illustrations);
   const page = state.project.id + ':' + state.pageId;
   if (lastBankPage !== page) { lastBankPage = page; bankOffset = 0; }
   const visibleWidth = r.right - left;
@@ -970,16 +987,20 @@ function addBankTask(task: CatalogTask, at?: { x: number; y: number }): void {
   // При крупном масштабе ограничиваем каскад так, чтобы центр карточки оставался виден.
   const room = (viewport: number, size: number): number =>
     size < viewport - 24 ? (viewport - size) / 2 - 12 : viewport / 8;
-  const dx = Math.min(offset, room(visibleWidth, TASK_W * cam.zoom));
+  const dx = Math.min(offset, room(visibleWidth, w * cam.zoom));
   const dy = Math.min(offset, room(r.height, h * cam.zoom));
-  const point = at ?? { x: left + visibleWidth / 2 + dx, y: r.top + r.height / 2 + dy };
-  const title = EXAM_LABELS[task.exam] + ' № ' + task.number + (task.code ? ' · ' + catalogSourceLabel(task) : '');
+  const x = drop?.x ?? cam.x + (left - r.left + visibleWidth / 2 + dx) / cam.zoom;
+  const y = drop?.y ?? cam.y + (r.height / 2 + dy) / cam.zoom;
+  const title = (task.exam === 'ege_prof' && task.boardSubject !== 'math' && rich ? 'ЕГЭ' : EXAM_LABELS[task.exam])
+    + (task.number === null ? '' : ' № ' + task.number) + (task.code ? ' · ' + catalogSourceLabel(task) : '');
+  const source = task.code && fipiUrl(task.sourceUrl);
   const el = createTaskElement({
-    taskId: uid(), title, subject: task.boardSubject, subjectLabel: task.subjectName, examType: task.exam, topic: task.topic, h,
+    taskId: uid(), catalogTaskId: task.id, title, subject: task.boardSubject, subjectLabel: task.subjectName, examType: task.exam, topic: task.topic, w, h,
+    ...(source ? { fipiSource: { code: task.code, url: source.href } } : {}),
     ...(task.illustrations?.length ? { statementImages: task.illustrations } : {}),
-    statementMd: task.statementMd, answer: task.answer, solutionMd: task.solutionMd, solutionVisibleToStudent: false,
-    x: cam.x + (point.x - r.left) / cam.zoom - TASK_W / 2,
-    y: cam.y + (point.y - r.top) / cam.zoom - h / 2,
+    ...(rich ? { statementContent: rich, ...(!task.answer.trim() ? { manualReview: true } : {}) } : {}),
+    statementMd, answer: task.answer, solutionMd: task.solutionMd, solutionVisibleToStudent: false,
+    x: x - w / 2, y: y - h / 2,
   });
   if (!at) bankOffset++;
   if (narrow && sidePanelOpen() && sidePanelMode() === 'tasks') closeSidePanel();
@@ -992,9 +1013,10 @@ function applyTaskForm(id: string, v: TaskFormValues): void {
   const prev = state.board.elements;
   const next = prev.map(e => {
     if (e.id !== id || e.type !== 'task') return e;
-    const { answerUnit: _u, codeSnippet: _c, solutionMd: _s, ...rest } = e;
+    const { answerUnit: _u, codeSnippet: _c, solutionMd: _s, manualReview: _m, ...rest } = e;
     return {
       ...rest, subject: v.subject, examType: v.examType, topic: v.topic, statementMd: v.statementMd, answer: v.answer,
+      ...(e.statementContent && !v.answer ? { manualReview: true } : {}),
       ...(v.answerUnit !== undefined ? { answerUnit: v.answerUnit } : {}),
       ...(v.codeSnippet !== undefined ? { codeSnippet: v.codeSnippet } : {}),
       ...(v.solutionMd !== undefined ? { solutionMd: v.solutionMd } : {}),
@@ -1123,7 +1145,7 @@ function wireImageInput(): void {
   wrap.addEventListener('drop', e => {
     e.preventDefault();
     const task = draggedBankTask(e.dataTransfer);
-    if (task) { addBankTask(task, { x: e.clientX, y: e.clientY }); return; }
+    if (task) { void addBankTask(task, { x: e.clientX, y: e.clientY }); return; }
     const f = e.dataTransfer?.files?.[0];
     if (f) importDroppedFile(f);
   });

@@ -45,6 +45,7 @@
     "@storybook/html-vite": "10.6.9",
     "@types/better-sqlite3": "^9.6.0",
     "@vitest/coverage-v8": "^3.2.4",
+    "addon-storybook-sync": "0.1.0",
     "better-sqlite3": "^13.2.0",
     "electron": "^33.2.0",
     "electron-builder": "^25.1.8",

@@ -98,7 +98,7 @@ function hasAlpha(src: Source): boolean {
 }
 
 /** Файл → картинка для чата; ошибка — ChatImageError с текстом для пользователя. */
-export async function prepareChatImage(blob: Blob): Promise<ChatImage> {
+export async function prepareChatImage(blob: Blob, maxLength = CHAT_IMAGE_MAX): Promise<ChatImage> {
   if (blob.type && !blob.type.startsWith('image/')) throw new ChatImageError(IMAGE_UNREADABLE);
   let src: Source;
   try {
@@ -120,7 +120,7 @@ export async function prepareChatImage(blob: Blob): Promise<ChatImage> {
       ctx.drawImage(src.draw, 0, 0, st.w, st.h);
       const url = c.toDataURL(st.type, st.quality);
       if (!url.startsWith(`data:${st.type};base64,`)) continue;
-      if (url.length <= CHAT_IMAGE_MAX) return { src: url, w: st.w, h: st.h };
+      if (url.length <= maxLength) return { src: url, w: st.w, h: st.h };
     }
     throw new ChatImageError(IMAGE_TOO_BIG);
   } finally {

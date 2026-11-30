@@ -2,7 +2,7 @@ import type { TextLayoutStyle } from './types';
 import { drawTable } from './tables/render';
 import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
-import { EXAM_LABELS, SUBJECT_LABELS, TASK_H, TASK_STATUS_LABEL, TASK_W, taskStatus } from './task-element';
+import { EXAM_LABELS, SUBJECT_LABELS, TASK_FOOT_H, TASK_HEAD_H, TASK_H, TASK_STATUS_LABEL, TASK_W, taskCardTitle, taskFipiSource, taskStatus } from './task-element';
 import { foreignSelections, readOnly } from './collab';
 import { mySelectionColor } from './profile';
 import { ROW_H, ITEM_GAP, MORE_W, commentWidth, layoutAnnotRows, pillWidth } from './annotations';
@@ -529,11 +529,9 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
 
 const TASK_FONT = 14;
 const TASK_PAD = 14;
-const TASK_HEAD_H = 34;
-const TASK_FOOT_H = 30;
 const TASK_LH = TASK_FONT * 1.4;
 /** Высота задания из банка с учётом полного текста и отдельной строки заголовка. */
-function illustrationSize(image: TaskIllustration, available: number): { w: number; h: number } {
+function illustrationSize(image: Pick<TaskIllustration, 'width' | 'height'>, available: number): { w: number; h: number } {
   const scale = Math.min(1, available / image.width, 320 / image.height);
   return { w: image.width * scale, h: image.height * scale };
 }
@@ -547,7 +545,7 @@ export function bankTaskHeight(statementMd: string, images: readonly TaskIllustr
 const TASK_STATUS_COLOR = { solved: '#2f9e44', unsolved: '#bd0a0a', none: '#7a8291' } as const;
 
 /**
- * Карточка задания: плашка экзамена, предмет, бейдж «Сложное», тема и условие с переносом строк,
+ * Карточка задания: предмет, экзамен, источник, тема и условие с переносом строк,
  * внизу — статус. Правильный ответ и решение на холст не попадают никогда: его видит окно демонстрации.
  */
 function drawTaskEl(ctx: CanvasRenderingContext2D, el: TaskEl, lines: string[]): void {
@@ -563,35 +561,24 @@ function drawTaskEl(ctx: CanvasRenderingContext2D, el: TaskEl, lines: string[]):
   ctx.clip();
   ctx.textBaseline = 'alphabetic';
 
-  // шапка: плашка экзамена, предмет, «Сложное»
+  // Шапка: предмет и экзамен слева, источник справа.
   ctx.font = TEXT_FONT(12, true);
-  const examText = EXAM_LABELS[el.examType] ?? EXAM_LABELS.custom;
-  const badgeW = ctx.measureText(examText).width + 16;
-  ctx.fillStyle = '#305bab';
-  ctx.beginPath();
-  ctx.roundRect(x + TASK_PAD, y + 8, badgeW, 20, 5);
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.fillText(examText, x + TASK_PAD + 8, y + 22);
-  let right = x + w - TASK_PAD;
-  if (el.markedHard) {
-    const hardW = ctx.measureText('Сложное').width + 16;
-    ctx.fillStyle = '#bd0a0a';
-    ctx.beginPath();
-    ctx.roundRect(right - hardW, y + 8, hardW, 20, 5);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText('Сложное', right - hardW + 8, y + 22);
-    right -= hardW + 8;
-  }
   const subject = el.subjectLabel || SUBJECT_LABELS[el.subject ?? 'math'];
-  if (subject && right - (x + TASK_PAD + badgeW + 8) > ctx.measureText(subject).width) {
-    ctx.font = TEXT_FONT(12);
-    ctx.fillStyle = '#7a8291';
+  const exam = el.examType === 'ege_prof' && el.statementContent && el.subject !== 'math'
+    ? 'ЕГЭ' : EXAM_LABELS[el.examType];
+  const source = taskFipiSource(el);
+  let right = x + w - TASK_PAD;
+  if (source) {
+    const label = 'ФИПИ #' + source.code;
+    ctx.fillStyle = '#305bab';
     ctx.textAlign = 'right';
-    ctx.fillText(subject, right, y + 22);
+    ctx.fillText(label, right, y + 22, w * 0.38);
     ctx.textAlign = 'left';
+    right -= Math.min(ctx.measureText(label).width, w * 0.38) + 8;
   }
+  right -= 30; // Место для кнопки отметки в оверлее.
+  ctx.fillStyle = '#30343b';
+  ctx.fillText(subject ? `${subject} · ${exam}` : exam, x + TASK_PAD, y + 22, Math.max(1, right - x - TASK_PAD));
   ctx.fillStyle = '#e4e8f0';
   ctx.fillRect(x, y + TASK_HEAD_H, w, 1);
 
@@ -602,7 +589,7 @@ function drawTaskEl(ctx: CanvasRenderingContext2D, el: TaskEl, lines: string[]):
   ctx.beginPath();
   ctx.rect(x, y + TASK_HEAD_H + 1, w, bodyBottom - y - TASK_HEAD_H - 1);
   ctx.clip();
-  const title = el.title || el.topic;
+  const title = taskCardTitle(el, source);
   if (title) {
     ctx.font = TEXT_FONT(TASK_FONT, true);
     ctx.fillStyle = '#1f2329';
@@ -613,7 +600,11 @@ function drawTaskEl(ctx: CanvasRenderingContext2D, el: TaskEl, lines: string[]):
   ctx.fillStyle = '#30343b';
   for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], x + TASK_PAD, top + TASK_FONT * 0.8 + i * TASK_LH);
   top += lines.length * TASK_LH;
-  for (const image of el.statementImages ?? []) {
+  const images = el.statementContent
+    ? el.statementContent.assets.flatMap(image => image.src && image.width && image.height
+      ? [{ src: image.src, width: image.width, height: image.height, alt: '' }] : [])
+    : el.statementImages ?? [];
+  for (const image of images) {
     const { w: width, h: height } = illustrationSize(image, Math.max(1, w - TASK_PAD * 2));
     const img = imageOf(image);
     if (img.complete && img.naturalWidth) ctx.drawImage(img, x + (w - width) / 2, top + 8, width, height);
@@ -627,7 +618,7 @@ function drawTaskEl(ctx: CanvasRenderingContext2D, el: TaskEl, lines: string[]):
   ctx.fillRect(x, bodyBottom, w, TASK_FOOT_H);
   ctx.font = TEXT_FONT(13, true);
   ctx.fillStyle = TASK_STATUS_COLOR[status];
-  const statusText = TASK_STATUS_LABEL[status];
+  const statusText = el.manualReview ? 'Вручную' : TASK_STATUS_LABEL[status];
   ctx.fillText(statusText, x + TASK_PAD, bodyBottom + 20);
   if (el.studentDraft) {
     const used = ctx.measureText(statusText).width + TASK_PAD * 2;
