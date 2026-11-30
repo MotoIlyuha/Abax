@@ -142,7 +142,13 @@ async function verified(bytes: ArrayBuffer, index: number): Promise<boolean> {
 async function verifiedDownload(index: number, progress: (loaded: number) => void, signal: AbortSignal) {
   const file = pack.files[index];
   const url = new URL(import.meta.env.BASE_URL + 'math-model/' + pack.revision + '/' + file.path, document.baseURI);
-  const response = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]) });
+  const requestSignal = AbortSignal.any([signal, AbortSignal.timeout(300_000)]);
+  let response = await fetch(url, { signal: requestSignal }).catch(() => undefined);
+  // Статический хост может вернуть HTML страницы вместо отсутствующего файла.
+  if (!response?.ok || response.headers.get('content-type')?.includes('text/html')) {
+    void response?.body?.cancel().catch(() => {});
+    response = await fetch(new URL(file.path, pack.source), { signal: requestSignal });
+  }
   if (!response.ok || !response.body) throw new Error('Файл модели недоступен');
   const bytes = new Uint8Array(file.size);
   const reader = response.body.getReader();

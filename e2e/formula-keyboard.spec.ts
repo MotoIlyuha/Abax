@@ -116,6 +116,7 @@ test('выбор режима, редактирование, буфер обме
 test('ошибка и отмена загрузки модели оставляют клавиатурный режим доступным', async ({ page }) => {
   const board = new Board(page);
   await board.open('/', null);
+  await page.route('https://huggingface.co/**', (route) => route.fulfill({ status: 503, body: '' }));
   await page.route('**/math-model/**', (route) => route.fulfill({ status: 503, body: '' }));
   await tool(page).click();
   await page.getByRole('button', { name: /Рукописный ввод/ }).click();
