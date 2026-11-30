@@ -42,6 +42,12 @@ npm run server:plan -- <userId | tg:<id>> pro 30    # вручную выдат�
 
 Сессия — JWT HS256 на 30 дней (`Authorization: Bearer …` или cookie `abax_session`). Гостю по приглашению учётная запись не нужна.
 
+### Временная почта
+
+Сервер сверяет домен и его родительские домены при отправке кода и при подтверждении адреса. Если домен есть в списке, новый адрес получает `400 disposable-email`. Вход по ранее привязанному адресу доступен.
+
+В сборку сервера входит [`disposable-email-domains.json`](disposable-email-domains.json), снимок [открытого списка CC0](https://github.com/disposable-email-domains/disposable-email-domains/blob/41ba78282d3e9a0b4f27d5d5f2c1d1d59ea82518/disposable_email_blocklist.conf). Чтобы обновить его, преобразуйте непустые строки свежего `disposable_email_blocklist.conf` в JSON-массив доменов, обновите ссылку на ревизию и соберите сервер.
+
 ## Безопасность
 
 - **Ответы заданий** (`TaskEl.answer`) и закрытые решения не уходят никому, кроме владельца проекта: ни в REST (`projectTaskForRole`),

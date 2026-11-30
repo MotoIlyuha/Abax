@@ -20,6 +20,44 @@ describe('вход по почте', () => {
     for (const bad of ['', 'nope', 'a@b', 'a b@c.ru', 'a@b.ru\r\nBcc:x@y.ru', 5, 'x'.repeat(250) + '@a.ru']) expect(normalizeEmail(bad)).toBeNull();
   });
 
+  it('для новых адресов временной почты и её поддоменов код не создаётся', async () => {
+    const { app, mailer } = await setup();
+    for (const email of ['  New@MAILINATOR.COM ', 'new@sub.mailinator.com', 'new@mailinator.com.']) {
+      const response = await call(app, 'POST', '/api/auth/email/start', { email });
+      expect(response.status).toBe(400);
+      expect(response.body.error).toBe('disposable-email');
+    }
+    expect(mailer.outbox).toHaveLength(0);
+    expect(app.db.prepare('SELECT * FROM email_codes').all()).toEqual([]);
+  });
+
+  it('уже привязанный адрес временной почты по-прежнему позволяет войти', async () => {
+    const { app, mailer } = await setup();
+    const user = await anon(app);
+    const email = 'existing@mailinator.com';
+    app.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+
+    const start = await call(app, 'POST', '/api/auth/email/start', { email });
+    expect(start.status).toBe(200);
+    const verify = await call(app, 'POST', '/api/auth/email/verify', { email, code: codeOf(mailer.outbox[0].text) });
+    expect(verify.status).toBe(200);
+    expect(verify.body.user).toMatchObject({ id: user.id, email });
+  });
+
+  it('ранее выданный код не позволяет заново привязать временную почту', async () => {
+    const { app, mailer } = await setup();
+    const user = await anon(app);
+    const email = 'existing@mailinator.com';
+    app.db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+    expect((await call(app, 'POST', '/api/auth/email/start', { email })).status).toBe(200);
+    app.db.prepare('UPDATE users SET email = NULL WHERE id = ?').run(user.id);
+
+    const verify = await call(app, 'POST', '/api/auth/email/verify', { email, code: codeOf(mailer.outbox[0].text), mode: 'link' }, { token: user.token });
+    expect(verify.status).toBe(400);
+    expect(verify.body.error).toBe('disposable-email');
+    expect(app.db.prepare('SELECT email FROM users WHERE id = ?').get(user.id)).toEqual({ email: null });
+  });
+
   it('код приходит письмом; верный код - вход, аноним получает почту на месте', async () => {
     const { app, mailer } = await setup();
     const a = await anon(app);

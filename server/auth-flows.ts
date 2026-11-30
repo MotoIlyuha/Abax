@@ -1,8 +1,10 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { domainToASCII } from 'node:url';
 import type { AppContext } from './context';
 import type { AuthFlowRow, EmailCodeRow } from './db';
 import { sessionReply, requireUser } from './auth';
+import disposableEmailDomains from './disposable-email-domains.json';
 import { jwksVerifier, type JwksVerifier } from './jwks';
 import { findByIdentity, isAuthMode, resolveIdentity, type AuthMode, type Identity } from './identity';
 import { checkAdminLogin, startAdminSession } from './admin-auth';
@@ -25,12 +27,22 @@ const GOOGLE_ISSUERS = new Set(['https://accounts.google.com', 'accounts.google.
 
 const b64url = (b: Buffer): string => b.toString('base64url');
 const EMAIL_RE = /^[^\s@<>()",;:\\[\]]{1,64}@[^\s@<>()",;:\\[\]]+\.[^\s@<>()",;:\\[\]]{2,}$/;
+const DISPOSABLE_EMAIL_DOMAINS = new Set(disposableEmailDomains);
 
 /** Адрес почты: нижний регистр, без пробелов по краям; неверный — null. */
 export function normalizeEmail(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const s = raw.trim().toLowerCase();
   return s.length <= 254 && EMAIL_RE.test(s) ? s : null;
+}
+
+function requirePermanentEmail(app: AppContext, email: string): void {
+  const host = domainToASCII(email.slice(email.lastIndexOf('@') + 1)).replace(/\.$/, '');
+  for (let domain = host; domain.includes('.'); domain = domain.slice(domain.indexOf('.') + 1)) {
+    if (!DISPOSABLE_EMAIL_DOMAINS.has(domain)) continue;
+    if (!findByIdentity(app.db, 'email', email)) throw new HttpError(400, 'disposable-email');
+    return;
+  }
 }
 
 const hashCode = (email: string, code: string): string => sha256Hex(`${email}:${code}`);
@@ -196,6 +208,7 @@ export function registerAuthFlowRoutes(router: Router): void {
     if (!email) throw new HttpError(400, 'bad-email');
     const key = admin ? 'admin:' + email : email;
     if (!app.rateLimit(`email-ip:${ctx.ip}`, 20, 3600_000) || !app.rateLimit(`email:${email}`, 5, 3600_000)) throw new HttpError(429, 'rate-limited');
+    if (!admin) requirePermanentEmail(app, email);
     const now = app.now();
     app.db.prepare('DELETE FROM email_codes WHERE expires_at <= ?').run(now);
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -246,6 +259,7 @@ export function registerAuthFlowRoutes(router: Router): void {
       app.db.prepare('UPDATE email_codes SET attempts = ? WHERE email = ?').run(attempts, key);
       throw new HttpError(400, 'bad-code');
     }
+    if (!admin) requirePermanentEmail(app, email);
     if (!app.db.prepare('DELETE FROM email_codes WHERE email = ? AND code_hash = ?').run(key, row.code_hash).changes) {
       throw new HttpError(400, 'bad-code');
     }

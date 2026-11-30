@@ -70,6 +70,9 @@ test.describe('вход через облако (dev-провайдеры)', () 
   test('почта на шаге 1 → шаг 2 «Вы вошли», привязка Telegram и возврат на шаг 2, имя уходит на сервер', async ({ browser }) => {
     const page = await device(browser);
     await page.locator('.ob-step1 [data-provider="email"]').click();
+    await page.locator('.ob-step1 .em-input').fill('anya@mailinator.com');
+    await page.locator('.ob-step1 .em-go').click();
+    await expect(page.locator('.ob-step1 .em-help')).toHaveText('Укажите постоянный email, чтобы сохранить доступ к аккаунту.');
     await page.locator('.ob-step1 .em-input').fill('anya@abax.example');
     await page.locator('.ob-step1 .em-go').click();
     const hint = page.locator('.ob-step1 .em-otp .ob-dev-hint');
