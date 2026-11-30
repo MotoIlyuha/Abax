@@ -299,6 +299,7 @@ export function elementAABB(el: Element): AABB {
     case 'stikyNote':
     case 'task':
       return { x0: el.x, y0: el.y, x1: el.x + el.w, y1: el.y + el.h };
+    case 'math':
     case 'image': {
       if (el.rot) {
         const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
@@ -444,6 +445,7 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
     case 'stikyNote':
     case 'task':
       return x >= el.x - tol && x <= el.x + el.w + tol && y >= el.y - tol && y <= el.y + el.h + tol;
+    case 'math':
     case 'image': {
       let px = x, py = y;
       if (el.rot) {
@@ -580,6 +582,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
       }
       return out;
     }
+    case 'math':
     case 'image': {
       // картинка масштабируется и вращается как прямоугольник; страница на холсте — не вращается
       const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
@@ -591,7 +594,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
         const lx = (dx * el.w) / 2, ly = (dy * el.h) / 2;
         out.push({ h: { kind: 'resize', dx: dx as -1 | 0 | 1, dy: dy as -1 | 0 | 1 }, x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos });
       }
-      if (el.page) return out;
+      if (el.type === 'image' && el.page) return out;
       const lx = -el.w / 2 - ROT_HANDLE_OFF_PX / zoom, ly = -el.h / 2 - ROT_HANDLE_OFF_PX / zoom;
       out.push({ h: { kind: 'rotate' }, x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos });
       return out;
@@ -695,7 +698,7 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
     }
     return s;
   }
-  if (el.type === 'image' && (h.kind === 'resize' || h.kind === 'rotate')) {
+  if ((el.type === 'image' || el.type === 'math') && (h.kind === 'resize' || h.kind === 'rotate')) {
     if (h.kind === 'rotate') {
       const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
       const ang0 = rotateAngle !== undefined ? rotateAngle : Math.atan2(pt.y - cy, pt.x - cx) - Math.atan2(-el.h, -el.w);
@@ -843,6 +846,10 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       const nw = el.w * sx, nh = el.h * sy;
       const ncx = mx(el.x + el.w / 2), ncy = my(el.y + el.h / 2);
       return { ...el, x: ncx - nw / 2, y: ncy - nh / 2, w: nw, h: nh };
+    }
+    case 'math': {
+      const nw = el.w * s, nh = el.h * s;
+      return { ...el, x: mx(el.x + el.w / 2) - nw / 2, y: my(el.y + el.h / 2) - nh / 2, w: nw, h: nh };
     }
     case 'image': {
       const nw = el.w * sx, nh = el.h * sy;

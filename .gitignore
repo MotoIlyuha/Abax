@@ -28,3 +28,5 @@ dist-admin/
 
 # Результат сборки каталога компонентов
 storybook-static/
+
+/public/math-model/

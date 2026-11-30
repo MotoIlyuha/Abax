@@ -224,7 +224,7 @@ describe('операции', () => {
     const base = defaultToolbar();
     const r = combineTools(base, 'text', 'spread', 'Макет');
     expect(r.group).toBeTruthy();
-    expect(layout(r.cfg).slice(0, 4)).toEqual(['select', 'draw[pen,highlighter,eraser,partEraser]', `${r.group}[text,spread]`, 'stikyNote']);
+    expect(layout(r.cfg).slice(0, 5)).toEqual(['select', 'draw[pen,highlighter,eraser,partEraser]', `${r.group}[text,spread]`, 'handwrittenMath', 'stikyNote']);
     expect(r.cfg.items.find(it => it.type === 'group' && it.id === r.group)).toMatchObject({ name: 'Макет' });
     // из группы тоже можно
     const r2 = combineTools(base, 'select', 'ellipse', 'Г');

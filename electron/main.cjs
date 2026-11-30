@@ -17,7 +17,8 @@ const PROTOCOL_PREFIX = `${PROTOCOL}://`;
 // Приложение называлось Doska, папка профиля по умолчанию идёт от названия (productName).
 // Проекты (boards/) и настройки (Local Storage) остаются в прежней папке, иначе после
 // обновления до Abax пользователь увидел бы пустой список проектов.
-app.setPath('userData', path.join(app.getPath('appData'), 'Doska'));
+const userDataOverride = app.commandLine.getSwitchValue?.('user-data-dir');
+app.setPath('userData', userDataOverride ? path.resolve(userDataOverride) : path.join(app.getPath('appData'), 'Doska'));
 
 // Окно демонстрации показывают в видеозвонке, часто спрятанным за основным окном.
 // Иначе Chromium на Windows считает перекрытое окно скрытым и перестаёт его рисовать —
@@ -29,6 +30,8 @@ const PRESENT_FRAME = 'doska-present';
 
 /** Главное окно. Одно на процесс: запуск по ссылке поднимает его, а не открывает второе. */
 let mainWindow = null;
+require('./math-model.cjs').registerMathModel((event) =>
+  event.sender === mainWindow?.webContents && event.senderFrame === event.sender.mainFrame);
 /** Ссылка, пришедшая до готовности приложения (macOS присылает open-url раньше whenReady). */
 let pendingLink = null;
 /** Оставляем только ссылки нашей схемы: чужой протокол в argv ничего не должен запускать. */
@@ -254,6 +257,12 @@ ipcMain.handle('boards:list', async () => {
   return out;
 });
 
+
+ipcMain.handle('clipboard:math-text', (event, value) => {
+  if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame ||
+      typeof value !== 'string' || value.length > 65536) throw new Error('Не удалось скопировать формулу');
+  clipboard.writeText(value);
+});
 
 ipcMain.handle('clipboard:image', (_e, dataUrl) => {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,')) throw new Error('Invalid image');

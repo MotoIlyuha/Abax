@@ -1,4 +1,5 @@
 import type { Element } from './types';
+import { sanitizeElement } from './file';
 import { aabbIntersects, aabbUnion, elementAABB, type AABB } from './geom';
 import { canCopyCurrentBoard, deleteSelected, duplicateSelected, insertCopies, selectedElements, state, uid } from './state';
 
@@ -52,7 +53,13 @@ function readSystem(data?: DataTransfer | null): Clip | null {
     if (clip && p.key === clip.key) return clip;
     if (!Array.isArray(p.elements) || p.elements.length === 0) return null;
     if (!p.elements.every(e => e && typeof e.type === 'string')) return null;
-    clip = { key: p.key || uid(), pageId: p.pageId || '', elements: p.elements, pastes: 0, cut: false };
+    const elements = p.elements.flatMap(el => {
+      if (el.type !== 'math') return [el];
+      const formula = sanitizeElement(el);
+      return formula ? [formula] : [];
+    });
+    if (elements.length === 0) return null;
+    clip = { key: p.key || uid(), pageId: p.pageId || '', elements, pastes: 0, cut: false };
     return clip;
   } catch {
     return null;

@@ -157,6 +157,7 @@ interface Client {
   pageId: string | null;
   selection: string[];
   patches: boolean;
+  mathElements?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -299,7 +300,7 @@ function validSelection(m: Rec): boolean {
 }
 function validPage(pg: unknown): pg is Page {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
-    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && (el.type !== 'table' || !!sanitizeElement(el)));
+    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && ((el.type !== 'table' && el.type !== 'math') || !!sanitizeElement(el)));
 }
 function validProject(p: unknown): p is Project {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -798,6 +799,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       }
       if (m.t === 'caps') {
         info.patches = m.patches === true;
+        info.mathElements = m.mathElements === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -888,6 +890,10 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   };
 
   function acceptProject(info: Client, project: Project): void {
+    if (!info.mathElements && room.project?.pages.some(page => page.elements.some(el => el.type === 'math'))) {
+      sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
+      return;
+    }
     // права проекта меняет только автор; их смену хаб доносит до гостей (SPEC_NIGHT6 §3.3)
     const before = info.host ? accessBefore(project) : null;
     let refusedProject = false;

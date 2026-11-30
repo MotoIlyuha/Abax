@@ -261,7 +261,7 @@ export function registerProjectRoutes(router: Router): void {
     const user = requireUser(ctx);
     const app = ctx.app;
     const id = ctx.params.id;
-    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown } | undefined;
+    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown } | undefined;
     const parsed = parseProject(body?.project);
     if (!parsed) throw new HttpError(400, 'bad-project');
     if (parsed.id !== id) throw new HttpError(400, 'id-mismatch');
@@ -272,6 +272,9 @@ export function registerProjectRoutes(router: Router): void {
     const row = getProjectRow(app, id);
     if (row && row.owner_id !== user.id) throw new HttpError(409, 'id-taken');
     const existing = row && row.is_deleted === 0 ? row : null;
+    if (existing && body?.mathElements !== true && projectOf(existing).pages.some(page => page.elements.some(el => el.type === 'math'))) {
+      throw new HttpError(409, 'math-client-outdated');
+    }
     // настоящий офлайн-конфликт (SPEC_NIGHT5 §2.4): клиент правил старую версию, а содержимое автора на сервере
     // с тех пор изменилось (с другого устройства) — ничего не пишем, клиент сохранит свою версию копией
     const baseSig = typeof body?.baseSig === 'string' && body.baseSig.length <= 64 ? body.baseSig : undefined;

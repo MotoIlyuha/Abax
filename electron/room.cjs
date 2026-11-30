@@ -322,9 +322,11 @@ function validSelection(m) {
 }
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
 const tableData = require('./room-tables.cjs');
+const { validMathElement } = require('./math-element.cjs');
+
 function validPage(pg) {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
-    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && (el.type !== 'table' || tableData.validTable(el)));
+    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && (el.type !== 'table' || tableData.validTable(el)) && (el.type !== 'math' || validMathElement(el)));
 }
 function validProject(p) {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -345,7 +347,7 @@ function validPatch(p) {
   if (p.coordLabels !== undefined && typeof p.coordLabels !== 'boolean') return false;
   return p.ops.every(o => {
     if (!isObj(o)) return false;
-    if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string' && (o.el.type !== 'table' || tableData.validTable(o.el)) && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
+    if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string' && (o.el.type !== 'table' || tableData.validTable(o.el)) && (o.el.type !== 'math' || validMathElement(o.el)) && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
     if (o.op === 'del') return typeof o.id === 'string' && o.id.length <= MAX_ID;
     if (o.op === 'order') return Array.isArray(o.ids) && o.ids.length <= MAX_PATCH_OPS && o.ids.every(i => typeof i === 'string');
     return false;
@@ -700,7 +702,12 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         if (!validSelection(m)) return;
         info.selection = m.ids ?? []; info.pageId = m.pageId ?? info.pageId; broadcastUsers(); return;
       }
-      if (m.t === 'caps') { info.patches = m.patches === true; noteIdOf(info, m.noteId); return; }
+      if (m.t === 'caps') {
+        info.patches = m.patches === true;
+        info.mathElements = m.mathElements === true;
+        noteIdOf(info, m.noteId);
+        return;
+      }
       if (m.t === 'profile') {
         // смена имени, курсора и аватара на лету (зеркало src/room-host.ts)
         const nextName = m.name === undefined ? info.name : normalizeName(m.name);
@@ -737,6 +744,10 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (m.t === 'set-rights') { acceptSetRights(info, m); return; }
       if (m.t === 'follow-host') { acceptFollowHost(info, m); return; }
       if (m.t === 'project' && validProject(m.project)) {
+        if (!info.mathElements && room.project?.pages.some(page => page.elements.some(el => el.type === 'math'))) {
+          sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
+          return;
+        }
         info.edited = true;
         // права проекта меняет только автор; их смену хаб доносит до гостей
         const before = isHost ? accessBefore(m.project) : null;

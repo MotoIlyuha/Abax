@@ -1,3 +1,4 @@
+import { initMathInput } from './math/input';
 import { initTableUI, tableUI } from './tables/ui';
 import { createTable } from './tables/model';
 import { stickyTool } from './sticky-tool';
@@ -21,7 +22,7 @@ import { isNativeApp } from './native';
 import { myCursorId, onProfileChange } from './profile';
 import { fxForget, fxMove } from './cursor-fx';
 import { settingsDialogOpen } from './settings-dialog';
-import { animateInkRecognition, presenting, requestRender, renderScene } from './renderer';
+import { animateInkRecognition, mathPicture, onBoardFrame, presenting, requestRender, renderScene } from './renderer';
 import { animateCameraTo, cancelCameraAnim, clampZoom, motionReduced } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { cancelActiveInteraction, onCancelInteraction } from './interaction';
@@ -66,6 +67,7 @@ const ZOOM_KEYS = new Set(['Equal', 'Minus']);
 
 type Action = { pid: number } & (
   | { kind: 'draw'; hold?: InkHold }
+  | { kind: 'math-ink' }
   | { kind: 'comment'; sx: number; sy: number; point: { x: number; y: number }; targetId?: string }
   | { kind: 'erase'; pre: Element[]; removed: Element[]; skipped: Set<string>; last: { x: number; y: number } | null }
   | { kind: 'erasePart'; pre: Element[]; changed: boolean; skipped: Set<string>; last: { x: number; y: number } | null }
@@ -116,6 +118,8 @@ export function initController(canvas: HTMLCanvasElement): void {
       syncStylePanelSelection();
     },
   });
+  const mathInput = initMathInput(canvas, { canEdit: canEditBoard, requestRender, picture: mathPicture });
+  onBoardFrame((cam) => mathInput.position(cam));
   const pointers = new Map<number, Ptr>();
   let gesture: { dist: number; mx: number; my: number; cam: Camera } | null = null;
   let penDown = false;
@@ -608,6 +612,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     }
     state.guides = [];
     switch (a.kind) {
+      case 'math-ink': mathInput.end(true); break;
       case 'draw':
         clearInkHold(a);
         if (state.liveStroke) endStroke();
@@ -677,6 +682,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       // The hand can touch the screen before the pen. Discard its unfinished ink.
       if (action && pointers.get(action.pid)?.type === 'touch') {
         if (action.kind === 'draw') { clearInkHold(action); action = null; state.liveStroke = null; update(); }
+        else if (action.kind === 'math-ink') { action = null; mathInput.end(false); }
         else finishAction();
       }
       if (gesture) gesture = null;
@@ -715,6 +721,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       // жест двумя пальцами прерывает текущее действие; начатое первым пальцем рисование —
       // это не штрих, а начало жеста: отбрасываем, а не сохраняем точкой на доске
       if (action?.kind === 'draw') { clearInkHold(action); action = null; state.liveStroke = null; }
+      else if (action?.kind === 'math-ink') { action = null; mathInput.end(false); }
       else if (action?.kind === 'shape') { action = null; state.liveShape = null; }
       else if (action?.kind === 'solid') { action = null; state.liveSolid = null; }
       else if (action?.kind === 'spread') { replaceElements(action.pre); action = null; state.spread = null; }
@@ -745,6 +752,9 @@ export function initController(canvas: HTMLCanvasElement): void {
     switch (tool) {
       case 'comment':
         if (canAnnotate()) action = { pid: e.pointerId, kind: 'comment', sx: lp.x, sy: lp.y, point: s, targetId: topHit(s.x, s.y)?.id };
+        break;
+      case 'handwrittenMath':
+        if (mathInput.begin({ ...s, p: pressureOf(e) })) action = { pid: e.pointerId, kind: 'math-ink' };
         break;
       case 'pen':
       case 'highlighter': {
@@ -842,7 +852,7 @@ export function initController(canvas: HTMLCanvasElement): void {
                   pid: e.pointerId, kind: 'handle', el: sel, h: hp.h, pre: state.board.elements, changed: false,
                   others: guideTargets(new Set([sel.id])),
                 };
-                if (hp.h.kind === 'rotate' && (sel.type === 'shape' || sel.type === 'image')) {
+                if (hp.h.kind === 'rotate' && (sel.type === 'shape' || sel.type === 'image' || sel.type === 'math')) {
                   // базовый угол: поворот относительно позиции захвата, без скачка при старте
                   const cx = sel.x + sel.w / 2, cy = sel.y + sel.h / 2;
                   action.rotBase = { a0: Math.atan2(s.y - cy, s.x - cx), rot0: sel.rot ?? 0 };
@@ -1022,6 +1032,13 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (!a || a.pid !== e.pointerId) return;
 
     switch (a.kind) {
+      case 'math-ink':
+        for (const event of coalesced(e)) {
+          const p = localPos(event);
+          mathInput.move({ ...toScene(p.x, p.y), p: pressureOf(event) });
+        }
+        mathInput.refresh();
+        break;
       case 'pan': {
         const zoom = a.cam.zoom;
         // своё перемещение по холсту выключает «Следить за участником»
@@ -1127,7 +1144,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         const step = snapStepNow();
         const snapped = { x: snapValue(s.x, step), y: snapValue(s.y, step), p: s.p };
         let rotateAngle: number | undefined;
-        if (a.h.kind === 'rotate' && a.rotBase && (a.el.type === 'shape' || a.el.type === 'image')) {
+        if (a.h.kind === 'rotate' && a.rotBase && (a.el.type === 'shape' || a.el.type === 'image' || a.el.type === 'math')) {
           // относительный поворот: насколько курсор обошёл центр с момента захвата
           const cx = a.el.x + a.el.w / 2, cy = a.el.y + a.el.h / 2;
           const a1 = Math.atan2(snapped.y - cy, snapped.x - cx);
@@ -1135,7 +1152,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         }
         // направляющие: у ручки размера неповёрнутого элемента — по краю, который тянут; у конца линии и узла — по точке
         const h = a.h;
-        const rotated = (a.el.type === 'shape' || a.el.type === 'image') && !!a.el.rot;
+        const rotated = (a.el.type === 'shape' || a.el.type === 'image' || a.el.type === 'math') && !!a.el.rot;
         const guided = a.others && (h.kind === 'end' || h.kind === 'node' || (h.kind === 'resize' && !rotated)) ? a.others : null;
         const gx = guided !== null && (h.kind !== 'resize' || h.dx !== 0);
         const gy = guided !== null && (h.kind !== 'resize' || h.dy !== 0);
@@ -1147,7 +1164,7 @@ export function initController(canvas: HTMLCanvasElement): void {
           if (sy !== null) snapped.y += sy;
         }
         // картинки по настройке всегда пропорциональны: Shift и Ctrl не нужны
-        const proportional = e.shiftKey || e.ctrlKey || e.metaKey || (a.el.type === 'image' && state.settings.keepImageAspect);
+        const proportional = a.el.type === 'math' || e.shiftKey || e.ctrlKey || e.metaKey || (a.el.type === 'image' && state.settings.keepImageAspect);
         const next = applyHandle(a.el, a.h, snapped, { proportional, fromCenter: e.altKey, rotateStep: e.shiftKey }, rotateAngle);
         if (guided) {
           const pt = { x0: snapped.x, y0: snapped.y, x1: snapped.x, y1: snapped.y };
@@ -1284,6 +1301,15 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (touchBlocked && touchPtrs().length === 0) touchBlocked = false;
     if (action && action.pid !== e.pointerId) return;
     const a = action;
+    if (a?.kind === 'math-ink') {
+      action = null;
+      if (e.type === 'pointerup') {
+        const p = localPos(e);
+        mathInput.move({ ...toScene(p.x, p.y), p: pressureOf(e) });
+      }
+      mathInput.end(e.type === 'pointerup');
+      return;
+    }
     if (a?.kind === 'stikyNote') {
       action = null;
       if (e.type === 'pointerup' && activeTool() === 'stikyNote') placeStikyNote(e);
@@ -1477,6 +1503,11 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && state.tool === 'handwrittenMath' && state.view === 'board' && !settingsDialogOpen()) {
+      e.preventDefault();
+      mathInput.cancelTool();
+      return;
+    }
     if (isTypingTarget(e.target)) return;
     if (!settingsDialogOpen() && tableUI.key(e)) { e.preventDefault(); return; }
     if ((e.code === 'PageUp' || e.code === 'PageDown') && !e.ctrlKey && !e.metaKey && !e.altKey && state.selection.size && canEditBoard()) {
@@ -1661,6 +1692,7 @@ export function initController(canvas: HTMLCanvasElement): void {
 
   // автор скрыл страницу под гостем (SPEC_NIGHT5 §7): незавершённый жест отменяется без записи в историю
   onCancelInteraction(() => {
+    mathInput.discard();
     stopAutoPan();
     cancelCameraAnim();
     if (action?.kind === 'draw') clearInkHold(action);

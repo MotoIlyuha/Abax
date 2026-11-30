@@ -24,6 +24,7 @@ export const TOOL_DEFS: ToolDef[] = [
   // стирает часть линии: маленький ластик над разрывом волнистой линии
   { id: 'partEraser', title: 'Ластик для пера и маркера', icon: TOOL_ICONS.partEraser },
   { id: 'text', title: 'Текст', icon: TOOL_ICONS.text },
+  { id: 'handwrittenMath', title: 'Рукописная формула', icon: TOOL_ICONS.handwrittenMath },
   { id: 'table', title: 'Таблица', icon: TOOL_ICONS.table },
   { id: 'stikyNote', title: 'Липкие стикеры', icon: TOOL_ICONS.stikyNote },
   // раздвинуть: всё, что ниже линии, уезжает вниз
@@ -127,7 +128,7 @@ export function defaultToolbar(): ToolbarConfig {
     items: [
       tool('select'),
       { type: 'group', id: 'draw', name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] },
-      tool('text'), tool('stikyNote'), tool('spread'), tool('table'), tool('comment'),
+      tool('text'), tool('handwrittenMath'), tool('stikyNote'), tool('spread'), tool('table'), tool('comment'),
       { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
       { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
       { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },

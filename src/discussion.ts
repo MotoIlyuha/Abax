@@ -98,7 +98,7 @@ const TYPE_LABEL: Record<Element['type'], string> = {
 
 /** Короткий текст объекта (текст, липкий стикер, надпись фигуры, условие задания), без переносов; пусто — нет текста. */
 function elementText(el: Element): string {
-  const raw = el.type === 'text' || el.type === 'stikyNote' ? el.text
+  const raw = el.type === 'math' ? el.math : el.type === 'text' || el.type === 'stikyNote' ? el.text
     : el.type === 'shape' ? el.text ?? ''
       : el.type === 'task' ? el.statementMd
         : '';

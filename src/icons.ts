@@ -101,6 +101,7 @@ export const TOOL_ICONS = {
   highlighter: svg('<path d="M9 11l-6 6v3h3l6-6"/><path d="M17.5 2.5l4 4L11 17l-4-4z"/>'),
   eraser: svg(ERASER_PATHS.map(d => `<path d="${d}"/>`).join('')),
   partEraser: svg('<path d="M10 12.5l5.6-5.6a1.6 1.6 0 0 1 2.3 0l1.6 1.6a1.6 1.6 0 0 1 0 2.3L14.5 15.8H11.6l-1.6-1.6a1.2 1.2 0 0 1 0-1.7z"/><path d="M2.5 19.5c1.5-1.5 2.8-1.5 4.2 0"/><path d="M16.8 19.5c1.5 1.5 3 1.5 4.7 0"/>'),
+  handwrittenMath: svg('<path d="M3 13c3-5 5-5 7 0s4 5 6 0"/><path d="M5 19h12M16 8l2-4h3v1l-3 3h3"/>'),
   text: svg('<path d="M5 7V5h14v2"/><path d="M12 5v14"/><path d="M9 19h6"/>'),
   table: svg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16M3 10h18"/>'),
   stikyNote: svg('<path d="M6 4h12a2 2 0 0 1 2 2v7l-7 7H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M13 20v-5a2 2 0 0 1 2-2h5"/>'),

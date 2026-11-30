@@ -66,6 +66,24 @@ afterEach(() => { vi.useRealTimers(); });
 const task = { id: 't1', type: 'task', x: 0, y: 0, w: 100, h: 50, taskId: 'tk', examType: 'custom', topic: '', statementMd: 'Сколько?', answer: '4' };
 
 describe.each(kinds)('$name', kind => {
+  it('передаёт формулу патчем и защищает её от полного снимка старого клиента', () => {
+    const formula = {
+      id: 'formula', type: 'math', x: 10, y: 20, w: 80, h: 30, source: 'handwritten',
+      color: '#334455', math: '1+1', latex: '1+1', strokes: [[{ x: 0.1, y: 0.2, p: 0.5 }]],
+    };
+    const { host, join } = room(kind.make());
+    const old = join('Старый клиент', { rights: { default: 'edit', pages: {} } });
+    const incoming = join('Новый клиент');
+    host.recv({ t: 'caps', patches: true, mathElements: true });
+    incoming.s.recv({ t: 'caps', patches: true, mathElements: true });
+    host.recv({ t: 'patch', pageId: 'pg1', rev: 1, ops: [{ op: 'put', el: formula }] });
+    expect(incoming.s.last('patch')?.ops[0]).toMatchObject({ op: 'put', el: formula });
+    old.s.recv({ t: 'project', project: demo() });
+    expect(old.s.last('project')).toMatchObject({ by: -1, project: { pages: [
+      expect.objectContaining({ elements: [formula] }), expect.anything(),
+    ] } });
+  });
+
   describe('роль и возможности в init и rights', () => {
     it('гость по умолчанию - комментатор старой ссылки (как раньше: комментирует, пишет в чат, указка)', () => {
       const { host, join } = room(kind.make());

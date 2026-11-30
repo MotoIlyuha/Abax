@@ -1,4 +1,5 @@
 import { readTableFields } from './tables/file';
+import { MAX_MATH_LATEX, MAX_MATH_XML, readMathInk } from './math/data';
 import { MAX_GUESTS_LIMIT } from './limits';
 import { isPrincipal } from './access';
 import type { TaskAttempt, CommentMessage, CommentThread, Element, GridMode, Page, PageRight, Project, ProjectPermissions, Pt } from './types';
@@ -74,6 +75,20 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
     req: { x: isNum, y: isNum, text: isStr, size: isNum, color: isStr },
     opt: { font: isStr, vertical: isBool, list: v => v === 'bullet' || v === 'number', align: v => ALIGNS.includes(v as string), w: isNum, opacity: isNum, bold: isBool, italic: isBool, underline: isBool, strike: isBool, runs: Array.isArray },
   },
+  math: {
+    req: {
+      x: isNum, y: isNum, w: v => isNum(v) && v > 0, h: v => isNum(v) && v > 0,
+      color: v => isStr(v) && /^#[0-9a-f]{6}$/i.test(v),
+      latex: v => isStr(v) && v.trim().length > 0 && v.length <= MAX_MATH_LATEX,
+      math: v => isStr(v) && v.length > 0 && v.length <= MAX_MATH_XML,
+      source: v => v === 'handwritten' || v === 'keyboard',
+    },
+    opt: {
+      opacity: v => isNum(v) && v >= 0 && v <= 1, rot: isNum,
+      inkWidth: v => isNum(v) && v > 0 && v <= 100,
+      mathml: v => isStr(v) && v.length <= MAX_MATH_XML,
+    },
+  },
   stikyNote: {
     req: { x: isNum, y: isNum, w: isNum, h: isNum, text: isStr, color: isStr },
     opt: { font: isStr, vertical: isBool, list: v => v === 'bullet' || v === 'number', baseId: baseIdCheck, runs: Array.isArray, align: v => ALIGNS.includes(v as string), valign: v => VALIGNS.includes(v as string) },
@@ -145,6 +160,16 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     const fields = readTableFields(raw);
     if (!fields) return null;
     Object.assign(out, fields);
+  }
+  if (raw.type === 'math') {
+    if (raw.source === 'handwritten') {
+      const strokes = readMathInk(raw.strokes);
+      if (!strokes) return null;
+      out.strokes = strokes;
+    } else {
+      delete out.strokes;
+      delete out.inkWidth;
+    }
   }
   if (raw.type === 'stroke' || raw.type === 'poly') {
     const pts = sanitizePts(raw.pts);

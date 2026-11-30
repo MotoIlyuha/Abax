@@ -75,6 +75,9 @@ import {
   TEXT_SIZE_MIN,
   TEXT_SIZES,
 } from './geom';
+import type { MathEl } from './types';
+import { editHandwrittenMath } from './math/input';
+import { canTouchElement } from './state';
 import { collabActive } from './collab';
 import { type ToolbarGroup, toolDef, toolTip } from './toolbar';
 import { canDropTool } from './tool-drop';
@@ -917,7 +920,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         valign: e.valign ?? 'top',
       };
     const els = textTargets();
-    if (els.length === 0) return null;
+    if (els.length === 0) {
+      const formula = state.board.elements.find((el): el is MathEl => el.type === 'math' && state.selection.has(el.id));
+      return formula
+        ? { size: formula.h, auto: false, shapes: false, vertical: false, align: 'left', valign: 'top' }
+        : null;
+    }
     const first = els[0];
     const shape = els.find((x): x is ShapeEl => x.type === 'shape');
     // у надписи с подобранным кеглем показываем тот, что получился (с учётом набираемого текста)
@@ -2685,6 +2693,42 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     return button;
   }
 
+  function mathCopyMenu(el: MathEl): HTMLDetailsElement {
+    const menu = document.createElement('details');
+    menu.className = 'qm-math-copy';
+    const label = document.createElement('summary');
+    label.className = 'qm-btn qm-math-action';
+    label.textContent = 'Копировать как';
+    menu.append(label);
+    const list = document.createElement('div');
+    list.className = 'qm-math-formats';
+    for (const [format, value] of [
+      ['Math', el.math],
+      ['LaTeX', el.latex],
+      ['MathML', el.mathml],
+    ]) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.textContent = format!;
+      option.disabled = value === undefined;
+      option.addEventListener('click', async () => {
+        if (!value || !canCopyCurrentBoard()) return;
+        menu.open = false;
+        try {
+          const native = (window as unknown as { doskaAPI?: { copyText?: (text: string) => Promise<void> } }).doskaAPI;
+          if (native?.copyText) await native.copyText(value);
+          else await navigator.clipboard.writeText(value);
+          showToast('Формула скопирована');
+        } catch {
+          showToast('Не удалось скопировать формулу');
+        }
+      });
+      list.append(option);
+    }
+    menu.append(list);
+    return menu;
+  }
+
   function updateQuickMenu(): void {
     const qm = quickMenuEl();
     // кегль набирают в поле меню — меню не пересобираем, иначе поле пропадёт из-под курсора
@@ -2709,6 +2753,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     }
     qm.hidden = false;
     qm.textContent = '';
+    const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
+    if (formula?.source === 'handwritten' && canCopyCurrentBoard()) qm.append(mathCopyMenu(formula));
     // читатель (править доску не может): если автор разрешил — копия картинкой и в чат; реакции и комментарии —
     // кнопками под объектом (src/annot-layer.ts)
     if (!canEditBoard()) {
@@ -2775,7 +2821,19 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     }
     // жирность, курсив и кегль — у текста и надписей фигур, выравнивание — у надписей
     const tp = textProps();
-    if (tp) {
+    if (formula && tp) {
+      if (canTouchElement(formula)) {
+        qm.append(fontSizeControl(tp));
+        if (formula.source === 'handwritten') {
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.className = 'qm-btn qm-math-action';
+          edit.textContent = 'Редактировать';
+          edit.addEventListener('click', () => editHandwrittenMath(formula));
+          qm.append(edit);
+        }
+      }
+    } else if (tp && (textTargets().length > 0 || editingNewText() || editing?.target === 'stikyNote')) {
       if (editing?.target !== 'stikyNote' && !(selEls.length > 0 && selEls.every((e) => e.type === 'stikyNote')))
         qm.append(buildFormatButton(), fontSizeControl(tp));
       const format = panelOf('format');

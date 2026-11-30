@@ -70,12 +70,12 @@ function setOpacityOf(s: StyleValue, v: number): void {
   if (v >= 1) delete s.opacity;
   else s.opacity = v;
 }
-export type PresetKind = 'pen' | 'highlighter' | 'laser' | 'other';
+export type PresetKind = 'pen' | 'handwrittenMath' | 'highlighter' | 'laser' | 'other';
 export interface PresetSet { list: StyleValue[]; active: number }
 
 /** Перо, маркер и указка держат собственные пресеты, все прочие инструменты делят общий. */
 export function presetKind(tool: ToolId): PresetKind {
-  return tool === 'pen' || tool === 'highlighter' || tool === 'laser' ? tool : 'other';
+  return tool === 'pen' || tool === 'highlighter' || tool === 'laser' || tool === 'handwrittenMath' ? tool : 'other';
 }
 
 export interface AppState {
@@ -175,6 +175,7 @@ export const state: AppState = {
   style: { color: '#1f2329', width: 4 },
   presets: {
     pen: { list: [{ color: '#1f2329', width: 4 }, { color: '#bd0a0a', width: 4 }, { color: '#305bab', width: 4 }], active: 0 },
+    handwrittenMath: { list: [{ color: '#1f2329', width: 3 }, { color: '#bd0a0a', width: 3 }, { color: '#305bab', width: 3 }], active: 0 },
     highlighter: { list: [{ color: '#ffdc4a', width: 4 }, { color: '#2dc75c', width: 4 }, { color: '#ff6464', width: 4 }], active: 0 },
     laser: { list: [{ color: '#ff2d2d', width: 4 }], active: 0 },
     other: { list: [{ color: '#1f2329', width: 4 }], active: 0 },
@@ -610,7 +611,7 @@ export function setTool(tool: ToolId): void {
   const kindChanged = presetKind(state.tool) !== presetKind(tool);
   state.tool = tool;
   state.commentHoverId = null;
-  if (tool === 'pen' || tool === 'highlighter') state.selection = new Set();
+  if (tool === 'pen' || tool === 'highlighter' || tool === 'handwrittenMath') state.selection = new Set();
   if (kindChanged) state.style = { ...activePreset() };
   state.liveStroke = null;
   state.liveShape = null;
@@ -670,12 +671,16 @@ function styledElement(el: Element, p: StylePatch): Element {
   } else {
     if (p.color !== undefined) set.color = p.color;
     // у текста толщины нет
-    if (p.width !== undefined && el.type !== 'text') set.width = p.width;
+    if (p.width !== undefined && el.type !== 'text' && el.type !== 'math') set.width = p.width;
     const caption = shapeHoldsText(el);
     if (el.type === 'text' || caption) {
       for (const key of TEXT_FLAGS) if (p[key] !== undefined) set[key] = p[key];
     }
     if (el.type === 'text' && p.size) set.size = p.size;
+    if (el.type === 'math' && p.size) {
+      const w = el.w * p.size / el.h;
+      Object.assign(set, { w, h: p.size, x: el.x + (el.w - w) / 2, y: el.y + (el.h - p.size) / 2 });
+    }
     if (el.type === 'text' && p.align !== undefined) set.align = p.align;
     // общий цвет/начертание блока перекрывают отдельные фрагменты
     if ((el.type === 'text' || caption) && el.runs) {

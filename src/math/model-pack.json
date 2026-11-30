@@ -1,0 +1,26 @@
+{
+  "revision": "67286f36122b42524745680f62c7f1ce27d5adbc",
+  "source": "https://huggingface.co/prototypeguru/math-solution-models/resolve/67286f36122b42524745680f62c7f1ce27d5adbc/",
+  "files": [
+    {
+      "path": "unimernet-small-int8/encoder.onnx",
+      "size": 69128786,
+      "sha256": "1290f387cf4b330a23ac07ddd5b472d01ba1e3efd5f1eb5ebefca38162daf526"
+    },
+    {
+      "path": "unimernet-small-int8/decoder.onnx",
+      "size": 137514129,
+      "sha256": "29e09a114480b58830265ae1b1f5a69a39371036517cc7df71fd143f44e76e01"
+    },
+    {
+      "path": "unimernet-small-int8/tokenizer.json",
+      "size": 2140013,
+      "sha256": "02c318d9cfa95bf323371762b8f838a82709530274d36dba6eca880f0add6cc4"
+    },
+    {
+      "path": "unimernet-small-int8/preprocess.json",
+      "size": 537,
+      "sha256": "4f506518a14262b5dcbe856fc623373fde5ee0c2bf51647b08248964620b648f"
+    }
+  ]
+}

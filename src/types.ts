@@ -9,7 +9,7 @@ export type SolidKind =
 
 export type ToolId =
   | 'select' | 'pen' | 'highlighter' | 'eraser' | 'partEraser' | 'pan'
-  | 'table' | 'text' | 'stikyNote' | 'task' | 'comment' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
+  | 'table' | 'text' | 'handwrittenMath' | 'stikyNote' | 'task' | 'comment' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
   | PointerKind
   | SolidKind;
 
@@ -128,6 +128,22 @@ export interface TextEl extends BaseEl, TextLayoutStyle {
   /** Смешанное форматирование: фрагменты идут подряд по `text`; символы после последнего — в стиле блока. */
   runs?: TextRun[];
 }
+export interface MathEl extends BaseEl {
+  type: 'math';
+  x: number; y: number; w: number; h: number;
+  rot?: number;
+  color: string;
+  opacity?: number;
+  source: 'handwritten' | 'keyboard';
+  latex: string;
+  math: string;
+  mathml?: string;
+  /** Штрихи в долях рамки до поворота. */
+  strokes?: Pt[][];
+  /** Толщина штриха в долях высоты формулы. */
+  inkWidth?: number;
+}
+
 export interface StikyNoteEl extends BaseEl, TextLayoutStyle {
   runs?: TextRun[];
   type: 'stikyNote';
@@ -238,7 +254,7 @@ export interface TaskEl extends BaseEl {
   codeSnippet?: { lang: 'python' | 'cpp' | 'text'; code: string };
 }
 
-export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl) & {
+export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl) & {
   /** Закрепление относительно обычных слоёв. */
   layerPin?: 'top' | 'bottom';
 };

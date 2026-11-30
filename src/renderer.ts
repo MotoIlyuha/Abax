@@ -16,6 +16,8 @@ import { ribbonPath, trimStrokeStart } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
 import { fitSolid, solidGeometry, type SolidPrim } from './solid';
 import { FADE_STROKE_DELAY_MS, state } from './state';
+import { drawMathLayer, drawMathPicture } from './math/layer';
+import { createMathPictures } from './math/typeset';
 import { createRenderImages } from './render-images';
 import type { TaskIllustration } from './task-illustration';
 import { ERASER_PATHS, ERASER_TIP } from './icons';
@@ -23,8 +25,31 @@ import { eraserRadius, eraserSettled } from './eraser-size';
 import { SpatialIndex } from './spatial-index';
 import { atRest, clamp, reduceMotion, S, spring, step, type Spring } from './motion';
 
-const { imageOf, imageEpoch, imagesLoaded, invalidateImages } = createRenderImages(requestRender);
-export { imageEpoch, imagesLoaded };
+const { imageOf, imageEpoch, imagesLoaded: bitmapImagesLoaded, invalidateImages } = createRenderImages(requestRender);
+export const mathPicture = createMathPictures(() => { invalidateImages(); requestRender(); });
+export { imageEpoch };
+const formulaResources = new WeakMap<Element, ReturnType<typeof mathPicture>>();
+
+function formulaResource(el: Extract<Element, { type: 'math' }>) {
+  let resource = formulaResources.get(el);
+  if (!resource) {
+    resource = mathPicture(el.latex, el.color);
+    formulaResources.set(el, resource);
+  }
+  return resource;
+}
+
+export function imagesLoaded(els: readonly Element[]): Promise<void> | null {
+  const pending: Promise<unknown>[] = [];
+  const images = bitmapImagesLoaded(els);
+  if (images) pending.push(images);
+  for (const el of els) {
+    if (el.type !== 'math') continue;
+    const resource = formulaResource(el);
+    if (!resource.ready) pending.push(resource.promise.catch(() => undefined));
+  }
+  return pending.length ? Promise.all(pending).then(() => undefined) : null;
+}
 
 interface ElCacheEntry {
   aabb: { x0: number; y0: number; x1: number; y1: number };
@@ -441,6 +466,21 @@ function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheE
     case 'solid':
       drawSolidEl(ctx, el);
       break;
+    case 'math': {
+      const picture = formulaResource(el).ready;
+      ctx.save();
+      if (picture) drawMathPicture(ctx, el, picture.image);
+      else {
+        ctx.fillStyle = el.color;
+        ctx.textBaseline = 'middle';
+        ctx.font = Math.min(22, el.h) + 'px sans-serif';
+        ctx.translate(el.x + el.w / 2, el.y + el.h / 2);
+        if (el.rot) ctx.rotate(el.rot);
+        ctx.fillText(el.math, -el.w / 2, 0, el.w);
+      }
+      ctx.restore();
+      break;
+    }
     case 'text': {
       ctx.textBaseline = 'alphabetic';
       const lh = el.size * 1.25;
@@ -1406,6 +1446,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
   // превью живых объектов — поверх blit, в координатах сцены
   const zx = dpr * cam.zoom;
   ctx.setTransform(zx, 0, 0, zx, -cam.x * zx, -cam.y * zx);
+  drawMathLayer(ctx, cam);
   if (state.liveStikyNote) drawStikyNotePaper(ctx, state.liveStikyNote);
   if (state.liveStroke && state.board.elements.some(el => el.layerPin === 'top')) {
     // Живой штрих тоже должен находиться под закреплёнными верхними объектами.

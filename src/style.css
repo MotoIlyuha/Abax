@@ -6797,3 +6797,62 @@ body.contacts-page {
 .ss-menu.ss-scrollable { position: fixed; display: grid; grid-template-rows: minmax(0, 1fr); }
 .ss-scroll-content { position: relative; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-right: 7px; }
 [data-list-marker]::before { content: attr(data-list-marker); white-space: pre; }
+
+.math-input-panel {
+  position: absolute;
+  z-index: 16;
+  pointer-events: none;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 10px;
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.math-input-panel[hidden], .math-input-panel [hidden] { display: none; }
+.math-input-status { max-width: 32ch; font-size: 13px; }
+.math-input-preview { max-width: 100%; overflow: auto; padding: 4px 6px; background: var(--paper); border-radius: 6px; }
+.math-input-actions button { pointer-events: auto; }
+.math-input-preview img { display: block; height: auto; width: auto; max-width: min(260px, 100%); max-height: 64px; }
+.math-input-actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; }
+.math-input-actions button, .qm-math-formats button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.math-input-actions button:disabled, .qm-math-formats button:disabled {
+  opacity: .45;
+  cursor: default;
+}
+.math-input-actions .math-convert { color: #fff; background: var(--accent); }
+.qm-math-copy { position: relative; }
+.qm-math-copy summary { list-style: none; }
+.qm-math-copy summary::-webkit-details-marker { display: none; }
+.qm-btn.qm-math-action { width: auto; padding: 0 7px; white-space: nowrap; font-size: 12px; }
+.qm-math-formats {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 1;
+  display: grid;
+  min-width: 100%;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.qm-math-formats button:hover:not(:disabled) { background: var(--accent-soft); }

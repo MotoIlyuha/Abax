@@ -521,7 +521,7 @@ describe('preload', () => {
     const [name, api] = fakeElectron.contextBridge.exposeInMainWorld.mock.calls[0];
     expect(name).toBe('doskaAPI');
     expect(Object.keys(api).sort()).toEqual([
-      'appInfo', 'copyImage', 'exportPng', 'list', 'load', 'pickImage', 'pickPdf', 'remove', 'save', 'setAppIcon',
+      'appInfo', 'copyImage', 'copyText', 'exportPng', 'list', 'load', 'mathModelFile', 'mathModelStatus', 'mathModelWasm', 'pickImage', 'pickPdf', 'remove', 'save', 'setAppIcon',
       'shareCloudStart', 'shareCloudStop', 'shareOpenTestWindow', 'shareSetRights', 'shareStart', 'shareStatus', 'shareStop',
     ]);
     api.save({ id: 'x' });

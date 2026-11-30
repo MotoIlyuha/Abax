@@ -738,9 +738,10 @@ export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): 
   cv.height = Math.ceil(bh * scale);
   const c = cv.getContext('2d');
   if (!c) return;
+  const name = `${state.project.name.trim() || 'abax'} - ${state.board.name.trim() || 'стр'}.png`;
+  await imagesLoaded(els);
   renderScene(c, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, bw, bh, scale, 'none');
   const dataUrl = cv.toDataURL('image/png');
-  const name = `${state.project.name.trim() || 'abax'} - ${state.board.name.trim() || 'стр'}.png`;
   const api = (window as { doskaAPI?: { exportPng(d: string, n: string): Promise<boolean> } }).doskaAPI;
   if (api) {
     await api.exportPng(dataUrl, name);
@@ -2383,7 +2384,7 @@ function syncPresetButtons(tb: HTMLElement): void {
   const kind = presetKind(state.tool);
   const set = state.presets[kind];
   const multi = set.list.length > 1;
-  const title = kind === 'pen' ? 'Перо' : kind === 'highlighter' ? 'Маркер' : kind === 'laser' ? 'Указка' : '';
+  const title = kind === 'handwrittenMath' ? 'Рукописная формула' : kind === 'pen' ? 'Перо' : kind === 'highlighter' ? 'Маркер' : kind === 'laser' ? 'Указка' : '';
   for (const b of tb.querySelectorAll<HTMLButtonElement>('.style-btn[data-preset]')) {
     const i = Number(b.dataset.preset);
     const preset = set.list[i];

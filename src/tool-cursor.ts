@@ -27,6 +27,7 @@ const CURSORS: Record<ToolId, string> = {
   partEraser: 'none',
   pan: 'grab',
   text: 'text',
+  handwrittenMath: 'crosshair',
   stikyNote: 'crosshair',
   task: 'default',
   spread: 'row-resize',

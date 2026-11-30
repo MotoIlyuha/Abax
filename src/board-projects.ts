@@ -163,11 +163,15 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       return;
     }
     await saveNow();
-    const url = URL.createObjectURL(new Blob([JSON.stringify(state.project, null, 2)], { type: 'application/json' }));
+    const project = state.project;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${state.project.name || 'Abax'}.json`;
+    a.download = `${project.name || 'Abax'}.json`;
     a.click();
+    if (project.pages.some((page) => page.elements.some((el) => el.type === 'math'))) {
+      showToast('Чтобы открыть формулы из файла, нужна версия Abax с инструментом «Рукописная формула»');
+    }
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 

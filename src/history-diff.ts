@@ -50,6 +50,7 @@ const DRAWING = noun('рисунок', 'рисунка', 'рисунков', 'm'
 const HIGHLIGHT = noun('штрих маркера', 'штриха маркера', 'штрихов маркера', 'm');
 const POLYLINE = noun('ломаная', 'ломаные', 'ломаных', 'f');
 const POLYGON = noun('многоугольник', 'многоугольника', 'многоугольников', 'm');
+const FORMULA = noun('формулу', 'формулы', 'формул', 'f');
 const TEXT = noun('текст', 'текста', 'текстов', 'm');
 const STIKY_NOTE = noun('липкий стикер', 'липких стикера', 'липких стикеров', 'm');
 const IMAGE = noun('изображение', 'изображения', 'изображений', 'n');
@@ -65,6 +66,7 @@ function nounOf(el: Element): Noun {
     case 'shape': return SHAPE_NOUNS[el.shape] ?? OBJECT;
     case 'poly': return el.closed ? POLYGON : POLYLINE;
     case 'text': return TEXT;
+    case 'math': return FORMULA;
     case 'stikyNote': return STIKY_NOTE;
     case 'image': return el.page ? PAGE_LINK : IMAGE;
     case 'solid': return SOLID_NOUNS[el.solid] ?? SOLID;
@@ -160,6 +162,7 @@ function changeKind(a: Element, b: Element): ChangeKind {
   if (subset(keys, new Set(['groupId']))) return 'group';
   if (subset(keys, MOVE_KEYS) && (!keys.includes('pts') || translatedOnly(ra.pts, rb.pts))) return 'move';
   if (keys.includes('text') && subset(keys, TEXT_EXTRA_KEYS)) return 'text';
+  if (a.type === 'math' && keys.some(k => k === 'latex' || k === 'strokes')) return 'text';
   if (subset(keys, STYLE_KEYS)) return 'style';
   if (subset(keys, new Set(['rot']))) return 'rotate';
   if (keys.includes('crop') && subset(keys, new Set(['crop', ...GEOMETRY_KEYS]))) return 'crop';
@@ -176,7 +179,7 @@ function describeChanged(pairs: readonly (readonly [Element, Element])[]): strin
     switch (kind) {
       case 'move': return phrase(MOVED, els);
       case 'style': return aspect('Изменён стиль', els);
-      case 'text': return aspect('Изменён текст', els);
+      case 'text': return aspect(els.every(el => el.type === 'math') ? 'Изменена формула' : 'Изменён текст', els);
       case 'geometry': return aspect('Изменён размер', els);
       case 'rotate': return phrase(ROTATED, els);
       case 'crop': return phrase(CROPPED, els);
