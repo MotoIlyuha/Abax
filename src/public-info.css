@@ -1,0 +1,69 @@
+/* Hallmark v2.0.0 | Dose | modern-minimal | сравнение тарифов | цены за полный срок */
+/* На первом экране видны различия тарифов и все суммы без переключателя. */
+:root {
+  color-scheme: light;
+  --paper: #f7f8f3;
+  --surface: #fff;
+  --tint: #eaf3eb;
+  --ink: #172923;
+  --muted: #43584e;
+  --rule: #bfcfc1;
+  --accent: #216044;
+  --accent-hover: #144831;
+  --on-accent: #fff;
+  --font: system-ui, sans-serif;
+  --radius: 14px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { overflow-x: clip; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 1rem/1.58 var(--font);
+}
+.frame { width: min(100% - 2rem, 64rem); margin-inline: auto; }
+.site-header, .site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .75rem 1.25rem;
+  padding-block: 1.125rem;
+}
+.site-header { justify-content: space-between; border-bottom: 1px solid var(--rule); }
+.site-header nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; }
+.site-footer { margin-top: 3rem; border-top: 1px solid var(--rule); }
+a { color: var(--accent); text-underline-offset: .2em; }
+a:hover { color: var(--accent-hover); }
+a:active { color: var(--ink); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.brand { display: inline-flex; gap: .55rem; align-items: center; color: var(--ink); font-weight: 700; text-decoration: none; }
+.intro { padding-block: clamp(2rem, 6vw, 4.5rem) 1.75rem; }
+.intro p { color: var(--muted); margin: .5rem 0 0; }
+.intro .primary { margin-top: 1rem; }
+h1, h2 { margin: 0; min-width: 0; overflow-wrap: break-word; line-height: 1.14; text-wrap: balance; }
+h1 { font-size: clamp(2rem, 5vw, 3.75rem); letter-spacing: -.045em; }
+h2 { font-size: clamp(1.25rem, 3vw, 1.75rem); letter-spacing: -.025em; }
+.plans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.plan { display: flex; flex-direction: column; padding: clamp(1rem, 3vw, 1.75rem); background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); }
+.plan.tutor { background: var(--tint); }
+.plan p { margin: .65rem 0 .75rem; color: var(--muted); }
+.plan ul, .access ol { padding-inline-start: 1.25rem; }
+.plan ul { margin: 0 0 1.25rem; }
+.prices { margin: auto 0 0; font-variant-numeric: tabular-nums; }
+.prices div { display: flex; flex-wrap: wrap; gap: .125rem 1rem; justify-content: space-between; align-items: baseline; padding-block: .45rem; border-top: 1px solid var(--rule); }
+.prices dd { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.access { max-width: 46rem; margin-top: 2.5rem; }
+.access li + li { margin-top: .35rem; }
+.primary { display: inline-block; padding: .65rem 1.05rem; border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; }
+.primary:hover { background: var(--accent-hover); color: var(--on-accent); }
+.primary:active { background: var(--ink); color: var(--on-accent); }
+.legal { max-width: 72ch; overflow-wrap: anywhere; }
+.legal section { margin-block: 1.75rem; }
+.legal section p, .legal li { margin-block: .55rem; }
+.legal ul { padding-inline-start: 1.35rem; }
+
+@media (max-width: 640px) {
+  .plans { grid-template-columns: minmax(0, 1fr); }
+}

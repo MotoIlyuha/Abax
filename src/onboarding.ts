@@ -7,6 +7,7 @@
 // Весь текст пользователя — через textContent; иконки — константы.
 
 import { getApi, type MeResponse } from './api-client';
+import { publicInfoLink } from './public-info';
 import {
   AuthError, authErrorText, authProviders, canRedirectAuth, startEmail, startRedirect, verifyEmail,
   type AuthMode, type AuthResume,
@@ -290,6 +291,11 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   skip.addEventListener('click', () => go(2));
   const note = el('p', 'ob-note', NO_LOGIN_NOTE);
   s1.append(logo, h1, sub, providers, msg1, or, skip, note);
+  if (getApi()) {
+    const privacy = el('p', 'ob-note');
+    privacy.append(publicInfoLink('privacy', 'Обработка персональных данных'));
+    s1.append(privacy);
+  }
 
   // ----- шаг 2 -----
   const s2 = el('section', 'ob-step ob-step2');

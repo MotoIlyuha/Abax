@@ -21,6 +21,7 @@ import {
 import { CLOSE_ICON, ICONS } from './icons';
 import { S, atRest, clamp, motionEnabled, register, snap, spring, step, tune, uiAnimOff, unregister, wake, type MotionComponent, type Spring } from './motion';
 import { userPlan } from './plan';
+import { publicInfoLink } from './public-info';
 import type { ProFeature } from './pro-badge';
 import { billingBlocker, billingErrorText, billingState, checkout, onBillingChange, refreshBilling, startTrial, tutorTrialOffered } from './subscription';
 import type { PlanTier } from './types';
@@ -331,7 +332,11 @@ export function openPlansDialog(
   promo.innerHTML = ICONS.ticket; // константа значка
   promo.append('Есть промокод?');
   promo.addEventListener('click', () => { close(); (options?.openPromo ?? hooks.openPromo)(); });
-  foot.append(promo, el('span', 'pl-fine', 'Оплата разовая за выбранный срок, без автопродления'));
+  const offer = publicInfoLink('offer', 'Публичная оферта');
+  const requisites = publicInfoLink('contacts', 'Контакты и реквизиты');
+  const prices = publicInfoLink('plans', 'Все цены');
+  for (const link of [offer, requisites, prices]) link.className = 'pl-link';
+  foot.append(promo, prices, offer, requisites, el('span', 'pl-fine', 'Оплата разовая, без автопродления'));
 
   win.append(closeBtn, title, sub, seg, cards, msg, foot);
   root.appendChild(win);

@@ -6777,6 +6777,7 @@ body.contacts-page {
 .contacts-content a:hover { text-decoration: underline; }
 .contacts-content a:focus-visible { outline: 2px solid #3273f5; outline-offset: 5px; border-radius: 3px; }
 .contacts-footer { margin-top: 32px; color: #596272; font-size: 13px; }
+.contacts-footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px; }
 @media (max-width: 600px) {
   .contacts-content { width: calc(100% - 32px); padding-top: 20px; }
   .contacts-header { margin-bottom: 44px; }

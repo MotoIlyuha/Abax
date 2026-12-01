@@ -3,6 +3,7 @@
 import { logoSrc } from './app-icon';
 import { renderUpdateSettings } from './update-notice';
 import { REPO_URL } from './updates';
+import { publicInfoUrl } from './public-info';
 
 const FEATURES = [
   'перо, маркер, фигуры, текст и лазерная указка',
@@ -119,7 +120,12 @@ export function renderAbout(host: HTMLElement, onLogoHold?: () => void): void {
 
   const links = el('div', 'sd-about-links');
   links.append(link(REPO_URL, 'Исходный код на GitHub'), link(`${REPO_URL}/issues`, 'Сообщить о проблеме'));
-  links.appendChild(link(new URL('contacts/index.html', document.baseURI).href, 'Контакты и реквизиты'));
+  links.append(
+    link(publicInfoUrl('plans'), 'Тарифы Abax'),
+    link(publicInfoUrl('offer'), 'Публичная оферта'),
+    link(publicInfoUrl('privacy'), 'Обработка персональных данных'),
+    link(publicInfoUrl('contacts'), 'Контакты и реквизиты'),
+  );
   box.appendChild(links);
   host.appendChild(box);
 }

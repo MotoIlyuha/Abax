@@ -2,6 +2,7 @@
 // Пользовательские данные (имя, почта, @username) — только textContent.
 
 import { getApi } from './api-client';
+import { publicInfoLink } from './public-info';
 import { AuthError, authErrorText, logout } from './auth';
 import { createCursorPicker } from './cursor-picker';
 import { createAvatarEditor } from './avatar-editor';
@@ -157,6 +158,11 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
       row.appendChild(b);
     }
     acc.append(row, formHost);
+  }
+  if (getApi()) {
+    const privacy = el('p', 'ps-text');
+    privacy.append(publicInfoLink('privacy', 'Обработка персональных данных'));
+    acc.appendChild(privacy);
   }
   acc.appendChild(msg);
   if (opts.notice) say(opts.notice.text, opts.notice.kind);

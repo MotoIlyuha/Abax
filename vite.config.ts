@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
+import { BILLING_PERIODS, PAID_PLANS, PERIOD_DAYS, PRICES, formatRub } from './src/billing';
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string; relayUrl?: string; apiUrl?: string };
 const defaultRelay = pkg.relayUrl === 'wss://relay.95-174-92-156.sslip.io' ? 'wss://relay.abaxboard.ru' : (pkg.relayUrl || '');
@@ -83,6 +84,17 @@ function abaxDevServer(): Plugin {
 
 export default defineConfig(({ command }) => ({
   plugins: [abaxDevServer(), {
+    name: 'abax-plan-prices',
+    transformIndexHtml(html) {
+      for (const period of BILLING_PERIODS) {
+        html = html.replaceAll(`%ABAX_DAYS_${period}%`, String(PERIOD_DAYS[period]));
+        for (const plan of PAID_PLANS) {
+          html = html.replaceAll(`%ABAX_PRICE_${plan}_${period}%`, formatRub(PRICES[plan][period]));
+        }
+      }
+      return html;
+    },
+  }, {
     // сервер на другом адресе должен быть разрешён в CSP страницы (connect-src)
     name: 'abax-csp-api',
     transformIndexHtml: html => (apiOrigin ? html.replace("connect-src 'self'", `connect-src 'self' ${apiOrigin}`) : html),
@@ -90,7 +102,15 @@ export default defineConfig(({ command }) => ({
   base: './',
   build: {
     target: 'es2022', outDir: 'dist',
-    rollupOptions: { input: { board: resolve(__dirname, 'index.html'), contacts: resolve(__dirname, 'contacts/index.html') } },
+    rollupOptions: {
+      input: {
+        board: resolve(__dirname, 'index.html'),
+        contacts: resolve(__dirname, 'contacts/index.html'),
+        plans: resolve(__dirname, 'plans/index.html'),
+        offer: resolve(__dirname, 'offer/index.html'),
+        privacy: resolve(__dirname, 'privacy/index.html'),
+      },
+    },
   },
   // через https-туннель (PUBLIC_API_URL=https://….ngrok-free.app) dev-сервер должен принимать его имя хоста
   server: { host: '127.0.0.1', port: 5173, strictPort: true, allowedHosts: tunnelHost ? [tunnelHost] : [] },
