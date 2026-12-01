@@ -6993,3 +6993,158 @@ body.no-ui-anim .math-model-popup { animation: none; }
 .reaction-author .ua-cursor, .reaction-author .ua-status { display: none; }
 .reaction-author-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 :is(.reaction-palette, .reaction-preview, .reaction-author)[hidden] { display: none; }
+
+.formula-picker,
+.math-model-popup {
+  position: fixed;
+  z-index: 42;
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(340px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+.math-model-popup { animation: formula-panel-in .15s ease-out both; }
+.formula-picker[hidden], .math-model-popup[hidden], .math-keyboard-editor[hidden],
+.math-keyboard-editor [hidden], .math-model-popup [hidden] { display: none; }
+.formula-picker h2, .math-model-popup h2 { margin: 0; font-size: 15px; }
+.formula-picker p, .math-model-popup p { margin: 0; color: var(--fg-secondary); font-size: 13px; line-height: 1.4; }
+.formula-picker button {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.formula-picker button:hover, .formula-picker button:focus-visible { background: var(--accent-soft); }
+.formula-picker small { color: var(--fg-secondary); font-size: 12px; }
+.formula-picker-example { display: flex; align-items: center; gap: 8px; font: 20px Cambria, Georgia, serif; }
+.formula-picker-example i { font-family: 'Segoe Print', cursive; }
+.formula-picker-example svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.math-model-popup .math-input-actions { justify-content: flex-end; }
+@keyframes formula-panel-in { from { opacity: 0; transform: translateY(4px); } }
+body.no-ui-anim .math-model-popup { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .math-model-popup { animation: none; }
+}
+.math-keyboard-editor {
+  position: absolute;
+  z-index: 17;
+  display: grid;
+  gap: 7px;
+  width: min(360px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  overflow: auto;
+  padding: 8px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+.math-keyboard-frame {
+  min-width: 0;
+  border: 1px dashed var(--accent);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.math-keyboard-frame math-field {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 23px;
+  --caret-color: var(--accent);
+  --selection-background-color: var(--accent-soft);
+}
+.math-keyboard-frame math-field::part(virtual-keyboard-toggle) { display: none; }
+.math-keyboard-editor .math-input-status { padding-inline: 4px; }
+.math-keyboard-frame math-field:focus-within { outline: none; }
+.math-keyboard-frame:focus-within { outline: 2px solid var(--accent-ring); }
+.math-keyboard-preview { display: grid; justify-items: start; gap: 3px; margin: 0; }
+.math-keyboard-preview figcaption { padding-inline: 4px; color: var(--fg-secondary); font-size: 11px; }
+.math-keyboard-preview img { max-height: 44px; }
+.math-keyboard-editor .math-input-actions { justify-content: end; }
+.math-keyboard-editor button[aria-pressed="true"] { background: var(--accent-soft); }
+.ML__keyboard { --keyboard-zindex: 95; }
+.qm-math-formats button { white-space: nowrap; }
+@media (pointer: coarse) {
+  .math-keyboard-editor .math-input-actions button, .math-model-popup .math-input-actions button { min-height: 44px; }
+}
+.math-model-settings-actions { justify-content: start; }
+.math-model-settings-actions[hidden], .math-model-settings-actions [hidden] { display: none; }
+.math-model-settings-actions p { flex-basis: 100%; }
+
+@media (prefers-color-scheme: dark) {
+  :is(.formula-picker, .math-model-popup, .math-input-panel, .math-keyboard-editor, .qm-math-formats) {
+    color-scheme: dark;
+    --panel: #222833;
+    --border: #465164;
+    --fg: #f1f4f9;
+    --fg-secondary: #c1cada;
+    --surface-muted: #303948;
+    --accent-soft: #354c78;
+    --shadow: 0 4px 14px rgb(0 0 0 / .28);
+    color: var(--fg);
+  }
+  .math-keyboard-frame { background: var(--surface-muted); }
+  .ML__keyboard {
+    --keyboard-accent-color: #8bb8ff;
+    --keyboard-background: #222833;
+    --keyboard-border: #465164;
+    --keyboard-toolbar-text: #f1f4f9;
+    --keyboard-toolbar-text-active: #9bc2ff;
+    --keyboard-toolbar-background-hover: #354c78;
+    --keycap-background: #303948;
+    --keycap-background-hover: #354c78;
+    --keycap-border: #465164;
+    --keycap-border-bottom: #414a58;
+    --keycap-text: #f1f4f9;
+    --keycap-secondary-background: #455166;
+    --keycap-secondary-background-hover: #586b88;
+    --keycap-secondary-text: #f1f4f9;
+    --keycap-secondary-border: #59657a;
+    --keycap-secondary-border-bottom: #414a58;
+    --variant-panel-background: #303948;
+  }
+}
+body.no-ui-anim > .ML__keyboard.is-visible.animate > .MLK__backdrop { transition: none; }
+@media (max-width: 480px) {
+  .ML__keyboard { --keycap-height: 42px; --keycap-gap: 4px; --keycap-max-width: 42px; }
+}
+
+/* Редактор распознавания расположен относительно области холста. */
+.math-model-popup {
+  position: absolute;
+  z-index: 17;
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}

@@ -1,4 +1,6 @@
 import { initMathInput } from './math/input';
+import { initMathKeyboard, mathEditorTarget } from './math/keyboard';
+import { createFormulaPicker } from './math/picker';
 import { initReactionTool } from './reaction-tool';
 import { noteName } from './collab-notes';
 import { initTableUI, tableUI } from './tables/ui';
