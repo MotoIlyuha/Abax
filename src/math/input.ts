@@ -66,7 +66,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const local = () => import('./local-model');
   let session: Session | undefined;
   let inkTool: 'pen' | 'eraser' = 'pen';
-  let model: 'unknown' | 'missing' | 'loading' | 'ready' | 'error' = 'unknown';
+  let model: 'unknown' | 'checking' | 'missing' | 'loading' | 'starting' | 'ready' | 'error' = 'unknown';
   let progress = 0;
   let animationEl: MathEl | undefined;
   let animationFrame = 0;
@@ -103,9 +103,8 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const convert = button('Преобразовать', () => commit());
   convert.className = 'math-convert';
   const cancel = button('Отмена', () => cancelTool());
-  const download = button('Скачать модель', () => void startModel(true));
   const retry = button('Повторить', () => schedule());
-  actions.append(clear, retry, download, convert, cancel);
+  actions.append(clear, retry, convert, cancel);
   panel.append(previewNode, status, actions);
   const frameTools = document.createElement('div');
   frameTools.className = 'math-frame-tools';
@@ -123,7 +122,34 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   historyTools.append(undo, redo);
   drawingTools.append(pen, eraser);
   frameTools.append(historyTools, drawingTools);
-  canvas.parentElement!.append(panel, frameTools);
+  const wrap = canvas.parentElement!;
+  const setup = document.createElement('section');
+  setup.className = 'math-model-popup';
+  setup.setAttribute('role', 'dialog');
+  setup.setAttribute('aria-labelledby', 'math-model-title');
+  setup.setAttribute('aria-describedby', 'math-model-storage');
+  setup.hidden = true;
+  const title = document.createElement('h2');
+  title.id = 'math-model-title';
+  title.textContent = 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?';
+  const storage = document.createElement('p');
+  storage.id = 'math-model-storage';
+  const desktop = !!(window as Window & { doskaAPI?: { mathModelStatus?: unknown } }).doskaAPI?.mathModelStatus;
+  storage.textContent =
+    'Модель будет скачана один раз и будет храниться ' +
+    (desktop ? 'в папке данных Abax (Doska/math-model).' : 'в локальном хранилище браузера (IndexedDB).');
+  const setupStatus = document.createElement('p');
+  setupStatus.setAttribute('role', 'status');
+  const setupActions = document.createElement('div');
+  setupActions.className = 'math-input-actions';
+  const download = button('Скачать', () => void startModel(true));
+  download.className = 'math-convert';
+  setupActions.append(
+    download,
+    button('Отмена', () => cancelTool()),
+  );
+  setup.append(title, storage, setupStatus, setupActions);
+  wrap.append(panel, frameTools, setup);
 
   const activeTool = () => state.view === 'board' && state.tool === 'handwrittenMath' && options.canEdit();
   const stillCurrent = (draft: Session) =>
@@ -145,7 +171,62 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     refresh();
   }
 
+  function positionSetup() {
+    if (setup.hidden) return;
+    const toolbar = document.getElementById('toolbar')!;
+    const anchor = toolbar.querySelector('[data-tool="handwrittenMath"], [data-tools~="handwrittenMath"]') ?? toolbar;
+    const button = anchor.getBoundingClientRect();
+    const bar = toolbar.getBoundingClientRect();
+    const area = wrap.getBoundingClientRect();
+    const gap = 10;
+    const margin = 8;
+    const side = toolbar.dataset.pos ?? state.settings.toolbarPos;
+    const horizontal = side === 'top' || side === 'bottom';
+    const leftSpace = bar.left - area.left - gap - margin;
+    const rightSpace = area.right - bar.right - gap - margin;
+    const preferred = side === 'left' ? rightSpace : leftSpace;
+    const alternative = side === 'left' ? leftSpace : rightSpace;
+    const usePreferred = preferred >= 220 || preferred >= alternative;
+    const right = (side === 'left') === usePreferred;
+    const available = usePreferred ? preferred : alternative;
+    const maxWidth = horizontal || available < 160 ? '' : available + 'px';
+    if (setup.style.maxWidth !== maxWidth) setup.style.maxWidth = maxWidth;
+    const width = setup.offsetWidth;
+    const height = setup.offsetHeight;
+    let left = button.left + (button.width - width) / 2;
+    let top = button.top + (button.height - height) / 2;
+    if (horizontal) {
+      const below = bar.bottom + gap;
+      const above = bar.top - height - gap;
+      top = side === 'top' ? below : above;
+      if (top < area.top + margin && below + height <= area.bottom - margin) top = below;
+      if (top + height > area.bottom - margin && above >= area.top + margin) top = above;
+    } else {
+      left = right ? bar.right + gap : bar.left - width - gap;
+    }
+    setup.style.left = clamp(left - area.left, margin, Math.max(margin, area.width - width - margin)) + 'px';
+    setup.style.top = clamp(top - area.top, margin, Math.max(margin, area.height - height - margin)) + 'px';
+  }
+
+  function refreshSetup() {
+    setup.hidden = !activeTool() || (model !== 'missing' && model !== 'loading' && model !== 'error');
+    if (setup.hidden) return;
+    const text =
+      model === 'loading'
+        ? progress < 1
+          ? 'Загрузка модели: ' + Math.round(progress * 100) + '%'
+          : 'Запуск модели…'
+        : model === 'error'
+          ? 'Не удалось подготовить модель распознавания.'
+          : '';
+    if (setupStatus.textContent !== text) setupStatus.textContent = text;
+    setupStatus.hidden = !text;
+    setupActions.hidden = model === 'loading';
+    positionSetup();
+  }
+
   function position(cam = state.camera) {
+    positionSetup();
     const layer = mathLayer.current;
     const bounds = layer && !layer.animation ? mathFrame(layer, cam.zoom) : null;
     const width = canvas.clientWidth;
@@ -186,15 +267,14 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       const frameBounds = draft?.erase ? inkBounds(draft.erase.before) : bounds;
       mathLayer.current = draft ? { ...draft, bounds: frameBounds } : null;
     }
+    refreshSetup();
     const busy = !!(draft?.active || draft?.erase);
     undo.disabled = busy || !draft?.undo.length;
     redo.disabled = busy || !draft?.redo.length;
     pen.disabled = eraser.disabled = busy;
     pen.setAttribute('aria-pressed', String(inkTool === 'pen'));
     eraser.setAttribute('aria-pressed', String(inkTool === 'eraser'));
-    const canShow =
-      activeTool() &&
-      (bounds !== null || !!draft?.original || model === 'missing' || model === 'loading' || model === 'error');
+    const canShow = activeTool() && (bounds !== null || !!draft?.original);
     panel.hidden = !canShow;
     if (canShow) {
       const preview = draft?.preview;
@@ -209,28 +289,18 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       clear.disabled = !bounds || busy;
       clear.hidden = !draft;
       convert.hidden = !draft;
-      download.hidden = model !== 'missing' && model !== 'error';
-      download.textContent = model === 'error' ? 'Повторить загрузку' : 'Скачать модель';
       retry.hidden = preview?.status !== 'error' || model !== 'ready';
       retry.disabled = busy;
       const text =
-        model === 'missing'
-          ? 'Скачайте модель (209 МБ), чтобы распознавать формулы на устройстве.'
-          : model === 'loading'
-            ? progress < 1
-              ? 'Загрузка модели: ' + Math.round(progress * 100) + '%'
-              : 'Запуск модели…'
-            : model === 'error'
-              ? 'Не удалось подготовить модель распознавания.'
-              : preview?.status === 'pending'
-                ? 'Распознаём формулу…'
-                : preview?.status === 'error'
-                  ? 'Не удалось распознать формулу.'
-                  : preview?.status === 'none'
-                    ? 'Формула не распознана. Добавьте штрихи или начните заново.'
-                    : !bounds && draft
-                      ? 'Напишите формулу на холсте.'
-                      : '';
+        preview?.status === 'pending'
+          ? 'Распознаём формулу…'
+          : preview?.status === 'error'
+            ? 'Не удалось распознать формулу.'
+            : preview?.status === 'none'
+              ? 'Формула не распознана. Добавьте штрихи или начните заново.'
+              : !bounds && draft
+                ? 'Напишите формулу на холсте.'
+                : '';
       if (status.textContent !== text) status.textContent = text;
       status.hidden = !text;
     }
@@ -240,8 +310,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
 
   async function inspectModel() {
     if (model !== 'unknown') return;
-    model = 'loading';
-    progress = 1;
+    model = 'checking';
     try {
       if (await (await local()).modelInstalled()) {
         await startModel(false);
@@ -255,7 +324,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   async function startModel(downloadNeeded: boolean) {
-    model = 'loading';
+    model = downloadNeeded ? 'loading' : 'starting';
     progress = downloadNeeded ? 0 : 1;
     refresh();
     try {
@@ -582,6 +651,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   onChange(() => {
     if (session && (!activeTool() || !stillCurrent(session))) discard();
     if (activeTool() && model === 'unknown') void inspectModel();
+    refreshSetup();
     if (!panel.hidden && !activeTool()) refresh();
     if (!session || session.original) return;
     const { color, width, opacity = 1 } = state.style;

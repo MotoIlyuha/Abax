@@ -59,6 +59,56 @@ async function activate(page: Page) {
 }
 const controls = (page: Page) => page.locator('.math-input-panel');
 
+test('предлагает скачать модель рядом с инструментом и ждёт подтверждения', async ({ page }) => {
+  let downloads = 0;
+  await page.route('**/math-model/**', (route) => {
+    downloads++;
+    return route.abort();
+  });
+  const board = new Board(page);
+  await board.open('/', null);
+  const tool = page.locator('.tool[data-tool="handwrittenMath"]');
+  const toolbar = page.locator('#toolbar');
+  const popup = page.getByRole('dialog', {
+    name: 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?',
+  });
+  await tool.click();
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Скачать' })).toBeEnabled();
+  await expect(popup).toContainText(
+    'Модель будет скачана один раз и будет храниться в локальном хранилище браузера (IndexedDB).',
+  );
+  const toolBox = (await tool.boundingBox())!;
+  const barBox = (await toolbar.boundingBox())!;
+  const popupBox = (await popup.boundingBox())!;
+  expect(popupBox.x).toBeGreaterThan(barBox.x + barBox.width);
+  expect(popupBox.y + popupBox.height / 2).toBeCloseTo(toolBox.y + toolBox.height / 2, 0);
+  await expect(controls(page)).toBeHidden();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect
+    .poll(async () => {
+      const bar = (await toolbar.boundingBox())!;
+      const menu = (await popup.boundingBox())!;
+      return menu.x >= bar.x + bar.width && menu.x + menu.width <= 360;
+    })
+    .toBe(true);
+  await popup.getByRole('button', { name: 'Отмена' }).click();
+  await expect(popup).toBeHidden();
+  expect((await board.state()).tool).toBe('select');
+  expect(downloads).toBe(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await board.loadToolbarPosition('top');
+  await tool.click();
+  const download = popup.getByRole('button', { name: 'Скачать' });
+  await expect(download).toBeEnabled();
+  const topBar = (await toolbar.boundingBox())!;
+  expect((await popup.boundingBox())!.y).toBeGreaterThan(topBar.y + topBar.height);
+  await download.click();
+  await expect(popup.getByRole('status')).toHaveText('Не удалось подготовить модель распознавания.');
+  expect(downloads).toBe(1);
+});
+
 test('штрихи, превью, копирование, экспорт, повторное редактирование и история', async ({ page }) => {
   const board = new Board(page);
   await page.addInitScript(() => localStorage.setItem('doska.settings', JSON.stringify({ animationMode: 'off' })));
@@ -92,6 +142,23 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(initial).toMatchObject({ type: 'math', latex: '\\frac{1}{2}', math: '(1)/(2)' });
   expect(initial.strokes).toHaveLength(2);
   expect(await page.evaluate(() => (window as any).mathTest.inks)).toEqual([1, 2]);
+
+  const menu = board.quickMenu.locator('.qm-math-copy');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const motion = await menu.evaluate((details: HTMLDetailsElement) => {
+    const list = details.querySelector('.qm-math-formats')!;
+    details.open = true;
+    const wasDisabled = document.body.classList.contains('no-ui-anim');
+    document.body.classList.add('no-ui-anim');
+    const disabled = getComputedStyle(list).animationName;
+    document.body.classList.remove('no-ui-anim');
+    const enabled = getComputedStyle(list).animationName;
+    const delays = Array.from(list.children, (item) => getComputedStyle(item).animationDelay);
+    document.body.classList.toggle('no-ui-anim', wasDisabled);
+    details.open = false;
+    return { disabled, enabled, delays };
+  });
+  expect(motion).toEqual({ disabled: 'none', enabled: 'ui-pop', delays: ['0.045s', '0.09s', '0.135s'] });
 
   for (const label of ['Math', 'LaTeX', 'MathML']) {
     await board.quickMenu.getByText('Копировать как').click();

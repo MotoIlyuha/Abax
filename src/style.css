@@ -6844,7 +6844,31 @@ body.contacts-page {
   box-shadow: var(--shadow);
   text-align: center;
 }
-.math-input-panel[hidden], .math-input-panel [hidden] { display: none; }
+.math-model-popup {
+  position: absolute;
+  z-index: 17;
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 14px;
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  animation: ui-pop .18s cubic-bezier(.22, .8, .24, 1);
+}
+.math-model-popup h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.math-model-popup p { margin: 0; color: var(--fg-secondary); font-size: 13px; line-height: 1.4; }
+.math-model-popup .math-input-actions { justify-content: flex-end; }
+body.no-ui-anim .math-model-popup { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .math-model-popup { animation: none; }
+}
+.math-input-panel[hidden], .math-input-panel [hidden], .math-model-popup[hidden], .math-model-popup [hidden] { display: none; }
 .math-input-status { max-width: 32ch; font-size: 13px; }
 .math-input-preview { max-width: 100%; overflow: auto; padding: 4px 6px; background: var(--paper); border-radius: 6px; }
 .math-input-actions button { pointer-events: auto; }
@@ -6884,6 +6908,21 @@ body.contacts-page {
   box-shadow: var(--shadow);
 }
 .qm-math-formats button:hover:not(:disabled) { background: var(--accent-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-formats {
+    --pop-y: -5px;
+    transform-origin: top center;
+    animation: ui-pop 180ms cubic-bezier(.22, .8, .24, 1);
+  }
+  body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-formats button {
+    animation: math-format-in 150ms ease-out var(--math-format-delay, 45ms) backwards;
+  }
+  .qm-math-formats button:nth-child(2) { --math-format-delay: 90ms; }
+  .qm-math-formats button:nth-child(3) { --math-format-delay: 135ms; }
+}
+@keyframes math-format-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
 
 .reaction-palette,
 .reaction-author {
