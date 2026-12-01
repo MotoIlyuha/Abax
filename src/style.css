@@ -6798,6 +6798,34 @@ body.contacts-page {
 .ss-scroll-content { position: relative; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-right: 7px; }
 [data-list-marker]::before { content: attr(data-list-marker); white-space: pre; }
 
+.math-frame-tools {
+  position: absolute;
+  z-index: 16;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.math-frame-tools[hidden] { display: none; }
+.math-frame-tools > div { display: flex; gap: 4px; }
+.math-frame-tools button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  pointer-events: auto;
+  touch-action: manipulation;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.math-frame-tools button:hover:not(:disabled) { background: var(--hover); }
+.math-frame-tools button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.math-frame-tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.math-frame-tools button:disabled { color: var(--fg-secondary); opacity: .55; cursor: default; }
+.math-frame-tools svg { width: 16px; height: 16px; }
 .math-input-panel {
   position: absolute;
   z-index: 16;

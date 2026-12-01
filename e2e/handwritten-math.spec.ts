@@ -163,6 +163,91 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(await board.elements()).toEqual([updated]);
 });
 
+test('кнопки и клавиши восстанавливают штрихи, ластик и ПКМ стирают их', async ({ page }) => {
+  const board = new Board(page);
+  await board.open('/', null);
+  await mockModel(page, []);
+  await board.rect(240, 240, 300, 275);
+  await activate(page);
+  const tools = page.locator('.math-frame-tools');
+  const undo = tools.getByRole('button', { name: 'Отменить действие' });
+  const redo = tools.getByRole('button', { name: 'Повторить действие' });
+  const pen = tools.getByRole('button', { name: 'Карандаш' });
+  const eraser = tools.getByRole('button', { name: 'Ластик' });
+  const inkCounts = () => page.evaluate(() => (window as any).mathTest.inks);
+  const a = [
+    { x: 450, y: 320 },
+    { x: 500, y: 320 },
+  ];
+  const b = [
+    { x: 460, y: 350 },
+    { x: 490, y: 350 },
+  ];
+  await expect(tools).toBeHidden();
+  await page.keyboard.press('Control+z');
+  expect(await board.count()).toBe(1);
+  await board.drag(a);
+  await expect.poll(inkCounts).toEqual([1]);
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await expect(redo).toBeDisabled();
+  const left = (await undo.boundingBox())!;
+  const right = (await eraser.boundingBox())!;
+  expect(left.x).toBeLessThan(a[0].x);
+  expect(right.x).toBeGreaterThan(a[1].x);
+  expect(left.y).toBeCloseTo(right.y);
+  expect(left.y + left.height).toBeLessThan(a[0].y);
+
+  await page.keyboard.press('Control+z');
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await page.keyboard.press('Control+y');
+  await expect.poll(inkCounts).toEqual([1, 1]);
+  await board.drag(b);
+  await expect.poll(inkCounts).toEqual([1, 1, 2]);
+
+  const start = await board.screen({ x: 475, y: 300 });
+  const end = await board.screen({ x: 475, y: 365 });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(end.x, end.y);
+  await page.mouse.up({ button: 'right' });
+  await expect(controls(page)).toBeHidden();
+  await expect(tools).toBeVisible();
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await expect(undo).toBeEnabled();
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await expect.poll(inkCounts).toEqual([1, 1, 2, 2]);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(controls(page)).toBeHidden();
+  await undo.click();
+  await redo.click();
+  await expect(controls(page)).toBeHidden();
+  await undo.click();
+
+  await eraser.click();
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true');
+  const secondStroke = await board.screen({ x: 475, y: 350 });
+  await page.mouse.click(secondStroke.x, secondStroke.y);
+  await expect.poll(async () => (await inkCounts()).at(-1)).toBe(1);
+  await undo.click();
+  await pen.click();
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await board.drag([
+    { x: 520, y: 330 },
+    { x: 545, y: 335 },
+  ]);
+  await expect(redo).toBeDisabled();
+  await expect(controls(page).getByRole('button', { name: 'Преобразовать' })).toBeEnabled();
+  await controls(page).getByRole('button', { name: 'Преобразовать' }).click();
+  await expect(tools).toBeHidden();
+  const elements = await board.elements();
+  expect(elements).toHaveLength(2);
+  expect(elements.find((el) => el.type === 'math')?.strokes).toHaveLength(3);
+  await page.keyboard.press('Control+z');
+  expect(await board.count()).toBe(1);
+});
+
 test.describe('формула на сенсорном экране', () => {
   test.use({ hasTouch: true });
   test('показывает ошибку, повтор и панель над нижним краем', async ({ page, context }) => {

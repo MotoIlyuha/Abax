@@ -12,8 +12,10 @@ import {
   update,
 } from '../state';
 import { clamp, reduceMotion, S, step, type Spring } from '../motion';
+import { distToSeg } from '../geom';
+import { ICONS, TOOL_ICONS } from '../icons';
 import { MAX_MATH_POINTS, MAX_MATH_STROKES, inkBounds, mathInkPoint } from './data';
-import { mathLayer } from './layer';
+import { mathFrame, mathLayer } from './layer';
 import { createMathRecognition, type MathPreview } from './recognition';
 import type { MathPicture } from './typeset';
 
@@ -30,11 +32,17 @@ interface Session {
   color: string;
   width: number;
   opacity: number;
+  anchor: Pt;
   strokes: Pt[][];
   active: Pt[] | null;
+  erase: { before: Pt[][]; last: Pt } | null;
+  undo: Pt[][][];
+  redo: Pt[][][];
   preview: MathPreview<MathPicture>;
   points: number;
 }
+
+const HISTORY_LIMIT = 64;
 
 function button(label: string, action: () => void): HTMLButtonElement {
   const control = document.createElement('button');
@@ -57,6 +65,7 @@ export function editHandwrittenMath(el: MathEl): void {
 function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const local = () => import('./local-model');
   let session: Session | undefined;
+  let inkTool: 'pen' | 'eraser' = 'pen';
   let model: 'unknown' | 'missing' | 'loading' | 'ready' | 'error' = 'unknown';
   let progress = 0;
   let animationEl: MathEl | undefined;
@@ -98,7 +107,23 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const retry = button('Повторить', () => schedule());
   actions.append(clear, retry, download, convert, cancel);
   panel.append(previewNode, status, actions);
-  canvas.parentElement!.append(panel);
+  const frameTools = document.createElement('div');
+  frameTools.className = 'math-frame-tools';
+  frameTools.hidden = true;
+  const historyTools = document.createElement('div');
+  historyTools.setAttribute('role', 'group');
+  historyTools.setAttribute('aria-label', 'История формулы');
+  const drawingTools = document.createElement('div');
+  drawingTools.setAttribute('role', 'group');
+  drawingTools.setAttribute('aria-label', 'Инструменты формулы');
+  const undo = frameButton('Отменить действие', ICONS.undo, () => changeHistory(false));
+  const redo = frameButton('Повторить действие', ICONS.redo, () => changeHistory(true));
+  const pen = frameButton('Карандаш', ICONS.draft, () => selectInkTool('pen'));
+  const eraser = frameButton('Ластик', TOOL_ICONS.eraser, () => selectInkTool('eraser'));
+  historyTools.append(undo, redo);
+  drawingTools.append(pen, eraser);
+  frameTools.append(historyTools, drawingTools);
+  canvas.parentElement!.append(panel, frameTools);
 
   const activeTool = () => state.view === 'board' && state.tool === 'handwrittenMath' && options.canEdit();
   const stillCurrent = (draft: Session) =>
@@ -106,16 +131,42 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     state.pageId === draft.page &&
     (!draft.original || (state.board.elements.includes(draft.original) && canTouchElement(draft.original)));
 
+  function frameButton(label: string, icon: string, action: () => void) {
+    const control = button(label, action);
+    control.innerHTML = icon;
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    return control;
+  }
+
+  function selectInkTool(next: typeof inkTool) {
+    if (!session || session.active || session.erase) return;
+    inkTool = next;
+    refresh();
+  }
+
   function position(cam = state.camera) {
-    if (panel.hidden) return;
-    const bounds = mathLayer.current?.bounds;
+    const layer = mathLayer.current;
+    const bounds = layer && !layer.animation ? mathFrame(layer, cam.zoom) : null;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
+    frameTools.hidden = !bounds || !activeTool();
+    if (bounds && !frameTools.hidden) {
+      const left = Math.max(0, (bounds.x0 - cam.x) * cam.zoom);
+      const right = Math.min(width, (bounds.x1 - cam.x) * cam.zoom);
+      const top = Math.max(0, (bounds.y0 - cam.y) * cam.zoom);
+      const bottom = Math.min(height, (bounds.y1 - cam.y) * cam.zoom);
+      frameTools.hidden = right - left < 128 || bottom - top < 36;
+      frameTools.style.left = left + 6 + 'px';
+      frameTools.style.right = width - right + 6 + 'px';
+      frameTools.style.top = top + 6 + 'px';
+    }
+    if (panel.hidden) return;
     const panelWidth = panel.offsetWidth;
     const panelHeight = panel.offsetHeight;
     const margin = 10;
     const x = bounds ? (bounds.x0 + (bounds.x1 - bounds.x0) / 2 - cam.x) * cam.zoom : width / 2;
-    const pad = 16 + ((session?.width ?? 0) * cam.zoom) / 2;
+    const pad = 9;
     const bottom = bounds ? (bounds.y1 - cam.y) * cam.zoom + pad : height * 0.25;
     const top = bounds ? (bounds.y0 - cam.y) * cam.zoom - panelHeight - pad : bottom;
     panel.style.left = clamp(x - panelWidth / 2, margin, Math.max(margin, width - panelWidth - margin)) + 'px';
@@ -131,7 +182,16 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     const draft = session;
     const streams = draft ? (draft.active ? [...draft.strokes, draft.active] : draft.strokes) : [];
     const bounds = inkBounds(streams);
-    if (!animationEl) mathLayer.current = draft && bounds ? { ...draft, bounds } : null;
+    if (!animationEl) {
+      const frameBounds = draft?.erase ? inkBounds(draft.erase.before) : bounds;
+      mathLayer.current = draft ? { ...draft, bounds: frameBounds } : null;
+    }
+    const busy = !!(draft?.active || draft?.erase);
+    undo.disabled = busy || !draft?.undo.length;
+    redo.disabled = busy || !draft?.redo.length;
+    pen.disabled = eraser.disabled = busy;
+    pen.setAttribute('aria-pressed', String(inkTool === 'pen'));
+    eraser.setAttribute('aria-pressed', String(inkTool === 'eraser'));
     const canShow =
       activeTool() &&
       (bounds !== null || !!draft?.original || model === 'missing' || model === 'loading' || model === 'error');
@@ -145,13 +205,14 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       }
       previewNode.hidden = !picture;
       if (picture && draft) picture.image.style.opacity = String(draft.opacity);
-      convert.disabled = !picture || !!draft?.active;
-      clear.disabled = !bounds;
+      convert.disabled = !picture || busy;
+      clear.disabled = !bounds || busy;
       clear.hidden = !draft;
       convert.hidden = !draft;
       download.hidden = model !== 'missing' && model !== 'error';
       download.textContent = model === 'error' ? 'Повторить загрузку' : 'Скачать модель';
       retry.hidden = preview?.status !== 'error' || model !== 'ready';
+      retry.disabled = busy;
       const text =
         model === 'missing'
           ? 'Скачайте модель (209 МБ), чтобы распознавать формулы на устройстве.'
@@ -172,8 +233,8 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
                       : '';
       if (status.textContent !== text) status.textContent = text;
       status.hidden = !text;
-      position();
     }
+    position();
     options.requestRender();
   }
 
@@ -205,7 +266,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
         refresh();
       });
       model = 'ready';
-      if (session?.preview.status !== 'ready' && !session?.active) schedule();
+      if (session && session.preview.status !== 'ready' && !session.active && !session.erase) schedule();
     } catch {
       model = 'error';
     }
@@ -236,6 +297,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     recognition.cancel();
     const originalId = session.original?.id;
     session = undefined;
+    inkTool = 'pen';
     if (originalId && state.hideElId === originalId) {
       state.hideElId = null;
       update();
@@ -244,14 +306,36 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     return true;
   }
 
+  function remember(draft: Session, before: Pt[][]) {
+    draft.undo.push(before);
+    if (draft.undo.length > HISTORY_LIMIT) draft.undo.shift();
+    draft.redo.length = 0;
+  }
+
+  function setStrokes(draft: Session, strokes: Pt[][]) {
+    draft.strokes = strokes;
+    draft.points = strokes.reduce((sum, line) => sum + line.length, 0);
+  }
+
+  function changeHistory(forward: boolean): boolean {
+    if (!activeTool()) return false;
+    const draft = session;
+    if (!draft || draft.active || draft.erase) return true;
+    const source = forward ? draft.redo : draft.undo;
+    const strokes = source.pop();
+    if (!strokes) return true;
+    (forward ? draft.undo : draft.redo).push(draft.strokes);
+    setStrokes(draft, strokes);
+    schedule();
+    return true;
+  }
+
   function clearAll() {
-    if (!session) return;
-    recognition.cancel();
-    session.strokes = [];
-    session.active = null;
-    session.points = 0;
-    session.preview = { status: 'empty' };
-    refresh();
+    const draft = session;
+    if (!draft?.strokes.length || draft.active || draft.erase) return;
+    remember(draft, draft.strokes);
+    setStrokes(draft, []);
+    schedule();
   }
 
   function cancelTool() {
@@ -308,7 +392,15 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
 
   function commit() {
     const draft = session;
-    if (!draft || draft.active || draft.preview.status !== 'ready' || !activeTool() || !stillCurrent(draft)) return;
+    if (
+      !draft ||
+      draft.active ||
+      draft.erase ||
+      draft.preview.status !== 'ready' ||
+      !activeTool() ||
+      !stillCurrent(draft)
+    )
+      return;
     const bounds = inkBounds(draft.strokes);
     if (!bounds) return;
     const picture = draft.preview.value;
@@ -345,8 +437,10 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     selectInserted(el.id);
   }
 
-  function begin(point: Pt) {
-    if (!activeTool()) return false;
+  function begin(point: Pt, temporaryEraser = false) {
+    if (!activeTool() || session?.active || session?.erase) return false;
+    const erasing = temporaryEraser || inkTool === 'eraser';
+    if (erasing && !session?.strokes.length) return false;
     finishAnimation();
     session ??= {
       project: state.project.id,
@@ -354,11 +448,21 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       color: state.style.color,
       width: state.style.width,
       opacity: state.style.opacity ?? 1,
+      anchor: point,
       strokes: [],
       active: null,
+      erase: null,
+      undo: [],
+      redo: [],
       points: 0,
       preview: { status: 'empty' },
     };
+    if (erasing) {
+      session.erase = { before: session.strokes, last: point };
+      eraseTo(session, session.erase, point);
+      refresh();
+      return true;
+    }
     if (session.strokes.length >= MAX_MATH_STROKES || session.points >= MAX_MATH_POINTS) return false;
     recognition.cancel();
     session.preview = { status: 'empty' };
@@ -367,8 +471,40 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     return true;
   }
 
+  function eraseTo(draft: Session, gesture: NonNullable<Session['erase']>, point: Pt) {
+    const { last } = gesture;
+    gesture.last = point;
+    if (!draft.strokes.length) return;
+    const radius = 8 / state.camera.zoom + draft.width / 2;
+    const dx = point.x - last.x;
+    const dy = point.y - last.y;
+    const steps = Math.max(1, Math.ceil((Math.hypot(dx, dy) * state.camera.zoom) / 6));
+    const strokes = draft.strokes.filter((line) => {
+      for (let step = 1; step <= steps; step++) {
+        const x = last.x + (dx * step) / steps;
+        const y = last.y + (dy * step) / steps;
+        let previous = line[0];
+        for (const p of line) {
+          if (distToSeg(x, y, previous.x, previous.y, p.x, p.y) <= radius) return false;
+          previous = p;
+        }
+      }
+      return true;
+    });
+    if (strokes.length === draft.strokes.length) return;
+    if (draft.strokes === gesture.before) {
+      recognition.cancel();
+      draft.preview = { status: 'empty' };
+    }
+    setStrokes(draft, strokes);
+  }
+
   function move(point: Pt) {
     const draft = session;
+    if (draft?.erase) {
+      eraseTo(draft, draft.erase, point);
+      return;
+    }
     if (!draft?.active || draft.points + draft.active.length >= MAX_MATH_POINTS) return;
     const prev = draft.active[draft.active.length - 1];
     if (Math.hypot(point.x - prev.x, point.y - prev.y) * state.camera.zoom < 0.75) return;
@@ -376,14 +512,28 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   function end(keep: boolean) {
-    if (!session?.active) return;
-    if (keep) {
-      session.points += session.active.length;
-      session.strokes.push(session.active);
+    const draft = session;
+    if (!draft) return;
+    if (draft.erase) {
+      const { before } = draft.erase;
+      draft.erase = null;
+      if (before === draft.strokes) {
+        refresh();
+        return;
+      }
+      if (keep) remember(draft, before);
+      else setStrokes(draft, before);
+      schedule();
+      return;
     }
-    session.active = null;
+    if (!draft.active) return;
+    if (keep) {
+      remember(draft, draft.strokes);
+      draft.points += draft.active.length;
+      draft.strokes = [...draft.strokes, draft.active];
+    }
+    draft.active = null;
     schedule();
-    refresh();
   }
 
   function edit(el: MathEl) {
@@ -399,8 +549,12 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       color: el.color,
       width: (el.inkWidth ?? 0.07) * el.h,
       opacity: el.opacity ?? 1,
+      anchor: strokes[0][0],
       strokes,
       active: null,
+      erase: null,
+      undo: [],
+      redo: [],
       points: strokes.reduce((sum, line) => sum + line.length, 0),
       preview: { status: 'pending' },
     };
@@ -458,5 +612,5 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     }
     refresh();
   });
-  return { begin, move, end, edit, refresh, position, discard, cancelTool };
+  return { begin, move, end, edit, refresh, position, discard, cancelTool, changeHistory };
 }

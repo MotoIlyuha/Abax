@@ -743,18 +743,20 @@ export function initController(canvas: HTMLCanvasElement): void {
       canvas.style.cursor = 'grabbing';
       return;
     }
-    const temporaryEraser = e.pointerType === 'mouse' && e.button === 2
-      && (activeTool() === 'pen' || activeTool() === 'highlighter');
-    if (e.button !== 0 && !temporaryEraser) return;
+    const currentTool = activeTool();
+    const rightClick = e.pointerType === 'mouse' && e.button === 2;
+    const mathEraser = rightClick && currentTool === 'handwrittenMath';
+    const temporaryEraser = rightClick && (currentTool === 'pen' || currentTool === 'highlighter');
+    if (e.button !== 0 && !temporaryEraser && !mathEraser) return;
 
     const s = toScene(lp.x, lp.y);
-    const tool = temporaryEraser ? 'partEraser' : activeTool();
+    const tool = temporaryEraser ? 'partEraser' : currentTool;
     switch (tool) {
       case 'comment':
         if (canAnnotate()) action = { pid: e.pointerId, kind: 'comment', sx: lp.x, sy: lp.y, point: s, targetId: topHit(s.x, s.y)?.id };
         break;
       case 'handwrittenMath':
-        if (mathInput.begin({ ...s, p: pressureOf(e) })) action = { pid: e.pointerId, kind: 'math-ink' };
+        if (mathInput.begin({ ...s, p: pressureOf(e) }, mathEraser)) action = { pid: e.pointerId, kind: 'math-ink' };
         break;
       case 'pen':
       case 'highlighter': {
@@ -1558,8 +1560,14 @@ export function initController(canvas: HTMLCanvasElement): void {
     }
     if (e.ctrlKey || e.metaKey) {
       switch (e.code) {
-        case 'KeyZ': e.preventDefault(); if (!canEditBoard()) return; if (e.shiftKey) redo(); else undo(); return;
-        case 'KeyY': e.preventDefault(); if (canEditBoard()) redo(); return;
+        case 'KeyZ':
+        case 'KeyY': {
+          e.preventDefault();
+          const forward = e.code === 'KeyY' || e.shiftKey;
+          if (!canEditBoard() || (!settingsDialogOpen() && mathInput.changeHistory(forward))) return;
+          if (forward) redo(); else undo();
+          return;
+        }
         case 'KeyS': e.preventDefault(); void saveNow(); return;
         case 'KeyG':
           e.preventDefault();
@@ -1726,6 +1734,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('lostpointercapture', e => {
+    if (action?.kind === 'math-ink' && action.pid === e.pointerId) onPointerUp(e);
     if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote') && action.pid === e.pointerId) onPointerUp(e);
   });
   canvas.addEventListener('pointerleave', onPointerLeave);
