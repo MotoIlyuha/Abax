@@ -51,6 +51,7 @@ const HIGHLIGHT = noun('штрих маркера', 'штриха маркера
 const POLYLINE = noun('ломаная', 'ломаные', 'ломаных', 'f');
 const POLYGON = noun('многоугольник', 'многоугольника', 'многоугольников', 'm');
 const FORMULA = noun('формулу', 'формулы', 'формул', 'f');
+const REACTION_STAMP = noun('штамп', 'штампа', 'штампов', 'm');
 const TEXT = noun('текст', 'текста', 'текстов', 'm');
 const STIKY_NOTE = noun('липкий стикер', 'липких стикера', 'липких стикеров', 'm');
 const IMAGE = noun('изображение', 'изображения', 'изображений', 'n');
@@ -67,6 +68,7 @@ function nounOf(el: Element): Noun {
     case 'poly': return el.closed ? POLYGON : POLYLINE;
     case 'text': return TEXT;
     case 'math': return FORMULA;
+    case 'reactionStamp': return REACTION_STAMP;
     case 'stikyNote': return STIKY_NOTE;
     case 'image': return el.page ? PAGE_LINK : IMAGE;
     case 'solid': return SOLID_NOUNS[el.solid] ?? SOLID;

@@ -70,6 +70,26 @@ test.describe('совместная работа', () => {
     await expect.poll(() => host.board.count(), { timeout: 5000 }).toBe(0);
   });
 
+  test('штамп гостя виден автору доски и новым участникам с именем гостя', async ({ host, join }) => {
+    const url = await host.share();
+    const guest = await join(url, 'Ученик');
+    const tool = guest.page.locator('.tool[data-tool="reactionStamp"]');
+    await expect(tool).toBeHidden();
+    await host.setRight('Ученик', 0, 'edit');
+    await tool.click();
+    await guest.page.getByRole('group', { name: 'Реакции' }).getByRole('button', { name: 'Звезда' }).click();
+    await guest.board.click({ x: 650, y: 430 });
+    await expect.poll(() => host.board.count('reactionStamp')).toBe(1);
+    const [stamp] = await host.board.elements();
+    expect(stamp).toMatchObject({ type: 'reactionStamp', stamp: 'star', authorName: 'Ученик' });
+
+    const viewer = await join(url, 'Зритель');
+    await expect.poll(() => viewer.board.count('reactionStamp')).toBe(1);
+    await viewer.board.tool('v');
+    await viewer.board.move({ x: stamp.x + stamp.w / 2, y: stamp.y + stamp.h / 2 });
+    await expect(viewer.page.locator('.reaction-author')).toHaveText(/Ученик/);
+  });
+
   test('правки автора сразу приходят гостям', async ({ host, join }) => {
     const url = await host.share();
     const guest = await join(url, 'Ученик');

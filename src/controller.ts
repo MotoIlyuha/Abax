@@ -1,4 +1,6 @@
 import { initMathInput } from './math/input';
+import { initReactionTool } from './reaction-tool';
+import { noteName } from './collab-notes';
 import { initTableUI, tableUI } from './tables/ui';
 import { createTable } from './tables/model';
 import { stickyTool } from './sticky-tool';
@@ -19,7 +21,7 @@ import {
 import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
-import { myCursorId, onProfileChange } from './profile';
+import { myAvatar, myCursorId, onProfileChange } from './profile';
 import { fxForget, fxMove } from './cursor-fx';
 import { settingsDialogOpen } from './settings-dialog';
 import { animateInkRecognition, mathPicture, onBoardFrame, presenting, requestRender, renderScene } from './renderer';
@@ -68,6 +70,7 @@ const ZOOM_KEYS = new Set(['Equal', 'Minus']);
 type Action = { pid: number } & (
   | { kind: 'draw'; hold?: InkHold }
   | { kind: 'math-ink' }
+  | { kind: 'reactionStamp'; sx: number; sy: number; pageId: string }
   | { kind: 'comment'; sx: number; sy: number; point: { x: number; y: number }; targetId?: string }
   | { kind: 'erase'; pre: Element[]; removed: Element[]; skipped: Set<string>; last: { x: number; y: number } | null }
   | { kind: 'erasePart'; pre: Element[]; changed: boolean; skipped: Set<string>; last: { x: number; y: number } | null }
@@ -188,9 +191,19 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
 
-  onChange(() => { canvas.style.cursor = spacePan ? 'grab' : cursorFor(state.tool); });
+  const reactionTool = initReactionTool(canvas, syncToolCursor);
+  let reactionHover: { x: number; y: number } | null = null;
+  let stampElementsSource: readonly Element[] | null = null;
+  let stampElements: Element[] = [];
+
+  function syncToolCursor(): void {
+    const tool = state.tool === 'reactionStamp' && !reactionTool.hasChoice() ? 'select' : state.tool;
+    canvas.style.cursor = spacePan ? 'grab' : cursorFor(tool);
+  }
+
+  onChange(syncToolCursor);
   // сменили курсор в профиле (или тариф) — курсор над холстом и цвет выделения меняются сразу
-  onProfileChange(() => { canvas.style.cursor = spacePan ? 'grab' : cursorFor(state.tool); requestRender(); });
+  onProfileChange(() => { syncToolCursor(); requestRender(); });
 
   // clientX - rect вместо offsetX: одинаковая семантика, но работает с pointer capture
   // за пределами канваса и не зависит от способа создания события.
@@ -255,6 +268,23 @@ export function initController(canvas: HTMLCanvasElement): void {
     return null;
   };
 
+  onBoardFrame(() => {
+    const active = state.view === 'board' && state.tool === 'reactionStamp' && canEditBoard();
+    reactionTool.showPalette(active);
+    const point = !spacePan && !gesture && (!action || action.kind === 'reactionStamp') ? reactionHover : null;
+    reactionTool.showPreview(active ? point : null);
+    let hit: Element | null = null;
+    if (point && state.view === 'board' && state.tool === 'select') {
+      if (stampElementsSource !== state.board.elements) {
+        stampElementsSource = state.board.elements;
+        stampElements = stampElementsSource.filter(el => el.type === 'reactionStamp');
+      }
+      const { x, y } = toScene(point.x, point.y);
+      if (stampElements.some(el => hitTest(el, x, y, 0))) hit = topHit(x, y);
+    }
+    reactionTool.showAuthor(hit?.type === 'reactionStamp' ? hit : null, point);
+  });
+
   /** Наведение на чужой элемент при защите: курсор «нельзя» и подсказка; иначе — как обычно. */
   let foreignHover = false;
   function hoverForeign(x: number, y: number): void {
@@ -267,7 +297,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (hint) {
       foreignHover = true;
       canvas.style.cursor = 'not-allowed';
-      canvas.title = hint;
+      if (hit?.type === 'reactionStamp') canvas.removeAttribute('title');
+      else canvas.title = hint;
     } else if (foreignHover) {
       foreignHover = false;
       canvas.style.cursor = cursorFor(state.tool);
@@ -667,7 +698,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         update();
         break;
       case 'pan':
-        canvas.style.cursor = cursorFor(activeTool());
+        syncToolCursor();
         startPanGlide();
         update();
         break;
@@ -752,6 +783,11 @@ export function initController(canvas: HTMLCanvasElement): void {
     const s = toScene(lp.x, lp.y);
     const tool = temporaryEraser ? 'partEraser' : currentTool;
     switch (tool) {
+      case 'reactionStamp':
+        if (reactionTool.hasChoice()) {
+          action = { pid: e.pointerId, kind: 'reactionStamp', sx: lp.x, sy: lp.y, pageId: state.pageId };
+        }
+        break;
       case 'comment':
         if (canAnnotate()) action = { pid: e.pointerId, kind: 'comment', sx: lp.x, sy: lp.y, point: s, targetId: topHit(s.x, s.y)?.id };
         break;
@@ -854,7 +890,7 @@ export function initController(canvas: HTMLCanvasElement): void {
                   pid: e.pointerId, kind: 'handle', el: sel, h: hp.h, pre: state.board.elements, changed: false,
                   others: guideTargets(new Set([sel.id])),
                 };
-                if (hp.h.kind === 'rotate' && (sel.type === 'shape' || sel.type === 'image' || sel.type === 'math')) {
+                if (hp.h.kind === 'rotate' && (sel.type === 'shape' || sel.type === 'image' || sel.type === 'math' || sel.type === 'reactionStamp')) {
                   // базовый угол: поворот относительно позиции захвата, без скачка при старте
                   const cx = sel.x + sel.w / 2, cy = sel.y + sel.h / 2;
                   action.rotBase = { a0: Math.atan2(s.y - cy, s.x - cx), rot0: sel.rot ?? 0 };
@@ -1003,6 +1039,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     const ptr = pointers.get(e.pointerId);
     if (ptr) { ptr.x = lp.x; ptr.y = lp.y; }
     state.hover = { x: lp.x, y: lp.y };
+    reactionHover = e.pointerType !== 'touch' && lp.x >= 0 && lp.y >= 0
+      && lp.x < canvas.clientWidth && lp.y < canvas.clientHeight ? state.hover : null;
     const scene = toScene(lp.x, lp.y);
     if (!gesture && tableUI.move(e.pointerId, scene.x, scene.y)) return;
     // размер ластика для пера и маркера растёт со скоростью руки
@@ -1020,7 +1058,8 @@ export function initController(canvas: HTMLCanvasElement): void {
       }
     }
     if (state.tool === 'partEraser') update(); // кружок ластика под курсором
-    else if (state.tool === 'spread' || presenting()) requestRender(); // линия разреза под курсором, курсор в окне демонстрации
+    else if (state.tool === 'spread' || state.tool === 'reactionStamp' || presenting() ||
+      (state.tool === 'select' && (stampElementsSource !== state.board.elements || stampElements.length))) requestRender();
 
     if (gesture) { applyGesture(); return; }
     if (touchBlocked && e.pointerType === 'touch') return;
@@ -1146,7 +1185,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         const step = snapStepNow();
         const snapped = { x: snapValue(s.x, step), y: snapValue(s.y, step), p: s.p };
         let rotateAngle: number | undefined;
-        if (a.h.kind === 'rotate' && a.rotBase && (a.el.type === 'shape' || a.el.type === 'image' || a.el.type === 'math')) {
+        if (a.h.kind === 'rotate' && a.rotBase && (a.el.type === 'shape' || a.el.type === 'image' || a.el.type === 'math' || a.el.type === 'reactionStamp')) {
           // относительный поворот: насколько курсор обошёл центр с момента захвата
           const cx = a.el.x + a.el.w / 2, cy = a.el.y + a.el.h / 2;
           const a1 = Math.atan2(snapped.y - cy, snapped.x - cx);
@@ -1154,7 +1193,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         }
         // направляющие: у ручки размера неповёрнутого элемента — по краю, который тянут; у конца линии и узла — по точке
         const h = a.h;
-        const rotated = (a.el.type === 'shape' || a.el.type === 'image' || a.el.type === 'math') && !!a.el.rot;
+        const rotated = 'rot' in a.el && !!a.el.rot;
         const guided = a.others && (h.kind === 'end' || h.kind === 'node' || (h.kind === 'resize' && !rotated)) ? a.others : null;
         const gx = guided !== null && (h.kind !== 'resize' || h.dx !== 0);
         const gy = guided !== null && (h.kind !== 'resize' || h.dy !== 0);
@@ -1303,6 +1342,23 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (touchBlocked && touchPtrs().length === 0) touchBlocked = false;
     if (action && action.pid !== e.pointerId) return;
     const a = action;
+    if (a?.kind === 'reactionStamp') {
+      action = null;
+      const lp = localPos(e);
+      if (e.type !== 'pointerup' || activeTool() !== 'reactionStamp' || !canEditBoard() || a.pageId !== state.pageId
+        || Math.hypot(lp.x - a.sx, lp.y - a.sy) > MOVE_THRESHOLD_PX
+        || document.elementFromPoint(e.clientX, e.clientY) !== canvas) {
+        requestRender();
+        return;
+      }
+      const stamp = reactionTool.stampAt(lp, state.camera);
+      reactionHover = null;
+      if (stamp) {
+        const avatar = myAvatar();
+        addElement({ id: uid(), type: 'reactionStamp', ...stamp, authorName: noteName(), ...(avatar ? { authorAvatar: avatar } : {}) });
+      }
+      return;
+    }
     if (a?.kind === 'math-ink') {
       action = null;
       if (e.type === 'pointerup') {
@@ -1361,6 +1417,9 @@ export function initController(canvas: HTMLCanvasElement): void {
 
   function onPointerLeave(): void {
     state.hover = null;
+    reactionHover = null;
+    reactionTool.showPreview(null);
+    reactionTool.showAuthor(null, null);
     if (state.commentHoverId !== null) {
       state.commentHoverId = null;
       requestRender();
@@ -1614,9 +1673,10 @@ export function initController(canvas: HTMLCanvasElement): void {
     switch (e.code) {
       case 'Space':
         e.preventDefault();
-        if (!spacePan) { spacePan = true; canvas.style.cursor = 'grab'; }
+        if (!spacePan) { spacePan = true; canvas.style.cursor = 'grab'; requestRender(); }
         break;
       case 'Escape':
+        if (state.tool === 'reactionStamp') { pickTool('select'); break; }
         if (state.livePoly) { state.livePoly = null; update(); break; }
         // без начатого действия Esc снимает выделение
         if (!action && state.selection.size > 0) { setSelection([]); break; }
@@ -1648,7 +1708,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     }
     if (e.code === 'Space') {
       spacePan = false;
-      canvas.style.cursor = cursorFor(state.tool);
+      syncToolCursor();
+      requestRender();
     }
   }
 
@@ -1701,6 +1762,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   // автор скрыл страницу под гостем (SPEC_NIGHT5 §7): незавершённый жест отменяется без записи в историю
   onCancelInteraction(() => {
     mathInput.discard();
+    reactionHover = null;
     stopAutoPan();
     cancelCameraAnim();
     if (action?.kind === 'draw') clearInkHold(action);
@@ -1735,7 +1797,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('lostpointercapture', e => {
     if (action?.kind === 'math-ink' && action.pid === e.pointerId) onPointerUp(e);
-    if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote') && action.pid === e.pointerId) onPointerUp(e);
+    if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote' || action?.kind === 'reactionStamp') && action.pid === e.pointerId) onPointerUp(e);
   });
   canvas.addEventListener('pointerleave', onPointerLeave);
   canvas.addEventListener('dblclick', onDblClick);

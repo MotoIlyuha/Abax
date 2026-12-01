@@ -575,6 +575,7 @@ export function setSelection(ids: string[]): void {
 
 /** Элементы с цветом: всё, кроме липких стикеров и картинок без рамки. */
 function inkOf(e: Element): { color: string; width?: number; opacity?: number } | null {
+  if (e.type === 'reactionStamp') return null;
   if (e.type === 'table' || e.type === 'stikyNote' || e.type === 'task') return null;
   if (e.type === 'image') return imageFrame(e) ? { color: e.color!, width: e.width, opacity: e.opacity } : null;
   return e;
@@ -653,6 +654,7 @@ function applyTextLayout<T extends TextLayoutStyle>(el: T, patch: TextLayoutStyl
 
 /** Элемент с применённым стилем; тот же объект — если к нему ничего не относится. */
 function styledElement(el: Element, p: StylePatch): Element {
+  if (el.type === 'reactionStamp') return el;
   if (el.type === 'task') return el;
   if (el.type === 'stikyNote') {
     if (p.align === undefined && p.valign === undefined && !('font' in p || 'vertical' in p || 'list' in p)) return el;

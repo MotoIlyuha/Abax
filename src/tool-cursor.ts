@@ -1,6 +1,7 @@
 import { cursorCss } from './cursors';
 import { COMMENT_TOOL_PATHS, ERASER_PATHS, ERASER_TIP } from './icons';
 import { myCursorId } from './profile';
+import { STAMP_PATHS } from './reaction-stamp';
 import type { ToolId } from './types';
 
 /** Курсор объектного ластика — его иконка; белая подложка видна и на тёмном, стирает кончик. */
@@ -20,6 +21,7 @@ const COMMENT_CURSOR = (() => {
 const CURSORS: Record<ToolId, string> = {
   table: 'crosshair',
   comment: COMMENT_CURSOR,
+  reactionStamp: stampCursor(),
   select: 'default',
   pen: 'crosshair',
   highlighter: 'crosshair',
@@ -50,6 +52,13 @@ const CURSORS: Record<ToolId, string> = {
   truncCone: 'crosshair',
   sphere: 'crosshair',
 };
+
+function stampCursor(): string {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+    `<g stroke="#fff" stroke-width="4">${STAMP_PATHS}</g><g stroke="#1f2329" stroke-width="1.8">${STAMP_PATHS}</g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 12 20, crosshair`;
+}
 /** Курсор инструмента над холстом: у «Выделения» — персональный курсор пользователя (SPEC_NIGHT4 §4). */
 export function cursorFor(tool: ToolId): string {
   return tool === 'select' ? cursorCss(myCursorId()) : CURSORS[tool];

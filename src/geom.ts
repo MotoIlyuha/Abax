@@ -299,6 +299,7 @@ export function elementAABB(el: Element): AABB {
     case 'stikyNote':
     case 'task':
       return { x0: el.x, y0: el.y, x1: el.x + el.w, y1: el.y + el.h };
+    case 'reactionStamp':
     case 'math':
     case 'image': {
       if (el.rot) {
@@ -445,6 +446,7 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
     case 'stikyNote':
     case 'task':
       return x >= el.x - tol && x <= el.x + el.w + tol && y >= el.y - tol && y <= el.y + el.h + tol;
+    case 'reactionStamp':
     case 'math':
     case 'image': {
       let px = x, py = y;
@@ -582,6 +584,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
       }
       return out;
     }
+    case 'reactionStamp':
     case 'math':
     case 'image': {
       // картинка масштабируется и вращается как прямоугольник; страница на холсте — не вращается
@@ -698,7 +701,7 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
     }
     return s;
   }
-  if ((el.type === 'image' || el.type === 'math') && (h.kind === 'resize' || h.kind === 'rotate')) {
+  if ((el.type === 'image' || el.type === 'math' || el.type === 'reactionStamp') && (h.kind === 'resize' || h.kind === 'rotate')) {
     if (h.kind === 'rotate') {
       const cx = el.x + el.w / 2, cy = el.y + el.h / 2;
       const ang0 = rotateAngle !== undefined ? rotateAngle : Math.atan2(pt.y - cy, pt.x - cx) - Math.atan2(-el.h, -el.w);
@@ -842,6 +845,7 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       return { ...el, x: mx(el.x), y: my(el.y), rows: el.rows.map(b => ({ ...b, size: b.size * sy })), columns: el.columns.map(b => ({ ...b, size: b.size * sx })) };
     }
     case 'stikyNote':
+    case 'reactionStamp':
     case 'task': {
       const nw = el.w * sx, nh = el.h * sy;
       const ncx = mx(el.x + el.w / 2), ncy = my(el.y + el.h / 2);

@@ -1,5 +1,7 @@
 import { readTableFields } from './tables/file';
 import { MAX_MATH_LATEX, MAX_MATH_XML, readMathInk } from './math/data';
+import { isAvatarEmoji, isAvatarPhoto } from './avatar-value';
+import { isReactionStampKind } from './reaction-stamp';
 import { MAX_GUESTS_LIMIT } from './limits';
 import { isPrincipal } from './access';
 import type { TaskAttempt, CommentMessage, CommentThread, Element, GridMode, Page, PageRight, Project, ProjectPermissions, Pt } from './types';
@@ -54,6 +56,14 @@ const COMMON_OPTIONAL: Record<string, Check> = {
 
 /** Обязательные и необязательные поля известных элементов: имя → проверка. */
 const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Check> }> = {
+  reactionStamp: {
+    req: {
+      x: isNum, y: isNum, w: v => isNum(v) && v > 0, h: v => isNum(v) && v > 0,
+      stamp: isReactionStampKind,
+      authorName: v => isStr(v) && v.trim().length > 0 && v.length <= 120,
+    },
+    opt: { rot: isNum, authorAvatar: v => isAvatarEmoji(v) || isAvatarPhoto(v) },
+  },
   table: { req: { x: isNum, y: isNum }, opt: { radius: v => isNum(v) && v >= 0, locked: isBool } },
   stroke: {
     req: { tool: v => v === 'pen' || v === 'highlighter', color: isStr, width: isNum },

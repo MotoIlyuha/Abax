@@ -323,10 +323,19 @@ function validSelection(m) {
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
 const tableData = require('./room-tables.cjs');
 const { validMathElement } = require('./math-element.cjs');
+const reactionStamps = require('../shared/reaction-stamps.json');
+
+function validStamp(el) {
+  return typeof el.stamp === 'string' && Object.hasOwn(reactionStamps, el.stamp)
+    && [el.x, el.y, el.w, el.h].every(Number.isFinite) && el.w > 0 && el.h > 0
+    && typeof el.authorName === 'string' && el.authorName.trim().length > 0 && el.authorName.length <= 120;
+}
 
 function validPage(pg) {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
-    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && (el.type !== 'table' || tableData.validTable(el)) && (el.type !== 'math' || validMathElement(el)));
+    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string'
+      && (el.type !== 'table' || tableData.validTable(el)) && (el.type !== 'math' || validMathElement(el))
+      && (el.type !== 'reactionStamp' || validStamp(el)));
 }
 function validProject(p) {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -347,7 +356,9 @@ function validPatch(p) {
   if (p.coordLabels !== undefined && typeof p.coordLabels !== 'boolean') return false;
   return p.ops.every(o => {
     if (!isObj(o)) return false;
-    if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string' && (o.el.type !== 'table' || tableData.validTable(o.el)) && (o.el.type !== 'math' || validMathElement(o.el)) && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
+    if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string'
+      && (o.el.type !== 'table' || tableData.validTable(o.el)) && (o.el.type !== 'math' || validMathElement(o.el))
+      && (o.el.type !== 'reactionStamp' || validStamp(o.el)) && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
     if (o.op === 'del') return typeof o.id === 'string' && o.id.length <= MAX_ID;
     if (o.op === 'order') return Array.isArray(o.ids) && o.ids.length <= MAX_PATCH_OPS && o.ids.every(i => typeof i === 'string');
     return false;

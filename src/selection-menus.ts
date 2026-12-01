@@ -2736,7 +2736,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       positionQuickMenu();
       return;
     }
-    const selEls = state.board.elements.filter((e) => state.selection.has(e.id));
+    const selEls = state.board.elements.filter((e) => state.selection.has(e.id) && e.type !== 'reactionStamp');
     // при вводе текста меню остаётся (у нового текста — над редактором); у липкого стикера — нет: оформлять нечего
     if (state.view !== 'board' || (selEls.length === 0 && !editingNewText() && editing?.target !== 'stikyNote')) {
       boardFontSelect?.close(true);
