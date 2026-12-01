@@ -1,6 +1,17 @@
 import { expect, test } from './fixtures';
 import { devices } from '@playwright/test';
 
+test('повторная загрузка скрипта не дублирует интерфейс доски', async ({ page }) => {
+  const entry = await page.locator('script[type="module"][src]').evaluate((script: HTMLScriptElement) => script.src);
+  const secondEntry = new URL(entry);
+  secondEntry.searchParams.set('duplicate', '1');
+  await page.addScriptTag({ url: secondEntry.href, type: 'module' });
+
+  await expect(page.locator('#btn-tier')).toHaveCount(1);
+  await expect(page.locator('#tips-panel .tips-heading button')).toHaveCount(1);
+  await expect(page.locator('#tips-panel .tips-actions button')).toHaveCount(2);
+});
+
 test('при увеличении панели временная полоса прокрутки не появляется', async ({ page }) => {
   const panel = page.locator('#tips-panel');
   await panel.getByRole('button', { name: /Исчезающий маркер$/ }).click();

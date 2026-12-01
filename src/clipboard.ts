@@ -54,9 +54,9 @@ function readSystem(data?: DataTransfer | null): Clip | null {
     if (!Array.isArray(p.elements) || p.elements.length === 0) return null;
     if (!p.elements.every(e => e && typeof e.type === 'string')) return null;
     const elements = p.elements.flatMap(el => {
-      if (el.type !== 'math') return [el];
-      const formula = sanitizeElement(el);
-      return formula ? [formula] : [];
+      if (el.type !== 'math' && el.type !== 'reactionStamp') return [el];
+      const clean = sanitizeElement(el);
+      return clean ? [clean] : [];
     });
     if (elements.length === 0) return null;
     clip = { key: p.key || uid(), pageId: p.pageId || '', elements, pastes: 0, cut: false };

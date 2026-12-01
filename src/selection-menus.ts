@@ -2734,6 +2734,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function mathCopyMenu(el: MathEl): HTMLDetailsElement {
     const menu = document.createElement('details');
     menu.className = 'qm-math-copy';
+    menu.dataset.elementId = el.id;
     const label = document.createElement('summary');
     label.className = 'qm-btn qm-math-action';
     label.textContent = 'Копировать как';
@@ -2775,7 +2776,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       positionQuickMenu();
       return;
     }
-    const selEls = state.board.elements.filter((e) => state.selection.has(e.id));
+    const selEls = state.board.elements.filter((e) => state.selection.has(e.id) && e.type !== 'reactionStamp');
     // при вводе текста меню остаётся (у нового текста — над редактором); у липкого стикера — нет: оформлять нечего
     if (state.view !== 'board' || (selEls.length === 0 && !editingNewText() && editing?.target !== 'stikyNote')) {
       boardFontSelect?.close(true);
@@ -2791,9 +2792,14 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       layerPanelSelection = selectionKey;
     }
     qm.hidden = false;
+    const previousCopyMenu = qm.querySelector<HTMLDetailsElement>('.qm-math-copy[open]');
     qm.textContent = '';
     const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
-    if (formula && canCopyCurrentBoard()) qm.append(mathCopyMenu(formula));
+    if (formula?.source === 'handwritten' && canCopyCurrentBoard()) {
+      const menu = mathCopyMenu(formula);
+      menu.open = previousCopyMenu?.dataset.elementId === formula.id;
+      qm.append(menu);
+    }
     // читатель (править доску не может): если автор разрешил — копия картинкой и в чат; реакции и комментарии —
     // кнопками под объектом (src/annot-layer.ts)
     if (!canEditBoard()) {

@@ -66,6 +66,56 @@ async function activate(page: Page) {
 }
 const controls = (page: Page) => page.locator('.math-input-panel');
 
+test('предлагает скачать модель рядом с инструментом и ждёт подтверждения', async ({ page }) => {
+  let downloads = 0;
+  await page.route('**/math-model/**', (route) => {
+    downloads++;
+    return route.abort();
+  });
+  const board = new Board(page);
+  await board.open('/', null);
+  const tool = page.locator('.tool[data-tool="handwrittenMath"]');
+  const toolbar = page.locator('#toolbar');
+  const popup = page.getByRole('dialog', {
+    name: 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?',
+  });
+  await tool.click();
+  await expect(popup).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Скачать' })).toBeEnabled();
+  await expect(popup).toContainText(
+    'Модель будет скачана один раз и будет храниться в локальном хранилище браузера (IndexedDB).',
+  );
+  const toolBox = (await tool.boundingBox())!;
+  const barBox = (await toolbar.boundingBox())!;
+  const popupBox = (await popup.boundingBox())!;
+  expect(popupBox.x).toBeGreaterThan(barBox.x + barBox.width);
+  expect(popupBox.y + popupBox.height / 2).toBeCloseTo(toolBox.y + toolBox.height / 2, 0);
+  await expect(controls(page)).toBeHidden();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect
+    .poll(async () => {
+      const bar = (await toolbar.boundingBox())!;
+      const menu = (await popup.boundingBox())!;
+      return menu.x >= bar.x + bar.width && menu.x + menu.width <= 360;
+    })
+    .toBe(true);
+  await popup.getByRole('button', { name: 'Отмена' }).click();
+  await expect(popup).toBeHidden();
+  expect((await board.state()).tool).toBe('select');
+  expect(downloads).toBe(0);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await board.loadToolbarPosition('top');
+  await tool.click();
+  const download = popup.getByRole('button', { name: 'Скачать' });
+  await expect(download).toBeEnabled();
+  const topBar = (await toolbar.boundingBox())!;
+  expect((await popup.boundingBox())!.y).toBeGreaterThan(topBar.y + topBar.height);
+  await download.click();
+  await expect(popup.getByRole('status')).toHaveText('Не удалось подготовить модель распознавания.');
+  expect(downloads).toBe(1);
+});
+
 test('штрихи, превью, копирование, экспорт, повторное редактирование и история', async ({ page }) => {
   const board = new Board(page);
   await page.addInitScript(() => localStorage.setItem('doska.settings', JSON.stringify({ animationMode: 'off' })));
@@ -99,6 +149,23 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(initial).toMatchObject({ type: 'math', latex: '\\frac{1}{2}', math: '(1)/(2)' });
   expect(initial.strokes).toHaveLength(2);
   expect(await page.evaluate(() => (window as any).mathTest.inks)).toEqual([1, 2]);
+
+  const menu = board.quickMenu.locator('.qm-math-copy');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const motion = await menu.evaluate((details: HTMLDetailsElement) => {
+    const list = details.querySelector('.qm-math-formats')!;
+    details.open = true;
+    const wasDisabled = document.body.classList.contains('no-ui-anim');
+    document.body.classList.add('no-ui-anim');
+    const disabled = getComputedStyle(list).animationName;
+    document.body.classList.remove('no-ui-anim');
+    const enabled = getComputedStyle(list).animationName;
+    const delays = Array.from(list.children, (item) => getComputedStyle(item).animationDelay);
+    document.body.classList.toggle('no-ui-anim', wasDisabled);
+    details.open = false;
+    return { disabled, enabled, delays };
+  });
+  expect(motion).toEqual({ disabled: 'none', enabled: 'ui-pop', delays: ['0.045s', '0.09s', '0.135s'] });
 
   for (const label of ['Math', 'LaTeX', 'MathML']) {
     await board.quickMenu.getByText('Копировать как').click();
@@ -172,47 +239,89 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(await board.elements()).toEqual([updated]);
 });
 
-test('клавиатурная правка отключает устаревшие штрихи, удаление модели сохраняет формулу', async ({ page }) => {
+test('кнопки и клавиши восстанавливают штрихи, ластик и ПКМ стирают их', async ({ page }) => {
   const board = new Board(page);
   await board.open('/', null);
-  await mockModel(page, [{ latex: 'x^2' }]);
+  await mockModel(page, []);
+  await board.rect(240, 240, 300, 275);
   await activate(page);
+  const tools = page.locator('.math-frame-tools');
+  const undo = tools.getByRole('button', { name: 'Отменить действие' });
+  const redo = tools.getByRole('button', { name: 'Повторить действие' });
+  const pen = tools.getByRole('button', { name: 'Карандаш' });
+  const eraser = tools.getByRole('button', { name: 'Ластик' });
+  const inkCounts = () => page.evaluate(() => (window as any).mathTest.inks);
+  const a = [
+    { x: 450, y: 320 },
+    { x: 500, y: 320 },
+  ];
+  const b = [
+    { x: 460, y: 350 },
+    { x: 490, y: 350 },
+  ];
+  await expect(tools).toBeHidden();
+  await page.keyboard.press('Control+z');
+  expect(await board.count()).toBe(1);
+  await board.drag(a);
+  await expect.poll(inkCounts).toEqual([1]);
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await expect(redo).toBeDisabled();
+  const left = (await undo.boundingBox())!;
+  const right = (await eraser.boundingBox())!;
+  expect(left.x).toBeLessThan(a[0].x);
+  expect(right.x).toBeGreaterThan(a[1].x);
+  expect(left.y).toBeCloseTo(right.y);
+  expect(left.y + left.height).toBeLessThan(a[0].y);
+
+  await page.keyboard.press('Control+z');
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeEnabled();
+  await page.keyboard.press('Control+y');
+  await expect.poll(inkCounts).toEqual([1, 1]);
+  await board.drag(b);
+  await expect.poll(inkCounts).toEqual([1, 1, 2]);
+
+  const start = await board.screen({ x: 475, y: 300 });
+  const end = await board.screen({ x: 475, y: 365 });
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(end.x, end.y);
+  await page.mouse.up({ button: 'right' });
+  await expect(controls(page)).toBeHidden();
+  await expect(tools).toBeVisible();
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
+  await expect(undo).toBeEnabled();
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await expect.poll(inkCounts).toEqual([1, 1, 2, 2]);
+  await page.keyboard.press('Control+Shift+z');
+  await expect(controls(page)).toBeHidden();
+  await undo.click();
+  await redo.click();
+  await expect(controls(page)).toBeHidden();
+  await undo.click();
+
+  await eraser.click();
+  await expect(eraser).toHaveAttribute('aria-pressed', 'true');
+  const secondStroke = await board.screen({ x: 475, y: 350 });
+  await page.mouse.click(secondStroke.x, secondStroke.y);
+  await expect.poll(async () => (await inkCounts()).at(-1)).toBe(1);
+  await undo.click();
+  await pen.click();
+  await expect(pen).toHaveAttribute('aria-pressed', 'true');
   await board.drag([
-    { x: 480, y: 300 },
-    { x: 520, y: 325 },
+    { x: 520, y: 330 },
+    { x: 545, y: 335 },
   ]);
+  await expect(redo).toBeDisabled();
+  await expect(controls(page).getByRole('button', { name: 'Преобразовать' })).toBeEnabled();
   await controls(page).getByRole('button', { name: 'Преобразовать' }).click();
-  const [original] = await board.elements();
-  expect(original.strokes).toHaveLength(1);
-
-  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
-  await board.quickMenu.getByRole('button', { name: 'Редактировать с клавиатуры' }).click();
-  const editor = page.getByRole('region', { name: 'Редактор формулы' });
-  await expect(editor.locator('img')).toHaveAttribute('alt', original.math);
-  await page.keyboard.press('Control+a');
-  await page.keyboard.type('2+3');
-  await expect(editor.locator('img')).toHaveAttribute('alt', '2+3');
-  await editor.getByRole('button', { name: 'Сохранить' }).click();
-  const [updated] = await board.elements();
-  expect(updated).toMatchObject({ id: original.id, source: 'handwritten', latex: '2+3' });
-  expect(updated.strokes).toBeUndefined();
-  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
-  await expect(board.quickMenu.getByRole('button', { name: 'Редактировать от руки' })).toBeDisabled();
-
-  await page.locator('#btn-undo').click();
-  expect(await board.elements()).toEqual([original]);
-  await page.keyboard.press('Control+Comma');
-  const settings = page.locator('#settings-dialog');
-  await settings.getByRole('button', { name: 'Распознавание формул' }).click();
-  const remove = settings.getByRole('button', { name: 'Удалить модель' });
-  await expect(settings.getByText('Модель готова к распознаванию')).toBeVisible();
-  await remove.click();
-  await settings.getByRole('button', { name: 'Отмена', exact: true }).click();
-  await expect(settings.getByText('Модель готова к распознаванию')).toBeVisible();
-  await remove.click();
-  await settings.getByRole('button', { name: 'Удалить', exact: true }).click();
-  await expect(settings.getByText('Модель не скачана')).toBeVisible();
-  expect(await board.elements()).toEqual([original]);
+  await expect(tools).toBeHidden();
+  const elements = await board.elements();
+  expect(elements).toHaveLength(2);
+  expect(elements.find((el) => el.type === 'math')?.strokes).toHaveLength(3);
+  await page.keyboard.press('Control+z');
+  expect(await board.count()).toBe(1);
 });
 
 test.describe('формула на сенсорном экране', () => {

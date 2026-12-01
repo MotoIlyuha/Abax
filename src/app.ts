@@ -10,7 +10,7 @@ import { openOnboarding } from './onboarding';
 import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
-import type { Camera, Element, GridMode, ImageEl, Page, Project, TaskEl, TextEl, ToolId, ToolbarPos } from './types';
+import type { Camera, Element, GridMode, ImageEl, MathEl, Page, Project, TaskEl, TextEl, ToolId, ToolbarPos } from './types';
 import { setStickyTool, stickyTool } from './sticky-tool';
 import { setZoomCounter } from './zoom-counter';
 import { initZoomChevron } from './zoom-chevron';
@@ -21,7 +21,8 @@ import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
 import { isNativeApp, sharePng } from './native';
 import { RELEASES_URL, openDesktopApp } from './desktop-app';
-import { bankTaskHeight, renderScene, contentBBox, imageEpoch, imagesLoaded, linkView, presentCanvas, renderNow, refreshBoardFonts, advanceRecursion, onBoardFrame } from './renderer';
+import { bankTaskHeight, renderScene, contentBBox, imageEpoch, imagesLoaded, linkView, mathPicture, presentCanvas, renderNow, refreshBoardFonts, advanceRecursion, onBoardFrame } from './renderer';
+import { readClipboardFormula } from './math/clipboard';
 import { easeInOut, linkCameras, lockInput, newPageLink, zoomDuration, zoomPath } from './page-links';
 import { makeSortable, reordering } from './reorder';
 import { capturePageTransition } from './page-transition';
@@ -1064,6 +1065,29 @@ function pasteTextOnBoard(pt: PastedText): void {
   selectInserted(el.id);
 }
 
+async function pasteFormulaOnBoard(latex: string): Promise<void> {
+  const { pageId, style, project } = state;
+  const view = viewRect();
+  const { color } = style;
+  const stillOnBoard = () => state.view === 'board' && state.project.id === project.id && state.pageId === pageId && canEditBoard();
+  try {
+    const picture = await mathPicture(latex, color).promise;
+    if (!stillOnBoard()) return;
+    const height = Math.min(42, (view.x1 - view.x0) * 0.8 / picture.ratio, (view.y1 - view.y0) * 0.8);
+    if (!(height > 0)) return;
+    const width = height * picture.ratio;
+    const element: MathEl = {
+      id: uid(), type: 'math', source: 'keyboard', color,
+      latex: picture.latex, math: picture.math, mathml: picture.mathml,
+      x: (view.x0 + view.x1 - width) / 2, y: (view.y0 + view.y1 - height) / 2, w: width, h: height,
+    };
+    addElement(element);
+    selectInserted(element.id);
+  } catch {
+    if (stillOnBoard()) showToast('Не удалось вставить формулу');
+  }
+}
+
 function wireImageInput(): void {
   document.getElementById('btn-image')!.addEventListener('click', () => { void insertImage(); });
   // Ctrl+C / Ctrl+X / Ctrl+V: элементы доски и картинки из буфера обмена
@@ -1093,6 +1117,10 @@ function wireImageInput(): void {
     if (!boardClipboardEvent(e) || !canEditBoard()) return;
     // скопированное на доске важнее картинки: системный буфер хранит последнее копирование
     if (pasteFromSystem(e.clipboardData, viewRect())) { e.preventDefault(); return; }
+    if (!tableUI?.table && e.clipboardData) {
+      const formula = readClipboardFormula(e.clipboardData);
+      if (formula) { e.preventDefault(); void pasteFormulaOnBoard(formula); return; }
+    }
     if (e.clipboardData) {
       try {
         const active = tableUI?.table;

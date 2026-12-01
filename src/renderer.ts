@@ -1,4 +1,5 @@
 import type { TextLayoutStyle } from './types';
+import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
 import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
@@ -412,7 +413,7 @@ function drawElement(
   const c = cacheOf(el);
   if (c.aabb.x1 < vx0 || c.aabb.x0 > vx1 || c.aabb.y1 < vy0 || c.aabb.y0 > vy1) return;
   // у картинки прозрачна только рамка — её непрозрачность выставляется при рисовании рамки
-  const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table' ? el.opacity ?? 1 : 1;
+  const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table' && el.type !== 'reactionStamp' ? el.opacity ?? 1 : 1;
   if (alpha < 1) ctx.globalAlpha = alpha;
   drawElementBody(ctx, el, c);
   if (alpha < 1) ctx.globalAlpha = 1;
@@ -455,6 +456,9 @@ function drawStikyNotePaper(ctx: CanvasRenderingContext2D, note: { x: number; y:
 
 function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheEntry): void {
   switch (el.type) {
+    case 'reactionStamp':
+      drawReactionStamp(ctx, el);
+      break;
     case 'stroke':
       ctx.fillStyle = el.tool === 'highlighter' ? hexA(el.color, HIGHLIGHTER_ALPHA) : el.color;
       ctx.fill(c.path!);
@@ -1295,7 +1299,7 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
       ctx.stroke();
       continue;
     }
-    if (h.kind === 'rotate' && (el.type === 'shape' || el.type === 'image')) {
+    if (h.kind === 'rotate' && (el.type === 'shape' || el.type === 'image' || el.type === 'reactionStamp')) {
       // у левого верхнего угла: только иконка «дуга со стрелками», без круга
       drawRotateIcon(ctx, sx, sy, (el.rot ?? 0) - Math.PI / 4);
       continue;
@@ -1551,6 +1555,7 @@ function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: num
     ? state.board.elements.filter(el => state.selection.has(el.id))
     : [];
   const grouped = selected.length > 1;
+  const stamp = !grouped && selected[0]?.type === 'reactionStamp' ? selected[0] : null;
   const target: SelectionOutline | null = selected.length
     ? { box: grouped ? contentBBox(selected) : cacheOf(selected[0]).aabb, opacity: 1, grouped }
     : null;
@@ -1612,7 +1617,16 @@ function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: num
   ctx.lineWidth = 1.5;
   ctx.globalAlpha = selectionOutline.opacity;
   ctx.setLineDash(selectionOutline.grouped ? [] : [5, 4]);
-  strokeSelectionBox(ctx, cam, selectionOutline.box);
+  if (stamp) {
+    ctx.save();
+    ctx.translate((stamp.x + stamp.w / 2 - cam.x) * cam.zoom, (stamp.y + stamp.h / 2 - cam.y) * cam.zoom);
+    ctx.rotate(stamp.rot ?? 0);
+    const w = stamp.w * cam.zoom, h = stamp.h * cam.zoom;
+    ctx.strokeRect(-w / 2, -h / 2, w, h);
+    ctx.restore();
+  } else {
+    strokeSelectionBox(ctx, cam, selectionOutline.box);
+  }
   if (target) {
     const editable = !state.linkMode && !readOnly();
     // Ручки всегда остаются в точках, по которым срабатывает перетаскивание.

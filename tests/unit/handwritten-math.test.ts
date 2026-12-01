@@ -1,3 +1,4 @@
+import { mathFrame } from '../../src/math/layer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyBoardPatch, diffElements } from '../../src/delta';
 import { parseProject, serializeProject } from '../../src/file';
@@ -150,4 +151,31 @@ describe('рукописная формула', () => {
     expect(states.at(-1)).toEqual({ status: 'empty' });
     expect(recognize).toHaveBeenCalledTimes(2);
   });
+});
+
+it('даёт место для продолжения формулы и расширяет рамку за штрихами', () => {
+  const first = { x: 100, y: 100, p: 0.5 };
+  const far = { x: 360, y: 180, p: 0.5 };
+  const layer = {
+    anchor: first,
+    strokes: [],
+    active: [first],
+    color: '#000000',
+    width: 4,
+    opacity: 1,
+    bounds: inkBounds([[first]]),
+  };
+  expect(mathFrame(layer, 1)).toEqual({ x0: 68, y0: 40, x1: 308, y1: 160 });
+  expect(mathFrame({ ...layer, active: [first, far], bounds: inkBounds([[first, far]]) }, 1)).toEqual({
+    x0: 68,
+    y0: 40,
+    x1: 386,
+    y1: 206,
+  });
+});
+
+it('сохраняет рамку для кнопок после удаления всех штрихов', () => {
+  const anchor = { x: 100, y: 100, p: 0.5 };
+  const layer = { anchor, strokes: [], active: null, color: '#000000', width: 4, opacity: 1, bounds: null };
+  expect(mathFrame(layer, 1)).toEqual({ x0: 68, y0: 40, x1: 308, y1: 160 });
 });

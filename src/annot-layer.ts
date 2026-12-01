@@ -231,7 +231,7 @@ function toolsTarget(): string | null {
   if (state.selection.size !== 1 || !canAnnotate()) return null;
   const id = [...state.selection][0];
   if (state.hideElId === id || state.liveText) return null;
-  return state.board.elements.some(e => e.id === id) ? id : null;
+  return state.board.elements.some(e => e.id === id && e.type !== 'reactionStamp') ? id : null;
 }
 
 // ----- Пилюли -----

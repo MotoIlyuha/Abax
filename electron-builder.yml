@@ -13,6 +13,7 @@ files:
   - dist/**
   - '!dist/math-model/**'
   - electron/**
+  - shared/reaction-stamps.json
   - src/math/model-pack.json
   - src/math/LICENSE-UniMERNet.txt
   # протокол облачного ретранслятора — общий с сервером relay/, нужен electron/cloud-link.cjs

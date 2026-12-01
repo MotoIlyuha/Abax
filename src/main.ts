@@ -268,23 +268,27 @@ function startOnboarding(outcome: AuthOutcome | null): void {
   } else showAnalyticsBanner();
 }
 
-void boot().then(() => {
-  // Дождаться отрисовки холста, прежде чем открывать готовый интерфейс.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const next = afterStartup;
-    afterStartup = null;
-    if (next) next();
-    else if (!document.body.classList.contains('tutor-mode')) showAnalyticsBanner();
-    document.getElementById('startup')!.hidden = true;
-  }));
-}).catch((error: unknown) => {
-  console.error('Не удалось запустить приложение', error);
-  const status = document.getElementById('startup-message')!;
-  status.textContent = 'Не удалось загрузить приложение.';
-  if (error instanceof Error && error.message === 'tutor-board-unavailable') {
-    status.textContent = 'Не удалось открыть закреплённую доску. ';
-    const back = document.createElement('a'); back.href = appHref('tutor'); back.textContent = 'В кабинет Tutor';
-    status.append(back);
-  }
-  document.getElementById('startup-retry')!.hidden = false;
-});
+// Метка в документе общая даже для копий скрипта, загруженных по разным адресам.
+if (!document.documentElement.hasAttribute('data-abax-started')) {
+  document.documentElement.setAttribute('data-abax-started', '');
+  void boot().then(() => {
+    // Дождаться отрисовки холста, прежде чем открывать готовый интерфейс.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const next = afterStartup;
+      afterStartup = null;
+      if (next) next();
+      else if (!document.body.classList.contains('tutor-mode')) showAnalyticsBanner();
+      document.getElementById('startup')!.hidden = true;
+    }));
+  }).catch((error: unknown) => {
+    console.error('Не удалось запустить приложение', error);
+    const status = document.getElementById('startup-message')!;
+    status.textContent = 'Не удалось загрузить приложение.';
+    if (error instanceof Error && error.message === 'tutor-board-unavailable') {
+      status.textContent = 'Не удалось открыть закреплённую доску. ';
+      const back = document.createElement('a'); back.href = appHref('tutor'); back.textContent = 'В кабинет Tutor';
+      status.append(back);
+    }
+    document.getElementById('startup-retry')!.hidden = false;
+  });
+}

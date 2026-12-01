@@ -3,6 +3,7 @@ import type { Camera, MathEl, Pt } from '../types';
 import { inkBounds } from './data';
 
 interface InkLayer {
+  anchor: Pt;
   strokes: Pt[][];
   active: Pt[] | null;
   color: string;
@@ -10,6 +11,18 @@ interface InkLayer {
   opacity: number;
   bounds: ReturnType<typeof inkBounds>;
   animation?: { el: MathEl; image: CanvasImageSource; progress: number; enhanced: boolean };
+}
+
+export function mathFrame(layer: InkLayer, zoom: number) {
+  const { x, y } = layer.anchor;
+  const { x0, y0, x1, y1 } = layer.bounds ?? { x0: x, y0: y, x1: x, y1: y };
+  const pad = layer.width / 2 + 24 / zoom;
+  return {
+    x0: Math.min(x0 - pad, x - 32 / zoom),
+    y0: Math.min(y0 - pad - 14 / zoom, y - 60 / zoom),
+    x1: Math.max(x1 + pad, x + 208 / zoom),
+    y1: Math.max(y1 + pad, y + 60 / zoom),
+  };
 }
 
 export const mathLayer: { current: InkLayer | null } = { current: null };
@@ -24,13 +37,13 @@ const paths = new WeakMap<Pt[], { width: number; path: Path2D }>();
 
 export function drawMathLayer(ctx: CanvasRenderingContext2D, cam: Camera) {
   const layer = mathLayer.current;
-  if (!layer?.bounds) return;
-  const { x0, y0, x1, y1 } = layer.bounds;
+  if (!layer) return;
   const { animation } = layer;
   const progress = animation?.progress ?? 0;
   ctx.save();
   ctx.globalAlpha = layer.opacity * (1 - progress);
-  if (animation?.enhanced) {
+  if (animation?.enhanced && layer.bounds) {
+    const { x0, y0, x1, y1 } = layer.bounds;
     const cx = x0 + (x1 - x0) / 2;
     const cy = y0 + (y1 - y0) / 2;
     const zoom = 1 - progress * 0.25;
@@ -65,11 +78,11 @@ export function drawMathLayer(ctx: CanvasRenderingContext2D, cam: Camera) {
     ctx.restore();
     return;
   }
-  const pad = layer.width / 2 + 7 / cam.zoom;
+  const frame = mathFrame(layer, cam.zoom);
   ctx.save();
   ctx.lineWidth = 1.5 / cam.zoom;
   ctx.strokeStyle = '#3273f5';
   ctx.setLineDash([5 / cam.zoom, 4 / cam.zoom]);
-  ctx.strokeRect(x0 - pad, y0 - pad, x1 - x0 + pad * 2, y1 - y0 + pad * 2);
+  ctx.strokeRect(frame.x0, frame.y0, frame.x1 - frame.x0, frame.y1 - frame.y0);
   ctx.restore();
 }

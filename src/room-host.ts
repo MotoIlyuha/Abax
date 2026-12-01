@@ -300,7 +300,8 @@ function validSelection(m: Rec): boolean {
 }
 function validPage(pg: unknown): pg is Page {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
-    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string' && ((el.type !== 'table' && el.type !== 'math') || !!sanitizeElement(el)));
+    && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string'
+      && ((el.type !== 'table' && el.type !== 'math' && el.type !== 'reactionStamp') || !!sanitizeElement(el)));
 }
 function validProject(p: unknown): p is Project {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;

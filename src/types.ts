@@ -1,6 +1,7 @@
 import type { TableEl } from './tables/model';
 import type { TaskIllustration } from './task-illustration';
 import type { TaskBoardContent } from '../shared/task-content';
+import type { ReactionStampKind } from './reaction-stamp';
 
 /** Стереометрические тела (id инструмента совпадает с видом тела). */
 export type SolidKind =
@@ -9,7 +10,7 @@ export type SolidKind =
 
 export type ToolId =
   | 'select' | 'pen' | 'highlighter' | 'eraser' | 'partEraser' | 'pan'
-  | 'table' | 'text' | 'handwrittenMath' | 'stikyNote' | 'task' | 'comment' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
+  | 'table' | 'text' | 'handwrittenMath' | 'stikyNote' | 'task' | 'comment' | 'reactionStamp' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
   | PointerKind
   | SolidKind;
 
@@ -255,7 +256,17 @@ export interface TaskEl extends BaseEl {
   codeSnippet?: { lang: 'python' | 'cpp' | 'text'; code: string };
 }
 
-export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl) & {
+export interface ReactionStampEl extends BaseEl {
+  type: 'reactionStamp';
+  stamp: ReactionStampKind;
+  x: number; y: number; w: number; h: number;
+  rot?: number;
+  /** Подпись профиля на момент установки, как в комментариях. */
+  authorName: string;
+  authorAvatar?: string;
+}
+
+export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl | ReactionStampEl) & {
   /** Закрепление относительно обычных слоёв. */
   layerPin?: 'top' | 'bottom';
 };

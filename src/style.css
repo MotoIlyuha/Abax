@@ -6798,6 +6798,34 @@ body.contacts-page {
 .ss-scroll-content { position: relative; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-right: 7px; }
 [data-list-marker]::before { content: attr(data-list-marker); white-space: pre; }
 
+.math-frame-tools {
+  position: absolute;
+  z-index: 16;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.math-frame-tools[hidden] { display: none; }
+.math-frame-tools > div { display: flex; gap: 4px; }
+.math-frame-tools button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  pointer-events: auto;
+  touch-action: manipulation;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.math-frame-tools button:hover:not(:disabled) { background: var(--hover); }
+.math-frame-tools button[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
+.math-frame-tools button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.math-frame-tools button:disabled { color: var(--fg-secondary); opacity: .55; cursor: default; }
+.math-frame-tools svg { width: 16px; height: 16px; }
 .math-input-panel {
   position: absolute;
   z-index: 16;
@@ -6816,7 +6844,31 @@ body.contacts-page {
   box-shadow: var(--shadow);
   text-align: center;
 }
-.math-input-panel[hidden], .math-input-panel [hidden] { display: none; }
+.math-model-popup {
+  position: absolute;
+  z-index: 17;
+  display: grid;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100% - 16px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 14px;
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  animation: ui-pop .18s cubic-bezier(.22, .8, .24, 1);
+}
+.math-model-popup h2 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.math-model-popup p { margin: 0; color: var(--fg-secondary); font-size: 13px; line-height: 1.4; }
+.math-model-popup .math-input-actions { justify-content: flex-end; }
+body.no-ui-anim .math-model-popup { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .math-model-popup { animation: none; }
+}
+.math-input-panel[hidden], .math-input-panel [hidden], .math-model-popup[hidden], .math-model-popup [hidden] { display: none; }
 .math-input-status { max-width: 32ch; font-size: 13px; }
 .math-input-preview { max-width: 100%; overflow: auto; padding: 4px 6px; background: var(--paper); border-radius: 6px; }
 .math-input-actions button { pointer-events: auto; }
@@ -6856,139 +6908,88 @@ body.contacts-page {
   box-shadow: var(--shadow);
 }
 .qm-math-formats button:hover:not(:disabled) { background: var(--accent-soft); }
-.formula-picker,
-.math-model-popup {
-  position: fixed;
-  z-index: 42;
-  display: grid;
-  gap: 10px;
-  box-sizing: border-box;
-  width: min(340px, calc(100vw - 20px));
-  max-height: calc(100dvh - 20px);
-  overflow: auto;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-formats {
+    --pop-y: -5px;
+    transform-origin: top center;
+    animation: ui-pop 180ms cubic-bezier(.22, .8, .24, 1);
+  }
+  body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-formats button {
+    animation: math-format-in 150ms ease-out var(--math-format-delay, 45ms) backwards;
+  }
+  .qm-math-formats button:nth-child(2) { --math-format-delay: 90ms; }
+  .qm-math-formats button:nth-child(3) { --math-format-delay: 135ms; }
+}
+@keyframes math-format-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
+.reaction-palette,
+.reaction-author {
+  position: absolute;
   color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
   box-shadow: var(--shadow);
 }
-.math-model-popup { animation: formula-panel-in .15s ease-out both; }
-.formula-picker[hidden], .math-model-popup[hidden], .math-keyboard-editor[hidden],
-.math-keyboard-editor [hidden], .math-model-popup [hidden] { display: none; }
-.formula-picker h2, .math-model-popup h2 { margin: 0; font-size: 15px; }
-.formula-picker p, .math-model-popup p { margin: 0; color: var(--fg-secondary); font-size: 13px; line-height: 1.4; }
-.formula-picker button {
+.reaction-palette {
+  z-index: 8;
   display: grid;
-  gap: 6px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-muted);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: left;
+  grid-template-columns: repeat(4, 36px);
+  gap: 3px;
+  padding: 5px;
+  border-radius: 12px;
+  user-select: none;
+}
+.reaction-palette-grip {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+  height: 18px;
+  border-radius: 5px;
+  cursor: grab;
+  touch-action: none;
+}
+.reaction-palette-grip::before {
+  content: '';
+  width: 23px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--muted);
+}
+.reaction-palette-grip:hover { background: var(--hover); }
+.reaction-palette-grip:active { cursor: grabbing; }
+.reaction-palette button {
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
   cursor: pointer;
 }
-.formula-picker button:hover, .formula-picker button:focus-visible { background: var(--accent-soft); }
-.formula-picker small { color: var(--fg-secondary); font-size: 12px; }
-.formula-picker-example { display: flex; align-items: center; gap: 8px; font: 20px Cambria, Georgia, serif; }
-.formula-picker-example i { font-family: 'Segoe Print', cursive; }
-.formula-picker-example svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; }
-.math-model-popup .math-input-actions { justify-content: flex-end; }
-@keyframes formula-panel-in { from { opacity: 0; transform: translateY(4px); } }
-body.no-ui-anim .math-model-popup { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .math-model-popup { animation: none; }
-}
-.math-keyboard-editor {
+.reaction-palette button:hover { background: var(--hover); }
+.reaction-palette button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.reaction-palette svg, .reaction-preview svg { display: block; width: 100%; height: 100%; }
+.reaction-preview {
   position: absolute;
-  z-index: 17;
-  display: grid;
-  gap: 7px;
-  width: min(360px, calc(100% - 20px));
-  max-height: calc(100% - 20px);
-  overflow: auto;
-  padding: 8px;
-  box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--panel);
-  color: var(--fg);
-  box-shadow: var(--shadow);
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0.6;
 }
-.math-keyboard-frame {
-  min-width: 0;
-  border: 1px dashed var(--accent);
-  border-radius: 8px;
-  background: var(--paper);
+.reaction-author {
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(220px, calc(100% - 16px));
+  padding: 4px 9px 4px 4px;
+  border-radius: 999px;
+  font-size: 13px;
+  pointer-events: none;
 }
-.math-keyboard-frame math-field {
-  display: block;
-  width: 100%;
-  min-height: 48px;
-  box-sizing: border-box;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
-  font-size: 23px;
-  --caret-color: var(--accent);
-  --selection-background-color: var(--accent-soft);
-}
-.math-keyboard-frame math-field::part(virtual-keyboard-toggle) { display: none; }
-.math-keyboard-editor .math-input-status { padding-inline: 4px; }
-.math-keyboard-frame math-field:focus-within { outline: none; }
-.math-keyboard-frame:focus-within { outline: 2px solid var(--accent-ring); }
-.math-keyboard-preview { display: grid; justify-items: start; gap: 3px; margin: 0; }
-.math-keyboard-preview figcaption { padding-inline: 4px; color: var(--fg-secondary); font-size: 11px; }
-.math-keyboard-preview img { max-height: 44px; }
-.math-keyboard-editor .math-input-actions { justify-content: end; }
-.math-keyboard-editor button[aria-pressed="true"] { background: var(--accent-soft); }
-.ML__keyboard { --keyboard-zindex: 95; }
-.qm-math-formats button { white-space: nowrap; }
-@media (pointer: coarse) {
-  .math-keyboard-editor .math-input-actions button, .math-model-popup .math-input-actions button { min-height: 44px; }
-}
-.math-model-settings-actions { justify-content: start; }
-.math-model-settings-actions[hidden], .math-model-settings-actions [hidden] { display: none; }
-.math-model-settings-actions p { flex-basis: 100%; }
-
-@media (prefers-color-scheme: dark) {
-  :is(.formula-picker, .math-model-popup, .math-input-panel, .math-keyboard-editor, .qm-math-formats) {
-    color-scheme: dark;
-    --panel: #222833;
-    --border: #465164;
-    --fg: #f1f4f9;
-    --fg-secondary: #c1cada;
-    --surface-muted: #303948;
-    --accent-soft: #354c78;
-    --shadow: 0 4px 14px rgb(0 0 0 / .28);
-    color: var(--fg);
-  }
-  .math-keyboard-frame { background: var(--surface-muted); }
-  .ML__keyboard {
-    --keyboard-accent-color: #8bb8ff;
-    --keyboard-background: #222833;
-    --keyboard-border: #465164;
-    --keyboard-toolbar-text: #f1f4f9;
-    --keyboard-toolbar-text-active: #9bc2ff;
-    --keyboard-toolbar-background-hover: #354c78;
-    --keycap-background: #303948;
-    --keycap-background-hover: #354c78;
-    --keycap-border: #465164;
-    --keycap-border-bottom: #414a58;
-    --keycap-text: #f1f4f9;
-    --keycap-secondary-background: #455166;
-    --keycap-secondary-background-hover: #586b88;
-    --keycap-secondary-text: #f1f4f9;
-    --keycap-secondary-border: #59657a;
-    --keycap-secondary-border-bottom: #414a58;
-    --variant-panel-background: #303948;
-  }
-}
-body.no-ui-anim > .ML__keyboard.is-visible.animate > .MLK__backdrop { transition: none; }
-@media (max-width: 480px) {
-  .ML__keyboard { --keycap-height: 42px; --keycap-gap: 4px; --keycap-max-width: 42px; }
-}
+.reaction-author .user-avatar { --ua-size: 24px; flex: none; }
+.reaction-author .ua-cursor, .reaction-author .ua-status { display: none; }
+.reaction-author-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:is(.reaction-palette, .reaction-preview, .reaction-author)[hidden] { display: none; }

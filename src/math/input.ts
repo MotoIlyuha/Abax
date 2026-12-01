@@ -12,9 +12,10 @@ import {
   update,
 } from '../state';
 import { clamp, reduceMotion, S, step, type Spring } from '../motion';
+import { distToSeg } from '../geom';
+import { ICONS, TOOL_ICONS } from '../icons';
 import { MAX_MATH_POINTS, MAX_MATH_STROKES, inkBounds, mathInkPoint } from './data';
-import { mathLayer } from './layer';
-import type { ModelStatus } from './local-model';
+import { mathFrame, mathLayer } from './layer';
 import { createMathRecognition, type MathPreview } from './recognition';
 import type { MathPicture } from './typeset';
 
@@ -32,11 +33,17 @@ interface Session {
   color: string;
   width: number;
   opacity: number;
+  anchor: Pt;
   strokes: Pt[][];
   active: Pt[] | null;
+  erase: { before: Pt[][]; last: Pt } | null;
+  undo: Pt[][][];
+  redo: Pt[][][];
   preview: MathPreview<MathPicture>;
   points: number;
 }
+
+const HISTORY_LIMIT = 64;
 
 function button(label: string, action: () => void): HTMLButtonElement {
   const control = document.createElement('button');
@@ -59,10 +66,9 @@ export function editHandwrittenMath(el: MathEl): void {
 function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const local = () => import('./local-model');
   let session: Session | undefined;
-  let model: ModelStatus = { phase: 'checking' };
-  let modelModule: typeof import('./local-model') | undefined;
-  let observedModel = false;
-  let wasActive = false;
+  let inkTool: 'pen' | 'eraser' = 'pen';
+  let model: 'unknown' | 'checking' | 'missing' | 'loading' | 'starting' | 'ready' | 'error' = 'unknown';
+  let progress = 0;
   let animationEl: MathEl | undefined;
   let animationFrame = 0;
   const recognition = createMathRecognition<MathPicture>(
@@ -98,15 +104,53 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   const convert = button('Преобразовать', () => commit());
   convert.className = 'math-convert';
   const cancel = button('Отмена', () => cancelTool());
-  const download = button('Повторить загрузку', () => void startModel(true));
   const retry = button('Повторить', () => schedule());
-  const stop = button('Отменить загрузку', () => {
-    modelModule?.cancelModel();
-    cancelTool();
-  });
-  actions.append(clear, retry, download, stop, convert, cancel);
+  actions.append(clear, retry, convert, cancel);
   panel.append(previewNode, status, actions);
-  canvas.parentElement!.append(panel);
+  const frameTools = document.createElement('div');
+  frameTools.className = 'math-frame-tools';
+  frameTools.hidden = true;
+  const historyTools = document.createElement('div');
+  historyTools.setAttribute('role', 'group');
+  historyTools.setAttribute('aria-label', 'История формулы');
+  const drawingTools = document.createElement('div');
+  drawingTools.setAttribute('role', 'group');
+  drawingTools.setAttribute('aria-label', 'Инструменты формулы');
+  const undo = frameButton('Отменить действие', ICONS.undo, () => changeHistory(false));
+  const redo = frameButton('Повторить действие', ICONS.redo, () => changeHistory(true));
+  const pen = frameButton('Карандаш', ICONS.draft, () => selectInkTool('pen'));
+  const eraser = frameButton('Ластик', TOOL_ICONS.eraser, () => selectInkTool('eraser'));
+  historyTools.append(undo, redo);
+  drawingTools.append(pen, eraser);
+  frameTools.append(historyTools, drawingTools);
+  const wrap = canvas.parentElement!;
+  const setup = document.createElement('section');
+  setup.className = 'math-model-popup';
+  setup.setAttribute('role', 'dialog');
+  setup.setAttribute('aria-labelledby', 'math-model-title');
+  setup.setAttribute('aria-describedby', 'math-model-storage');
+  setup.hidden = true;
+  const title = document.createElement('h2');
+  title.id = 'math-model-title';
+  title.textContent = 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?';
+  const storage = document.createElement('p');
+  storage.id = 'math-model-storage';
+  const desktop = !!(window as Window & { doskaAPI?: { mathModelStatus?: unknown } }).doskaAPI?.mathModelStatus;
+  storage.textContent =
+    'Модель будет скачана один раз и будет храниться ' +
+    (desktop ? 'в папке данных Abax (Doska/math-model).' : 'в локальном хранилище браузера (IndexedDB).');
+  const setupStatus = document.createElement('p');
+  setupStatus.setAttribute('role', 'status');
+  const setupActions = document.createElement('div');
+  setupActions.className = 'math-input-actions';
+  const download = button('Скачать', () => void startModel(true));
+  download.className = 'math-convert';
+  setupActions.append(
+    download,
+    button('Отмена', () => cancelTool()),
+  );
+  setup.append(title, storage, setupStatus, setupActions);
+  wrap.append(panel, frameTools, setup);
 
   const setup = document.createElement('section');
   setup.className = 'math-model-popup';
@@ -146,29 +190,97 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     state.pageId === draft.page &&
     (!draft.original || (state.board.elements.includes(draft.original) && canTouchElement(draft.original)));
 
-  function position(cam = state.camera) {
-    if (!setup.hidden) {
-      const toolbar = document.getElementById('toolbar');
-      const anchor = toolbar?.querySelector('[data-tool="handwrittenMath"], [data-tools~="handwrittenMath"]');
-      const rect = anchor?.getBoundingClientRect();
-      const margin = 10;
-      const width = setup.offsetWidth;
-      const height = setup.offsetHeight;
-      const right = rect ? rect.right + margin : (innerWidth - width) / 2;
-      const x = rect && right + width + margin > innerWidth ? rect.left - width - margin : right;
-      const y = rect?.top ?? (innerHeight - height) / 2;
-      setup.style.left = clamp(x, margin, Math.max(margin, innerWidth - width - margin)) + 'px';
-      setup.style.top = clamp(y, margin, Math.max(margin, innerHeight - height - margin)) + 'px';
+  function frameButton(label: string, icon: string, action: () => void) {
+    const control = button(label, action);
+    control.innerHTML = icon;
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    return control;
+  }
+
+  function selectInkTool(next: typeof inkTool) {
+    if (!session || session.active || session.erase) return;
+    inkTool = next;
+    refresh();
+  }
+
+  function positionSetup() {
+    if (setup.hidden) return;
+    const toolbar = document.getElementById('toolbar')!;
+    const anchor = toolbar.querySelector('[data-tool="handwrittenMath"], [data-tools~="handwrittenMath"]') ?? toolbar;
+    const button = anchor.getBoundingClientRect();
+    const bar = toolbar.getBoundingClientRect();
+    const area = wrap.getBoundingClientRect();
+    const gap = 10;
+    const margin = 8;
+    const side = toolbar.dataset.pos ?? state.settings.toolbarPos;
+    const horizontal = side === 'top' || side === 'bottom';
+    const leftSpace = bar.left - area.left - gap - margin;
+    const rightSpace = area.right - bar.right - gap - margin;
+    const preferred = side === 'left' ? rightSpace : leftSpace;
+    const alternative = side === 'left' ? leftSpace : rightSpace;
+    const usePreferred = preferred >= 220 || preferred >= alternative;
+    const right = (side === 'left') === usePreferred;
+    const available = usePreferred ? preferred : alternative;
+    const maxWidth = horizontal || available < 160 ? '' : available + 'px';
+    if (setup.style.maxWidth !== maxWidth) setup.style.maxWidth = maxWidth;
+    const width = setup.offsetWidth;
+    const height = setup.offsetHeight;
+    let left = button.left + (button.width - width) / 2;
+    let top = button.top + (button.height - height) / 2;
+    if (horizontal) {
+      const below = bar.bottom + gap;
+      const above = bar.top - height - gap;
+      top = side === 'top' ? below : above;
+      if (top < area.top + margin && below + height <= area.bottom - margin) top = below;
+      if (top + height > area.bottom - margin && above >= area.top + margin) top = above;
+    } else {
+      left = right ? bar.right + gap : bar.left - width - gap;
     }
-    if (panel.hidden) return;
-    const bounds = mathLayer.current?.bounds;
+    setup.style.left = clamp(left - area.left, margin, Math.max(margin, area.width - width - margin)) + 'px';
+    setup.style.top = clamp(top - area.top, margin, Math.max(margin, area.height - height - margin)) + 'px';
+  }
+
+  function refreshSetup() {
+    setup.hidden = !activeTool() || (model !== 'missing' && model !== 'loading' && model !== 'error');
+    if (setup.hidden) return;
+    const text =
+      model === 'loading'
+        ? progress < 1
+          ? 'Загрузка модели: ' + Math.round(progress * 100) + '%'
+          : 'Запуск модели…'
+        : model === 'error'
+          ? 'Не удалось подготовить модель распознавания.'
+          : '';
+    if (setupStatus.textContent !== text) setupStatus.textContent = text;
+    setupStatus.hidden = !text;
+    setupActions.hidden = model === 'loading';
+    positionSetup();
+  }
+
+  function position(cam = state.camera) {
+    positionSetup();
+    const layer = mathLayer.current;
+    const bounds = layer && !layer.animation ? mathFrame(layer, cam.zoom) : null;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
+    frameTools.hidden = !bounds || !activeTool();
+    if (bounds && !frameTools.hidden) {
+      const left = Math.max(0, (bounds.x0 - cam.x) * cam.zoom);
+      const right = Math.min(width, (bounds.x1 - cam.x) * cam.zoom);
+      const top = Math.max(0, (bounds.y0 - cam.y) * cam.zoom);
+      const bottom = Math.min(height, (bounds.y1 - cam.y) * cam.zoom);
+      frameTools.hidden = right - left < 128 || bottom - top < 36;
+      frameTools.style.left = left + 6 + 'px';
+      frameTools.style.right = width - right + 6 + 'px';
+      frameTools.style.top = top + 6 + 'px';
+    }
+    if (panel.hidden) return;
     const panelWidth = panel.offsetWidth;
     const panelHeight = panel.offsetHeight;
     const margin = 10;
     const x = bounds ? (bounds.x0 + (bounds.x1 - bounds.x0) / 2 - cam.x) * cam.zoom : width / 2;
-    const pad = 16 + ((session?.width ?? 0) * cam.zoom) / 2;
+    const pad = 9;
     const bottom = bounds ? (bounds.y1 - cam.y) * cam.zoom + pad : height * 0.25;
     const top = bounds ? (bounds.y0 - cam.y) * cam.zoom - panelHeight - pad : bottom;
     panel.style.left = clamp(x - panelWidth / 2, margin, Math.max(margin, width - panelWidth - margin)) + 'px';
@@ -184,16 +296,18 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     const draft = session;
     const streams = draft ? (draft.active ? [...draft.strokes, draft.active] : draft.strokes) : [];
     const bounds = inkBounds(streams);
-    if (!animationEl) mathLayer.current = draft && bounds ? { ...draft, bounds } : null;
-    const active = activeTool();
-    const phase = model.phase;
-    const loading = phase === 'downloading' || phase === 'initializing';
-    const showSetup = active && phase === 'missing';
-    if (showSetup === setup.hidden) {
-      setup.hidden = !showSetup;
-      if (showSetup) setupCancel.focus({ preventScroll: true });
+    if (!animationEl) {
+      const frameBounds = draft?.erase ? inkBounds(draft.erase.before) : bounds;
+      mathLayer.current = draft ? { ...draft, bounds: frameBounds } : null;
     }
-    const canShow = active && !showSetup && (bounds !== null || !!draft?.original || loading || phase === 'error');
+    refreshSetup();
+    const busy = !!(draft?.active || draft?.erase);
+    undo.disabled = busy || !draft?.undo.length;
+    redo.disabled = busy || !draft?.redo.length;
+    pen.disabled = eraser.disabled = busy;
+    pen.setAttribute('aria-pressed', String(inkTool === 'pen'));
+    eraser.setAttribute('aria-pressed', String(inkTool === 'eraser'));
+    const canShow = activeTool() && (bounds !== null || !!draft?.original);
     panel.hidden = !canShow;
     if (canShow) {
       const preview = draft?.preview;
@@ -204,32 +318,22 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       }
       previewNode.hidden = !picture;
       if (picture && draft) picture.image.style.opacity = String(draft.opacity);
-      convert.disabled = !picture || !!draft?.active;
-      clear.disabled = !bounds;
+      convert.disabled = !picture || busy;
+      clear.disabled = !bounds || busy;
       clear.hidden = !draft;
       convert.hidden = !draft;
-      download.hidden = phase !== 'error';
-      stop.hidden = !loading;
-      cancel.hidden = loading;
-      retry.hidden = preview?.status !== 'error' || phase !== 'ready';
+      retry.hidden = preview?.status !== 'error' || model !== 'ready';
+      retry.disabled = busy;
       const text =
-        phase === 'downloading'
-          ? model.progress === undefined
-            ? 'Загрузка модели…'
-            : 'Загрузка модели: ' + Math.floor(model.progress * 100) + '%'
-          : phase === 'initializing'
-            ? 'Запуск модели…'
-            : phase === 'error'
-              ? (model.message ?? 'Не удалось подготовить модель распознавания')
-              : preview?.status === 'pending'
-                ? 'Распознаём формулу…'
-                : preview?.status === 'error'
-                  ? 'Не удалось распознать формулу.'
-                  : preview?.status === 'none'
-                    ? 'Формула не распознана. Добавьте штрихи или начните заново.'
-                    : !bounds && draft
-                      ? 'Напишите формулу на холсте.'
-                      : '';
+        preview?.status === 'pending'
+          ? 'Распознаём формулу…'
+          : preview?.status === 'error'
+            ? 'Не удалось распознать формулу.'
+            : preview?.status === 'none'
+              ? 'Формула не распознана. Добавьте штрихи или начните заново.'
+              : !bounds && draft
+                ? 'Напишите формулу на холсте.'
+                : '';
       if (status.textContent !== text) status.textContent = text;
       status.hidden = !text;
     }
@@ -238,6 +342,8 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   async function inspectModel() {
+    if (model !== 'unknown') return;
+    model = 'checking';
     try {
       modelModule ??= await local();
       if (!observedModel) {
@@ -272,9 +378,20 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   async function startModel(downloadNeeded: boolean) {
-    if (!modelModule) {
-      await inspectModel();
-      return;
+    model = downloadNeeded ? 'loading' : 'starting';
+    progress = downloadNeeded ? 0 : 1;
+    refresh();
+    try {
+      await (
+        await local()
+      ).prepareModel(downloadNeeded, (value) => {
+        progress = value;
+        refresh();
+      });
+      model = 'ready';
+      if (session && session.preview.status !== 'ready' && !session.active && !session.erase) schedule();
+    } catch {
+      model = 'error';
     }
     await modelModule.prepareModel(downloadNeeded).catch(() => {});
   }
@@ -303,6 +420,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     recognition.cancel();
     const originalId = session.original?.id;
     session = undefined;
+    inkTool = 'pen';
     if (originalId && state.hideElId === originalId) {
       state.hideElId = null;
       update();
@@ -311,14 +429,36 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     return true;
   }
 
+  function remember(draft: Session, before: Pt[][]) {
+    draft.undo.push(before);
+    if (draft.undo.length > HISTORY_LIMIT) draft.undo.shift();
+    draft.redo.length = 0;
+  }
+
+  function setStrokes(draft: Session, strokes: Pt[][]) {
+    draft.strokes = strokes;
+    draft.points = strokes.reduce((sum, line) => sum + line.length, 0);
+  }
+
+  function changeHistory(forward: boolean): boolean {
+    if (!activeTool()) return false;
+    const draft = session;
+    if (!draft || draft.active || draft.erase) return true;
+    const source = forward ? draft.redo : draft.undo;
+    const strokes = source.pop();
+    if (!strokes) return true;
+    (forward ? draft.undo : draft.redo).push(draft.strokes);
+    setStrokes(draft, strokes);
+    schedule();
+    return true;
+  }
+
   function clearAll() {
-    if (!session) return;
-    recognition.cancel();
-    session.strokes = [];
-    session.active = null;
-    session.points = 0;
-    session.preview = { status: 'empty' };
-    refresh();
+    const draft = session;
+    if (!draft?.strokes.length || draft.active || draft.erase) return;
+    remember(draft, draft.strokes);
+    setStrokes(draft, []);
+    schedule();
   }
 
   function cancelTool() {
@@ -375,7 +515,15 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
 
   function commit() {
     const draft = session;
-    if (!draft || draft.active || draft.preview.status !== 'ready' || !activeTool() || !stillCurrent(draft)) return;
+    if (
+      !draft ||
+      draft.active ||
+      draft.erase ||
+      draft.preview.status !== 'ready' ||
+      !activeTool() ||
+      !stillCurrent(draft)
+    )
+      return;
     const bounds = inkBounds(draft.strokes);
     if (!bounds) return;
     const picture = draft.preview.value;
@@ -412,8 +560,10 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     selectInserted(el.id);
   }
 
-  function begin(point: Pt) {
-    if (!activeTool() || model.phase === 'missing') return false;
+  function begin(point: Pt, temporaryEraser = false) {
+    if (!activeTool() || session?.active || session?.erase) return false;
+    const erasing = temporaryEraser || inkTool === 'eraser';
+    if (erasing && !session?.strokes.length) return false;
     finishAnimation();
     session ??= {
       project: state.project.id,
@@ -421,11 +571,21 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       color: state.style.color,
       width: state.style.width,
       opacity: state.style.opacity ?? 1,
+      anchor: point,
       strokes: [],
       active: null,
+      erase: null,
+      undo: [],
+      redo: [],
       points: 0,
       preview: { status: 'empty' },
     };
+    if (erasing) {
+      session.erase = { before: session.strokes, last: point };
+      eraseTo(session, session.erase, point);
+      refresh();
+      return true;
+    }
     if (session.strokes.length >= MAX_MATH_STROKES || session.points >= MAX_MATH_POINTS) return false;
     recognition.cancel();
     session.preview = { status: 'empty' };
@@ -434,8 +594,40 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     return true;
   }
 
+  function eraseTo(draft: Session, gesture: NonNullable<Session['erase']>, point: Pt) {
+    const { last } = gesture;
+    gesture.last = point;
+    if (!draft.strokes.length) return;
+    const radius = 8 / state.camera.zoom + draft.width / 2;
+    const dx = point.x - last.x;
+    const dy = point.y - last.y;
+    const steps = Math.max(1, Math.ceil((Math.hypot(dx, dy) * state.camera.zoom) / 6));
+    const strokes = draft.strokes.filter((line) => {
+      for (let step = 1; step <= steps; step++) {
+        const x = last.x + (dx * step) / steps;
+        const y = last.y + (dy * step) / steps;
+        let previous = line[0];
+        for (const p of line) {
+          if (distToSeg(x, y, previous.x, previous.y, p.x, p.y) <= radius) return false;
+          previous = p;
+        }
+      }
+      return true;
+    });
+    if (strokes.length === draft.strokes.length) return;
+    if (draft.strokes === gesture.before) {
+      recognition.cancel();
+      draft.preview = { status: 'empty' };
+    }
+    setStrokes(draft, strokes);
+  }
+
   function move(point: Pt) {
     const draft = session;
+    if (draft?.erase) {
+      eraseTo(draft, draft.erase, point);
+      return;
+    }
     if (!draft?.active || draft.points + draft.active.length >= MAX_MATH_POINTS) return;
     const prev = draft.active[draft.active.length - 1];
     if (Math.hypot(point.x - prev.x, point.y - prev.y) * state.camera.zoom < 0.75) return;
@@ -443,14 +635,28 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   function end(keep: boolean) {
-    if (!session?.active) return;
-    if (keep) {
-      session.points += session.active.length;
-      session.strokes.push(session.active);
+    const draft = session;
+    if (!draft) return;
+    if (draft.erase) {
+      const { before } = draft.erase;
+      draft.erase = null;
+      if (before === draft.strokes) {
+        refresh();
+        return;
+      }
+      if (keep) remember(draft, before);
+      else setStrokes(draft, before);
+      schedule();
+      return;
     }
-    session.active = null;
+    if (!draft.active) return;
+    if (keep) {
+      remember(draft, draft.strokes);
+      draft.points += draft.active.length;
+      draft.strokes = [...draft.strokes, draft.active];
+    }
+    draft.active = null;
     schedule();
-    refresh();
   }
 
   function edit(el: MathEl) {
@@ -466,8 +672,12 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
       color: el.color,
       width: (el.inkWidth ?? 0.07) * el.h,
       opacity: el.opacity ?? 1,
+      anchor: strokes[0][0],
       strokes,
       active: null,
+      erase: null,
+      undo: [],
+      redo: [],
       points: strokes.reduce((sum, line) => sum + line.length, 0),
       preview: { status: 'pending' },
     };
@@ -493,14 +703,10 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   onChange(() => {
-    const active = activeTool();
-    if (session && (!active || !stillCurrent(session))) discard();
-    const entered = active && !wasActive;
-    if (active !== wasActive) {
-      wasActive = active;
-      refresh();
-    }
-    if (entered) void inspectModel();
+    if (session && (!activeTool() || !stillCurrent(session))) discard();
+    if (activeTool() && model === 'unknown') void inspectModel();
+    refreshSetup();
+    if (!panel.hidden && !activeTool()) refresh();
     if (!session || session.original) return;
     const { color, width, opacity = 1 } = state.style;
     const colorChanged = session.color !== color;
@@ -530,5 +736,5 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
     }
     refresh();
   });
-  return { begin, move, end, edit, refresh, position, discard, cancelTool };
+  return { begin, move, end, edit, refresh, position, discard, cancelTool, changeHistory };
 }
