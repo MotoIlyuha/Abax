@@ -3538,7 +3538,25 @@ body.no-ui-anim .grid-switch :is(.switch-track, .switch-knob) { transition: none
 .ob-or { display: flex; align-items: center; gap: 12px; margin: 18px 0 12px; color: var(--muted); font-size: 13px; }
 .ob-or::before, .ob-or::after { content: ''; flex: 1; height: 1px; background: var(--divider); }
 .ob-skip { width: 100%; background: var(--surface-sunken); }
+.ob-skip-row { position: relative; }
+.ob-skip-row .ob-skip { padding-inline: 46px; }
+.ob-skip-row .ob-skip-help {
+  position: absolute;
+  inset-inline-end: 4px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--fg-secondary);
+}
+.ob-skip-row .ob-skip-help:hover { background: var(--hover); color: var(--fg); }
+.ob-skip-help svg { width: 19px; height: 19px; }
+body:has(#onboarding) #toast { z-index: 961; }
 .ob-note { margin: 12px 0 0; color: var(--fg-secondary); font-size: 13px; line-height: 1.45; text-align: center; }
+.ob-note a { color: var(--accent-strong); }
 .ob-msg { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.4; background: var(--danger-soft); color: var(--error-text); }
 .ob-msg[data-kind="info"] { background: var(--accent-soft); color: var(--accent-strong); }
 /* форма почты (а не кнопка «Почта» с тем же классом ob-email) */

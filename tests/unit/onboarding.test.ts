@@ -68,7 +68,9 @@ describe('окно первого входа', () => {
     expect(names).toEqual(['Почта', 'Telegram', 'Google']);
     const skip = $('.ob-skip');
     expect(skip.textContent).toBe('Продолжить без входа');
-    expect(skip.nextElementSibling!.textContent).toBe(NO_LOGIN_NOTE);
+    $('.ob-skip-help').click();
+    expect($('#toast').textContent).toBe(NO_LOGIN_NOTE);
+    expect($('.ob-note').querySelectorAll('a')).toHaveLength(2);
     expect($('.ob-step2').hasAttribute('inert')).toBe(true);
   });
 

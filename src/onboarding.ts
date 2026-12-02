@@ -8,6 +8,7 @@
 
 import { getApi, type MeResponse } from './api-client';
 import { publicInfoLink } from './public-info';
+import { showToast } from './about';
 import {
   AuthError, authErrorText, authProviders, canRedirectAuth, startEmail, startRedirect, verifyEmail,
   type AuthMode, type AuthResume,
@@ -16,7 +17,7 @@ import { createCursorPicker, type CursorPicker } from './cursor-picker';
 import { createAvatarEditor } from './avatar-editor';
 import { AVATAR_PHOTO_PX, MAX_AVATAR_PHOTO, cleanAvatar } from './avatar-value';
 import { DEFAULT_CURSOR_ID } from './cursors';
-import { BACK_CHEVRON_ICON, CLOSE_ICON, PROVIDER_ICONS } from './icons';
+import { BACK_CHEVRON_ICON, CLOSE_ICON, ICONS, PROVIDER_ICONS } from './icons';
 import { createEmailLogin, springLayout, type EmailLogin, type EmailStage } from './email-login';
 import { nextFunnyName, randomFunnyName } from './funny-names';
 import { createProjectForm, type FirstProjectStep, type ProjectForm } from './project-dialog';
@@ -289,13 +290,16 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const or = el('div', 'ob-or', 'или');
   const skip = button('ob-btn ob-skip', 'Продолжить без входа');
   skip.addEventListener('click', () => go(2));
-  const note = el('p', 'ob-note', NO_LOGIN_NOTE);
-  s1.append(logo, h1, sub, providers, msg1, or, skip, note);
-  if (getApi()) {
-    const privacy = el('p', 'ob-note');
-    privacy.append(publicInfoLink('privacy', 'Обработка персональных данных'));
-    s1.append(privacy);
-  }
+  const skipRow = el('div', 'ob-skip-row');
+  const skipHelp = button('ob-btn ob-skip-help', '', ICONS.help);
+  skipHelp.setAttribute('aria-label', 'Что значит продолжить без входа');
+  skipHelp.addEventListener('click', () => showToast(NO_LOGIN_NOTE));
+  skipRow.append(skip, skipHelp);
+  const note = el('p', 'ob-note');
+  note.append('Продолжая, вы принимаете ', publicInfoLink('terms', 'условия использования Abax'),
+    '. О том, как мы обрабатываем персональные данные, читайте в ',
+    publicInfoLink('privacy', 'Политике конфиденциальности'), '.');
+  s1.append(logo, h1, sub, providers, msg1, or, skipRow, note);
 
   // ----- шаг 2 -----
   const s2 = el('section', 'ob-step ob-step2');
@@ -444,7 +448,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   /** Вход по почте перешёл к коду (или вернулся к адресу): Telegram и Google встают в одну линию
    *  под подписью «Другие способы входа» (или обратно в столбик); всё ниже съезжает на пружинах. */
   function setEmailStage(st: EmailStage): void {
-    const moving = [...providers.querySelectorAll<HTMLElement>('.ob-telegram, .ob-google'), msg1, or, skip, note];
+    const moving = [...providers.querySelectorAll<HTMLElement>('.ob-telegram, .ob-google'), msg1, or, skipRow, note];
     springLayout(moving, () => providers.classList.toggle('ob-stage-code', st === 'code'));
     fitHeight();
   }
@@ -555,7 +559,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
 
   function trapFocus(e: KeyboardEvent): void {
     const active = stepEl(step);
-    const items = [closeBtn, ...active.querySelectorAll<HTMLElement>('button, input, [tabindex]:not([tabindex="-1"])')]
+    const items = [closeBtn, ...active.querySelectorAll<HTMLElement>('button, input, a[href], [tabindex]:not([tabindex="-1"])')]
       .filter(x => !(x as HTMLButtonElement).disabled && !x.closest('[hidden]'));
     if (items.length === 0) return;
     const first = items[0];
@@ -605,7 +609,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     const focusWin = () => win.focus({ preventScroll: true });
     if (!subscriptionLogin && introEnabled() && win.scrollHeight <= win.clientHeight) {
       // Заставка рассчитана на окно без прокрутки. В низком окне сразу показываем форму.
-      const rest = [closeBtn, sub, providers, msg1, or, skip, note];
+      const rest = [closeBtn, sub, providers, msg1, or, skipRow, note];
       for (const e of rest) e.classList.add('ob-rest');
       finishIntro = playIntro({ root, win, logo, title: h1, rest, onReveal: () => {
         finishIntro = undefined;

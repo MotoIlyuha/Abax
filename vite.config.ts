@@ -108,6 +108,7 @@ export default defineConfig(({ command }) => ({
         contacts: resolve(__dirname, 'contacts/index.html'),
         plans: resolve(__dirname, 'plans/index.html'),
         offer: resolve(__dirname, 'offer/index.html'),
+        terms: resolve(__dirname, 'terms/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),
       },
     },

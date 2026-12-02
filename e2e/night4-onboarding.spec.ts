@@ -53,7 +53,10 @@ test.describe('окно первого входа', () => {
     await expect(step(page)).toHaveAttribute('data-step', '1');
     await expect(page.locator('.ob-step1 .ob-provider')).toHaveText(['Почта', 'Telegram', 'Google']);
     await expect(page.locator('.ob-skip')).toHaveText('Продолжить без входа');
-    await expect(page.locator('.ob-note')).toContainText('Без входа доски хранятся только в этом браузере');
+    await expect(page.locator('.ob-note')).toContainText('Продолжая, вы принимаете условия использования Abax');
+    await page.getByRole('button', { name: 'Что значит продолжить без входа' }).click();
+    await expect(page.locator('#toast')).toContainText('Без входа доски хранятся только в этом браузере');
+    await expect(step(page)).toHaveAttribute('data-step', '1');
     await page.locator('.ob-step1 [data-provider="telegram"]').click();
     await expect(page.locator('.ob-step1 .ob-msg')).toContainText('Облачный сервер не подключён в этой сборке');
     await expect(page.locator('.ob-step1 .ob-provider')).toHaveCount(3);
