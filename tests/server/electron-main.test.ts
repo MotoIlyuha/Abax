@@ -76,6 +76,7 @@ const fakeElectron = {
     commandLine: { appendSwitch: vi.fn() },
   },
   BrowserWindow: FakeWindow,
+  nativeTheme: { themeSource: 'system' },
   ipcMain: { handle: (ch: string, fn: Handler) => { handlers.set(ch, fn); } },
   dialog,
   shell: { openExternal: vi.fn() },

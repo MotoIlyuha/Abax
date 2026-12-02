@@ -15,6 +15,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.locator('.ob-skip').tap();
       await page.locator('.ob-name').fill('Лена');
       await page.locator('.ob-continue').tap();
+      await expect(page.locator('.ob-window')).toHaveCSS('color-scheme', 'light only');
+      await expect(page.locator('.ob-window')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       const math = page.getByRole('checkbox', { name: 'Математика' });
       const continueButton = page.locator('.ob-subject-continue');
       await expect(continueButton).toHaveAccessibleName('Продолжить без дополнительных инструментов');

@@ -18,30 +18,25 @@ it('выбирает кабинет по адресу и окружению, с�
   expect(telegramData('https://a.test/#tgWebAppData=x%3D1%26y%3D2')).toBe('x=1&y=2');
 });
 
-it('применяет цвета Telegram и обновляет их при смене темы', () => {
+it('сохраняет светлую палитру кабинета при тёмной теме Telegram', () => {
   const root = document.createElement('div');
   const events: Record<string, () => void> = {};
   const app = {
-    colorScheme: 'light',
-    themeParams: { bg_color: '#ffffff', text_color: '#123456', button_color: '#abcdef' },
+    colorScheme: 'dark',
+    themeParams: { bg_color: '#111111', text_color: '#eeeeee' },
     onEvent: (name: string, fn: () => void) => { events[name] = fn; },
   };
   vi.stubGlobal('Telegram', { WebApp: app });
   try {
     mountTelegram(root, () => {});
-    expect(root.style.getPropertyValue('--tu-tg-text-color')).toBe('#123456');
-    expect(root.style.getPropertyValue('--tu-tg-button-color')).toBe('#abcdef');
-    expect(root.dataset.scheme).toBe('light');
-    app.colorScheme = 'dark';
-    app.themeParams = { bg_color: '#111111', text_color: '#eeeeee', button_color: 'red' };
-    events.themeChanged();
-    expect(root.dataset.scheme).toBe('dark');
-    expect(root.style.getPropertyValue('--tu-tg-text-color')).toBe('#eeeeee');
-    expect(root.style.getPropertyValue('--tu-tg-button-color')).toBe('');
+    expect(root.style.getPropertyValue('--tu-tg-bg-color')).toBe('');
+    expect(root.dataset.scheme).toBeUndefined();
+    expect(events.themeChanged).toBeUndefined();
+    expect(events.safeAreaChanged).toBeTypeOf('function');
   } finally { vi.unstubAllGlobals(); }
 });
 
-it('читает начальные цвета из адреса Telegram Desktop и принимает новую тему', () => {
+it('игнорирует цвета Telegram Desktop при запуске и обновлении темы', () => {
   const root = document.createElement('div');
   const original = location.href;
   const params = new URLSearchParams({
@@ -52,14 +47,14 @@ it('читает начальные цвета из адреса Telegram Deskto
   vi.stubGlobal('TelegramWebviewProxy', { postEvent: vi.fn() });
   try {
     mountTelegram(root, () => {});
-    expect(root.style.getPropertyValue('--tu-tg-bg-color')).toBe('#17212b');
-    expect(root.style.getPropertyValue('--tu-tg-text-color')).toBe('#f5f5f5');
-    expect(root.dataset.scheme).toBe('dark');
+    expect(root.style.getPropertyValue('--tu-tg-bg-color')).toBe('');
+    expect(root.style.getPropertyValue('--tu-tg-text-color')).toBe('');
+    expect(root.dataset.scheme).toBeUndefined();
     const bridge = window as Window & { TelegramGameProxy_receiveEvent?: (type: string, data: unknown) => void };
     bridge.TelegramGameProxy_receiveEvent?.('theme_changed', { theme_params: { bg_color: '#ffffff' } });
-    expect(root.style.getPropertyValue('--tu-tg-bg-color')).toBe('#ffffff');
+    expect(root.style.getPropertyValue('--tu-tg-bg-color')).toBe('');
     expect(root.style.getPropertyValue('--tu-tg-text-color')).toBe('');
-    expect(root.dataset.scheme).toBe('light');
+    expect(root.dataset.scheme).toBeUndefined();
   } finally {
     history.replaceState(null, '', original);
     delete (window as Window & { Telegram?: unknown }).Telegram;

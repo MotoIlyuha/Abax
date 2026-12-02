@@ -3,7 +3,7 @@
 /* Hallmark v2.0.0 | Dose | modern-minimal | сравнение тарифов | цены за полный срок */
 /* На первом экране видны различия тарифов и все суммы без переключателя. */
 :root {
-  color-scheme: light;
+  color-scheme: only light;
   --paper: #f7f8f3;
   --surface: #fff;
   --tint: #eaf3eb;

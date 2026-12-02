@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, clipboard, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fss = require('fs');
 const { createShareServer, MAX_EDITORS } = require('./share.cjs');
 const { createCloudLink, normalizeRelayUrl, cloudGuestUrl } = require('./cloud-link.cjs');
 
+nativeTheme.themeSource = 'light';
 const isDev = !app.isPackaged;
 
 // Схема ссылки abax:// — кнопка «Открыть в приложении» на сайте запускает установленную

@@ -13,6 +13,7 @@ const electronStub = {
     getPath: () => require('node:os').tmpdir(), setPath: () => {},
   },
   BrowserWindow: class {},
+  nativeTheme: { themeSource: 'system' },
   dialog: {},
   ipcMain: { handle: (ch: string, fn: (...args: unknown[]) => unknown) => handlers.set(ch, fn) },
 };

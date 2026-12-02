@@ -6,8 +6,6 @@ interface Insets {
 }
 interface WebApp {
   initData?: string;
-  colorScheme?: string;
-  themeParams?: Record<string, string>;
   safeAreaInset?: Insets;
   contentSafeAreaInset?: Insets;
   ready?(): void;
@@ -63,50 +61,13 @@ export function mountTelegram(root: HTMLElement, back: () => void) {
       root.style.setProperty('--t-' + prefix + '-' + side, (Number.isFinite(n) ? Math.max(0, n!) : 0) + 'px');
     }
   };
-  const theme = (params: Record<string, string> = {}, scheme?: string) => {
-    const colors = ['bg_color', 'secondary_bg_color', 'section_bg_color', 'text_color', 'hint_color',
-      'subtitle_text_color', 'button_color', 'button_text_color', 'accent_text_color', 'link_color',
-      'section_separator_color', 'bottom_bar_bg_color'];
-    let hasColors = false;
-    for (const key of colors) {
-      const value = params?.[key];
-      const property = '--tu-tg-' + key.replaceAll('_', '-');
-      if (typeof value === 'string' && /^#[\da-f]{6}$/i.test(value)) {
-        root.style.setProperty(property, value);
-        hasColors = true;
-      } else root.style.removeProperty(property);
-    }
-    root.toggleAttribute('data-telegram-theme', hasColors);
-    if (scheme === 'dark' || scheme === 'light') root.dataset.scheme = scheme;
-    if (/^#[\da-f]{6}$/i.test(params.bg_color ?? '')) {
-      const n = Number.parseInt(params.bg_color.slice(1), 16);
-      root.dataset.scheme =
-        scheme === 'dark' || scheme === 'light' ? scheme : ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114 < 128000 ? 'dark' : 'light');
-    }
-  };
-  let initialTheme: Record<string, string> | undefined;
-  if (app || telegramData()) {
-    const url = new URL(location.href);
-    const raw = new URLSearchParams(url.hash.slice(1)).get('tgWebAppThemeParams') ??
-      url.searchParams.get('tgWebAppThemeParams');
-    if (raw) {
-      try {
-        const parsed: unknown = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) initialTheme = parsed as Record<string, string>;
-      } catch {
-        /* Некорректные параметры темы не должны мешать запуску. */
-      }
-    }
-    if (initialTheme) theme(initialTheme);
-  }
   if (app) {
     const apply = () => {
-      theme(app.themeParams ?? initialTheme, app.colorScheme);
       applyInsets(app.safeAreaInset, 'safe');
       applyInsets(app.contentSafeAreaInset, 'content');
     };
     apply();
-    for (const ev of ['themeChanged', 'safeAreaChanged', 'contentSafeAreaChanged']) app.onEvent?.(ev, apply);
+    for (const ev of ['safeAreaChanged', 'contentSafeAreaChanged']) app.onEvent?.(ev, apply);
     app.BackButton?.onClick(back);
     app.ready?.();
     app.expand?.();
@@ -120,9 +81,8 @@ export function mountTelegram(root: HTMLElement, back: () => void) {
   };
   const receive = (type: string, payload: unknown) => {
     const data =
-      payload && typeof payload === 'object' ? (payload as Insets & { theme_params?: Record<string, string> }) : {};
+      payload && typeof payload === 'object' ? (payload as Insets) : {};
     if (type === 'back_button_pressed') back();
-    if (type === 'theme_changed' && data.theme_params && typeof data.theme_params === 'object') theme(data.theme_params);
     if (type === 'safe_area_changed') applyInsets(data, 'safe');
     if (type === 'content_safe_area_changed') applyInsets(data, 'content');
   };
@@ -141,7 +101,6 @@ export function mountTelegram(root: HTMLElement, back: () => void) {
   for (const type of [
     'web_app_ready',
     'web_app_expand',
-    'web_app_request_theme',
     'web_app_request_safe_area',
     'web_app_request_content_safe_area',
   ])

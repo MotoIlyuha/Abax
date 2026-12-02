@@ -1,6 +1,7 @@
 @import './scrollbar.css';
 @import './tables/style.css';
 :root {
+  color-scheme: only light;
   --bg: #f4f5f7;
   --panel: #ffffff;
   --border: #e1e4ea;
@@ -3438,38 +3439,6 @@ body.no-ui-anim .grid-switch :is(.switch-track, .switch-knob) { transition: none
   background: var(--scrim);
   animation: ui-fade 0.18s ease-out;
 }
-@media (prefers-color-scheme: dark) {
-  #onboarding {
-    color-scheme: dark;
-    color: var(--fg);
-    --panel: #222833;
-    --fg: #f1f4f9;
-    --fg-label: #dce4ef;
-    --fg-secondary: #c1cada;
-    --fg-tertiary: #aab6c8;
-    --fg-placeholder: #a4afbf;
-    --icon-faint: #aab6c8;
-    --muted: #a4afbf;
-    --border: #465164;
-    --border-input: #465164;
-    --border-strong: #5b6a80;
-    --divider: #3a4556;
-    --surface-sunken: #191f29;
-    --hover: #303948;
-    --hover-strong: #354259;
-    --pressed: #3c4d68;
-    --accent: #88b1ff;
-    --accent-strong: #9bc2ff;
-    --accent-soft: #2b3d5d;
-    --accent-ring: rgb(136 177 255 / .26);
-    --danger-soft: #432b35;
-    --error-text: #ffb6bb;
-    --scrim: rgb(14 19 29 / .72);
-    --ob-action: #3767c3;
-    --ob-action-hover: #305bb1;
-  }
-  #onboarding .cp-rail { background: var(--panel); }
-}
 .ob-window {
   position: relative;
   width: min(520px, 100%);
@@ -6631,10 +6600,8 @@ body.no-ui-anim #plans-dialog, body.no-ui-anim #plans-dialog * { transition: non
 /* Кабинет репетитора */
 body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 .home-tutor,#tutor-return,.board-return { color:inherit; font-family:inherit;font-size:13px;font-weight:600;line-height:1.2; text-decoration:none; padding:8px 12px; border-radius:10px; background:#e5efe9; color:#214f44; }
-#tutor-root { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #f4f5ef)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #fffefa)); --tu-ink:var(--tu-tg-text-color, #1f332d); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #52675e)); --tu-line:var(--tu-tg-section-separator-color, #cfdbd1); --tu-accent:var(--tu-tg-button-color, #235e4e); --tu-on:var(--tu-tg-button-text-color, #fff); --tu-tint:var(--tu-tg-secondary-bg-color, #e0ece1); position:fixed; inset:0; display:grid; grid-template-columns:212px minmax(0,1fr); color:var(--tu-ink); background:var(--tu-bg); font:15px/1.45 system-ui,sans-serif; user-select:text; padding:max(env(safe-area-inset-top),calc(var(--t-safe-top,0px) + var(--t-content-top,0px))) max(env(safe-area-inset-right),calc(var(--t-safe-right,0px) + var(--t-content-right,0px))) max(env(safe-area-inset-bottom),calc(var(--t-safe-bottom,0px) + var(--t-content-bottom,0px))) max(env(safe-area-inset-left),calc(var(--t-safe-left,0px) + var(--t-content-left,0px))); }
+#tutor-root { --tu-bg:#f4f5ef; --tu-card:#fffefa; --tu-ink:#1f332d; --tu-muted:#52675e; --tu-line:#cfdbd1; --tu-accent:#235e4e; --tu-on:#fff; --tu-tint:#e0ece1; position:fixed; inset:0; display:grid; grid-template-columns:212px minmax(0,1fr); color:var(--tu-ink); background:var(--tu-bg); font:15px/1.45 system-ui,sans-serif; user-select:text; padding:max(env(safe-area-inset-top),calc(var(--t-safe-top,0px) + var(--t-content-top,0px))) max(env(safe-area-inset-right),calc(var(--t-safe-right,0px) + var(--t-content-right,0px))) max(env(safe-area-inset-bottom),calc(var(--t-safe-bottom,0px) + var(--t-content-bottom,0px))) max(env(safe-area-inset-left),calc(var(--t-safe-left,0px) + var(--t-content-left,0px))); }
 #tutor-root[hidden],#tutor-root [hidden] { display:none !important; }
-#tutor-root[data-scheme="dark"] { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #17211e)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #21302a)); --tu-ink:var(--tu-tg-text-color, #ecf2e9); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #bdcfc1)); --tu-line:var(--tu-tg-section-separator-color, #42594d); --tu-accent:var(--tu-tg-button-color, #add1bb); --tu-on:var(--tu-tg-button-text-color, #18291f); --tu-tint:var(--tu-tg-secondary-bg-color, #35483d); color-scheme:dark; }
-@media(prefers-color-scheme:dark){ #tutor-root:not([data-scheme="light"]) { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #17211e)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #21302a)); --tu-ink:var(--tu-tg-text-color, #ecf2e9); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #bdcfc1)); --tu-line:var(--tu-tg-section-separator-color, #42594d); --tu-accent:var(--tu-tg-button-color, #add1bb); --tu-on:var(--tu-tg-button-text-color, #18291f); --tu-tint:var(--tu-tg-secondary-bg-color, #35483d); color-scheme:dark; } }
 #tutor-root * { box-sizing:border-box; }
 #tutor-root :is(h1,h2,h3,h4,p) { margin:0; }
 #tutor-root h1,#tutor-root h2 { font-family:Georgia,'Times New Roman',serif; font-weight:500; letter-spacing:-.035em; line-height:1.12; }
@@ -6652,11 +6619,6 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 .tu-nav { display:grid; gap:6px; }
 #tutor-root .tu-nav button,#tutor-root .tu-exit { background:transparent; border:0; color:#d8e7dd; text-align:left; display:flex; align-items:center; gap:12px; font-size:14px; }
 #tutor-root .tu-nav button[aria-current=page],#tutor-root .tu-nav button:hover { background:#34594a; color:#fff; }
-#tutor-root[data-telegram-theme] .tu-rail { background:var(--tu-tg-bottom-bar-bg-color,var(--tu-card)); color:var(--tu-ink); border-right:1px solid var(--tu-line); }
-#tutor-root[data-telegram-theme] :is(.tu-nav button,.tu-exit) { color:var(--tu-ink); }
-#tutor-root[data-telegram-theme] .tu-nav button[aria-current=page],#tutor-root[data-telegram-theme] .tu-nav button:hover { background:var(--tu-tint); color:var(--tu-tg-accent-text-color,var(--tu-tg-link-color,var(--tu-ink))); }
-#tutor-root[data-telegram-theme] .tu-kpi-feature { background:var(--tu-accent); color:var(--tu-on); }
-#tutor-root[data-telegram-theme] .tu-kpi-feature small { color:var(--tu-on); }
 .tu-glyph { font-size:20px; min-width:22px; text-align:center; }
 .tu-glyph svg, .tu-status-icon svg { width: 1em; height: 1em; vertical-align: -.15em; }
 .tu-status-icon { margin-inline-end: .3em; }
@@ -6671,15 +6633,13 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
   .tu-brand { padding:0; gap:7px; font-size:18px; white-space:nowrap; }
   .tu-brand img { opacity:var(--tu-sidebar-logo-opacity, 1); }
   #tutor-root .tu-sidebar-toggle { position:absolute; right:0; top:2px; z-index:2; display:grid; place-items:center; width:28px; min-height:32px; padding:0; border:0; background:#34594a; color:#fff; font-size:24px; line-height:1; }
-  #tutor-root[data-telegram-theme] .tu-sidebar-toggle { background:var(--tu-tint); color:var(--tu-ink); }
   .tu-sidebar-chevron { display:grid; place-items:center; width:18px; height:18px; transform:rotate(var(--tu-sidebar-rotation, 0deg)); }
   .tu-sidebar-chevron::before { content:''; width:7px; height:7px; border-left:2px solid currentColor; border-bottom:2px solid currentColor; transform:translateX(2px) rotate(45deg); }
   .tu-sidebar-label,.tu-nav-label { display:block; flex:none; white-space:nowrap; opacity:var(--tu-sidebar-label-opacity, 1); transform:translateX(var(--tu-sidebar-label-x, 0px)); }
   .tu-nav { position:relative; }
   .tu-sidebar-highlight:not([hidden]) { display:block; position:absolute; z-index:0; left:0; right:0; top:0; height:40px; border-radius:10px; background:#34594a; transform:translateY(var(--tu-sidebar-y, 0px)); pointer-events:none; }
-  #tutor-root[data-telegram-theme] .tu-sidebar-highlight { background:var(--tu-tint); }
   #tutor-root .tu-nav button { position:relative; z-index:1; overflow:hidden; white-space:nowrap; }
-  #tutor-root .tu-nav button[aria-current=page],#tutor-root[data-telegram-theme] .tu-nav button[aria-current=page] { background:transparent; }
+  #tutor-root .tu-nav button[aria-current=page] { background:transparent; }
   #tutor-root .tu-exit { overflow:hidden; white-space:nowrap; }
   #tutor-root.tu-sidebar-closed :is(.tu-nav button,.tu-exit) { padding-inline:3px; }
   #tutor-root.tu-sidebar-closed .tu-rail { padding-inline:10px; }
@@ -6747,9 +6707,7 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
   .tu-nav { position:relative; align-items:center; justify-content:space-around; gap:0; }
   #tutor-root .tu-nav button { position:relative; z-index:1; flex:0 0 auto; flex-direction:row; justify-content:center; gap:0; min-height:44px; padding:0 10px; border-radius:999px; }
   #tutor-root .tu-nav button[aria-current=page] { background:transparent; }
-  #tutor-root[data-telegram-theme] .tu-nav button[aria-current=page] { background:transparent; }
   .tu-nav-highlight:not([hidden]) { display:block; position:absolute; z-index:0; left:0; top:0; height:44px; border-radius:999px; background:#34594a; pointer-events:none; }
-  #tutor-root[data-telegram-theme] .tu-nav-highlight { background:var(--tu-tint); }
   .tu-nav-label { display:block; overflow:hidden; white-space:nowrap; width:var(--tu-label-width, 0px); opacity:var(--tu-label-opacity, 0); padding-left:0; }
   .tu-nav-label::before { content:''; display:inline-block; width:8px; }
   .tu-glyph { transform:scale(var(--tu-icon-scale, 1)); }
@@ -7305,7 +7263,30 @@ body.no-ui-anim .math-model-popup { animation: none; }
 .math-keyboard-preview img { max-height: 44px; }
 .math-keyboard-editor .math-input-actions { justify-content: end; }
 .math-keyboard-editor button[aria-pressed="true"] { background: var(--accent-soft); }
-.ML__keyboard { --keyboard-zindex: 95; }
+/* MathLive учитывает системную тему даже при светлой схеме документа. */
+body .ML__keyboard {
+  --keyboard-zindex: 95;
+  --keyboard-accent-color: var(--accent-strong);
+  --keyboard-background: var(--surface-muted);
+  --keyboard-border: var(--border);
+  --keyboard-toolbar-text: var(--fg);
+  --keyboard-toolbar-background-hover: var(--hover);
+  --keyboard-horizontal-rule: 1px solid var(--border);
+  --keycap-background: var(--panel);
+  --keycap-background-hover: var(--hover);
+  --keycap-text: var(--fg);
+  --keycap-secondary-background: var(--border-input);
+  --keycap-secondary-background-hover: var(--border-strong);
+  --keycap-secondary-text: var(--fg);
+  --variant-panel-background: var(--panel);
+}
+.math-keyboard-frame math-field {
+  --caret-color: var(--accent);
+  --selection-color: var(--fg);
+  --selection-background-color: var(--accent-soft);
+  --contains-highlight-background-color: var(--surface-tinted);
+  --smart-fence-color: var(--fg-secondary);
+}
 .qm-math-formats button { white-space: nowrap; }
 @media (pointer: coarse) {
   .math-keyboard-editor .math-input-actions button, .math-model-popup .math-input-actions button { min-height: 44px; }
@@ -7314,39 +7295,6 @@ body.no-ui-anim .math-model-popup { animation: none; }
 .math-model-settings-actions[hidden], .math-model-settings-actions [hidden] { display: none; }
 .math-model-settings-actions p { flex-basis: 100%; }
 
-@media (prefers-color-scheme: dark) {
-  :is(.formula-picker, .math-model-popup, .math-input-panel, .math-keyboard-editor, .qm-math-formats) {
-    color-scheme: dark;
-    --panel: #222833;
-    --border: #465164;
-    --fg: #f1f4f9;
-    --fg-secondary: #c1cada;
-    --surface-muted: #303948;
-    --accent-soft: #354c78;
-    --shadow: 0 4px 14px rgb(0 0 0 / .28);
-    color: var(--fg);
-  }
-  .math-keyboard-frame { background: var(--surface-muted); }
-  .ML__keyboard {
-    --keyboard-accent-color: #8bb8ff;
-    --keyboard-background: #222833;
-    --keyboard-border: #465164;
-    --keyboard-toolbar-text: #f1f4f9;
-    --keyboard-toolbar-text-active: #9bc2ff;
-    --keyboard-toolbar-background-hover: #354c78;
-    --keycap-background: #303948;
-    --keycap-background-hover: #354c78;
-    --keycap-border: #465164;
-    --keycap-border-bottom: #414a58;
-    --keycap-text: #f1f4f9;
-    --keycap-secondary-background: #455166;
-    --keycap-secondary-background-hover: #586b88;
-    --keycap-secondary-text: #f1f4f9;
-    --keycap-secondary-border: #59657a;
-    --keycap-secondary-border-bottom: #414a58;
-    --variant-panel-background: #303948;
-  }
-}
 body.no-ui-anim > .ML__keyboard.is-visible.animate > .MLK__backdrop { transition: none; }
 @media (max-width: 480px) {
   .ML__keyboard { --keycap-height: 42px; --keycap-gap: 4px; --keycap-max-width: 42px; }
