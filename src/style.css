@@ -7261,6 +7261,7 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
 .tbe-pv-group .tbe-pv-empty { grid-column: 1 / -1; }
 .tbe-group-settings { z-index: 4; width: min(264px, 100%); padding: 6px; }
 .tbe-group-settings .tbe-stepper-row { padding-inline: 8px 4px; }
+.tbe-group-settings .share-setting-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .tbe-group-settings :is(.tbe-ungroup, .tbe-menu-reset) {
   display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 8px;
   border: 0; background: transparent; text-align: left;
