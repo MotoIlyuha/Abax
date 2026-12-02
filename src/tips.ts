@@ -1,5 +1,5 @@
 import { CLOSE_ICON, COMMENT_ICON, ICONS, NOTIFY_ICON, TOOL_ICONS } from './icons';
-import { TIPS, tipAvailable, type Tip, type TipAction, type TipContext, type TipDemo } from './tips-catalog';
+import { DRAW_SERIES_TIP, TIPS, tipAvailable, type Tip, type TipAction, type TipContext, type TipDemo } from './tips-catalog';
 import { createToggleSwitch } from './toggle-switch';
 import { S, atRest, reduceMotion, register, snap, step, tune, uiAnimOff, wake } from './motion';
 import { createCornerConfirmation } from './analytics-cookie';
@@ -11,6 +11,7 @@ const DISMISSED_KEY = 'abax.tips-dismissed';
 const ORDER_KEY = 'abax.tips-order';
 const LAST_TIP_KEY = 'abax.tips-last-shown';
 const STUDIED_PREFIX = 'abax.tip-studied.';
+const SERIES_SHOWN_KEY = 'abax.tip-shown.draw-series';
 const media = import.meta.glob<string>('./tip-media/*.{webm,png}', { eager: true, query: '?url', import: 'default' });
 const PLAY_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 2.8v10.4L13 8z"/></svg>';
 const PAUSE_ICON = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4 3h2.5v10H4zm5.5 0H12v10H9.5z"/></svg>';
@@ -326,7 +327,11 @@ function mountTipDots(card: HTMLElement, select: (id: string) => void) {
   };
 }
 
-export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(host: HTMLElement): SectionView } {
+export function initTips(hooks: TipsHooks): {
+  refresh(): void;
+  showSeriesTip(): void;
+  renderSettings(host: HTMLElement): SectionView;
+} {
   const panel = document.getElementById('tips-panel')!;
   const card = panel.querySelector<HTMLElement>('.tips-current')!;
   const nav = panel.querySelector<HTMLElement>('.tips-navigation')!;
@@ -357,6 +362,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
   });
   let disabled = storedFlag('localStorage', DISABLED_KEY);
   let dismissed = storedFlag('sessionStorage', DISMISSED_KEY);
+  let seriesRequested = false;
   let index = 0;
   let selected = '';
   // iPadOS в настольном режиме выдаёт себя за Mac, но сообщает о мультитаче.
@@ -411,6 +417,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
     }
     const current = context();
     visibleTips = sessionTips.filter(tip => !studied.has(tip.id)
+      && (tip.id !== DRAW_SERIES_TIP || seriesRequested)
       && (tipAvailable(tip, current) || (tip.id === selected && tried.has(tip.id))));
     if (!visibleTips.length) {
       if (panel.contains(document.activeElement)) document.getElementById('btn-help')?.focus({ preventScroll: true });
@@ -441,6 +448,7 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
       card.replaceChildren();
       if (card.dataset.tipId !== tip.id) {
         try { sessionStorage.setItem(LAST_TIP_KEY, tip.id); } catch { /* хранилище недоступно */ }
+        if (tip.id === DRAW_SERIES_TIP) saveFlag('sessionStorage', SERIES_SHOWN_KEY, true);
       }
       card.dataset.tipId = tip.id;
       heading.textContent = tip.title;
@@ -540,6 +548,13 @@ export function initTips(hooks: TipsHooks): { refresh(): void; renderSettings(ho
 
   return {
     refresh: schedule,
+    showSeriesTip() {
+      if (disabled || dismissed || seriesRequested || studied.has(DRAW_SERIES_TIP)
+        || storedFlag('sessionStorage', SERIES_SHOWN_KEY) || !context().edit) return;
+      seriesRequested = true;
+      selected = DRAW_SERIES_TIP;
+      refresh();
+    },
     renderSettings(host) {
       const list = document.createElement('div');
       list.className = 'tips-library';

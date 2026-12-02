@@ -11,12 +11,12 @@ import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
 import type { Camera, Element, GridMode, ImageEl, MathEl, Page, Project, TaskEl, TextEl, ToolId, ToolbarPos } from './types';
-import { bindSeriesHold, SERIES_HINT, setStickyTool, stickyTool, supportsSeries } from './sticky-tool';
+import { bindSeriesHold, setStickyTool, stickyTool, supportsSeries } from './sticky-tool';
 import { setZoomCounter } from './zoom-counter';
 import { initZoomChevron } from './zoom-chevron';
 import { claimMenu, closeMenu, drillMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { attachOverlayScroll } from './overlay-scroll';
-import { state, update, onChange, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canAddPageTo, projectPlan } from './state';
+import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canAddPageTo, projectPlan } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
 import { isNativeApp, sharePng } from './native';
@@ -3389,7 +3389,7 @@ function refresh(): void {
     if (btn.dataset.shape !== cur) {
       btn.dataset.shape = cur;
       btn.innerHTML = toolDef(cur).icon;
-      btn.title = group.name + ': ' + toolDef(cur).title + (supportsSeries(cur) ? '. ' + SERIES_HINT : '');
+      btn.title = group.name + ': ' + toolDef(cur).title;
     }
   }
   selectionMenus.syncActiveGroup();
@@ -3541,6 +3541,12 @@ export function initApp(c: HTMLCanvasElement): void {
     perform: performTipAction,
   });
   onChange(tips.refresh);
+  const showSeriesTip = tips.showSeriesTip;
+  onToolPick(tool => {
+    if (supportsSeries(tool) && toolbarConfig().items.some(item => item.type === 'group' && item.tools.includes(tool))) {
+      showSeriesTip();
+    }
+  });
   onSidePanel(tips.refresh);
   onToolbarChange(tips.refresh);
   document.addEventListener(PRESENCE_EVENT, tips.refresh);

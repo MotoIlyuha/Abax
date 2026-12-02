@@ -84,7 +84,7 @@ import { collabActive } from './collab';
 import { type ToolbarGroup, toolDef, toolTip } from './toolbar';
 import { createToolbarGroupGrid } from './toolbar-group-grid';
 import { createToolbarPresets, styleIndicator, WIDTH_MIN, WIDTH_MAX } from './toolbar-presets';
-import { bindSeriesHold, SERIES_HINT, setStickyTool, supportsSeries } from './sticky-tool';
+import { bindSeriesHold, setStickyTool, supportsSeries } from './sticky-tool';
 import { createPanelGrip, placeFloatingPanel } from './panel-grip';
 import { canDropTool } from './tool-drop';
 import { settingsDialogOpen } from './settings-dialog';
@@ -1369,7 +1369,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       (id) => {
         const b = document.createElement('button');
         b.className = 'tool' + (state.tool === id ? ' active' : '');
-        b.title = toolTip(id) + (supportsSeries(id) ? '. ' + SERIES_HINT : '');
+        b.title = toolTip(id);
         b.innerHTML = toolDef(id).icon;
         b.dataset.shape = id;
         const select = () => pickTool(id, cp.detached ? b : (document.getElementById('btn-' + groupId) ?? undefined));

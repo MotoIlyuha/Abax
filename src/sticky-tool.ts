@@ -20,8 +20,6 @@ export function clearStickyTool(): void {
   sticky = null;
 }
 
-export const SERIES_HINT = 'Удерживайте кнопку инструмента, чтобы рисовать серию';
-
 export function supportsSeries(tool: ToolId): boolean {
   return [
     'rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly',

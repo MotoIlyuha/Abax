@@ -115,6 +115,41 @@ test('совет «Показать всё» указывает на кнопк�
   await expect(catalogTip.getByRole('button', { name: 'Попробовать' })).toHaveCount(0);
 });
 
+test('совет о серии появляется при первом выборе фигуры и запоминается как изученный', async ({ page, board }) => {
+  const panel = page.locator('#tips-panel');
+  const card = panel.locator('.tips-current');
+  const tip = panel.getByRole('button', { name: /Рисовать серию$/ });
+  const shapes = page.locator('#btn-shapes');
+  await expect(tip).toHaveCount(0);
+
+  await shapes.click();
+  await expect(card).toHaveAttribute('data-tip-id', 'draw-series');
+  await expect(card).toContainText('примерно полсекунды');
+  await expect(card).toContainText('выберите другой инструмент');
+  await expect(panel.getByRole('button', { name: 'Попробовать' })).toHaveCount(0);
+
+  const ellipse = page.locator('.ctx-panel [data-shape="ellipse"]');
+  for (const [button, name] of [[shapes, 'Прямоугольник'], [ellipse, 'Эллипс']] as const) {
+    const tooltip = await button.evaluate(el => el.getAttribute('title') ?? el.getAttribute('data-tip'));
+    expect(tooltip).toContain(name);
+    expect(tooltip).not.toContain('Удерживайте');
+  }
+  await panel.getByRole('button', { name: 'Следующий совет' }).click();
+  await ellipse.click();
+  await expect.poll(async () => (await board.state()).tool).toBe('ellipse');
+  await expect(card).not.toHaveAttribute('data-tip-id', 'draw-series');
+
+  await tip.click();
+  await panel.getByRole('button', { name: 'Теперь я знаю' }).click();
+  await expect(tip).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('abax.tip-studied.draw-series'))).toBe('1');
+  await page.evaluate(() => sessionStorage.clear());
+  await page.reload();
+  await board.ready();
+  await shapes.click();
+  await expect(card).not.toHaveAttribute('data-tip-id', 'draw-series');
+});
+
 test('советы о дублировании с Alt и переносе между страницами воспроизводят видео', async ({ page, board }) => {
   const panel = page.locator('#tips-panel');
   await expect(panel).toBeVisible();

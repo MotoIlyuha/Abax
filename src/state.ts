@@ -600,6 +600,12 @@ function syncStyleFromSelection(): void {
 }
 
 let formulaToolPicker: ((anchor?: HTMLElement) => void) | undefined;
+const toolPickListeners = new Set<(tool: ToolId) => void>();
+
+export function onToolPick(fn: (tool: ToolId) => void): () => void {
+  toolPickListeners.add(fn);
+  return () => { toolPickListeners.delete(fn); };
+}
 
 export function registerFormulaToolPicker(open: (anchor?: HTMLElement) => void): void {
   formulaToolPicker = open;
@@ -616,6 +622,7 @@ export function pickTool(tool: ToolId, anchor?: HTMLElement): void {
   }
   if (tool !== state.tool && tool !== 'task' && state.selection.size > 0) setSelection([]);
   setTool(tool);
+  for (const fn of toolPickListeners) fn(tool);
 }
 
 export function setTool(tool: ToolId): void {
