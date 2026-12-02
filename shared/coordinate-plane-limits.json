@@ -1,0 +1,17 @@
+{
+  "size": [4, 1000000],
+  "position": [-1000000000000, 1000000000000],
+  "numbers": {
+    "originX": [-2000000000000, 2000000000000],
+    "originY": [-2000000000000, 2000000000000],
+    "scaleX": [0.0001, 1000000],
+    "scaleY": [0.0001, 1000000],
+    "gridStep": [0.000001, 1000000],
+    "labelStep": [0.000001, 1000000],
+    "axisWidth": [0.25, 16],
+    "gridWidth": [0.25, 16],
+    "gridOpacity": [0, 1]
+  },
+  "flags": ["linkedScales", "showGrid", "showAxes", "showLabels", "showArrows"],
+  "colors": ["axisColor", "gridColor", "backgroundColor"]
+}

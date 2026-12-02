@@ -1,6 +1,8 @@
 import type { TextLayoutStyle } from './types';
 import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
+import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
+import { drawCoordinatePlane } from './coordinate-plane-render';
 import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_FOOT_H, TASK_HEAD_H, TASK_H, TASK_STATUS_LABEL, TASK_W, taskCardTitle, taskFipiSource, taskStatus } from './task-element';
@@ -408,14 +410,15 @@ function drawSolidEl(ctx: CanvasRenderingContext2D, el: SolidEl): void {
 
 function drawElement(
   ctx: CanvasRenderingContext2D, el: Element,
-  vx0: number, vy0: number, vx1: number, vy1: number,
+  vx0: number, vy0: number, vx1: number, vy1: number, backgroundColor = '#ffffff',
 ): void {
   const c = cacheOf(el);
   if (c.aabb.x1 < vx0 || c.aabb.x0 > vx1 || c.aabb.y1 < vy0 || c.aabb.y0 > vy1) return;
   // у картинки прозрачна только рамка — её непрозрачность выставляется при рисовании рамки
-  const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table' && el.type !== 'reactionStamp' ? el.opacity ?? 1 : 1;
+  const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table'
+    && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' ? el.opacity ?? 1 : 1;
   if (alpha < 1) ctx.globalAlpha = alpha;
-  drawElementBody(ctx, el, c);
+  drawElementBody(ctx, el, c, backgroundColor, vx0, vy0, vx1, vy1);
   if (alpha < 1) ctx.globalAlpha = 1;
 }
 
@@ -454,8 +457,16 @@ function drawStikyNotePaper(ctx: CanvasRenderingContext2D, note: { x: number; y:
   }
 }
 
-function drawElementBody(ctx: CanvasRenderingContext2D, el: Element, c: ElCacheEntry): void {
+function drawElementBody(
+  ctx: CanvasRenderingContext2D, el: Element, c: ElCacheEntry, backgroundColor: string,
+  x0: number, y0: number, x1: number, y1: number,
+): void {
   switch (el.type) {
+    case 'coordinatePlane': {
+      const m = ctx.getTransform();
+      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, backgroundColor, { x0, y0, x1, y1 });
+      break;
+    }
     case 'reactionStamp':
       drawReactionStamp(ctx, el);
       break;
@@ -862,7 +873,7 @@ function drawPageLink(ctx: CanvasRenderingContext2D, el: ImageEl): void {
     ctx.translate(-view.x0, -view.y0);
     linkDepth++;
     try {
-      for (const e of page.elements) drawElement(ctx, e, view.x0, view.y0, view.x1, view.y1);
+      for (const e of page.elements) drawElement(ctx, e, view.x0, view.y0, view.x1, view.y1, page.backgroundColor);
     } finally {
       linkDepth--;
     }
@@ -969,7 +980,7 @@ export function renderScene(
   }
   for (const el of candidates) {
     if (!exclude?.has(el.id)) {
-      drawElement(ctx, el, vx0, vy0, vx1, vy1);
+      drawElement(ctx, el, vx0, vy0, vx1, vy1, backgroundColor);
     }
   }
 }
@@ -1123,7 +1134,7 @@ class SceneCache {
         this.stale = true;
         return;
       }
-      drawElement(this.ctx!, el, cam.x, cam.y, vx1, vy1);
+      drawElement(this.ctx!, el, cam.x, cam.y, vx1, vy1, this.board.backgroundColor);
     }
     this.arr = arr;
   }
@@ -1431,7 +1442,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       ctx.setTransform(z, 0, 0, z, -cam.x * z, -cam.y * z);
       const right = cam.x + w / cam.zoom, bottom = cam.y + h / cam.zoom;
       drawElement(ctx, preview.frame, cam.x, cam.y, right, bottom);
-      for (const el of preview.above) drawElement(ctx, el, cam.x, cam.y, right, bottom);
+      for (const el of preview.above) drawElement(ctx, el, cam.x, cam.y, right, bottom, state.board.backgroundColor);
     }
     // во время перетаскивания выделенное исключено из кэша — рисуем поверх;
     // в покое выделенный рендерится в кэше на своём слое
@@ -1442,7 +1453,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       const ex1 = cam.x + w / cam.zoom, ey1 = cam.y + h / cam.zoom;
       for (const el of state.board.elements) {
         if (!state.selection.has(el.id) || el.id === state.hideElId) continue;
-        drawElement(ctx, el, ex0, ey0, ex1, ey1);
+        drawElement(ctx, el, ex0, ey0, ex1, ey1, state.board.backgroundColor);
       }
     }
   }
@@ -1483,6 +1494,17 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
     ctx.globalAlpha = ls.opacity ?? 1;
     drawSolidEl(ctx, fitSolid(ls.solid, ls.x0, ls.y0, ls.x1, ls.y1, { id: '', color: ls.color, width: ls.width }));
     ctx.globalAlpha = 1;
+  }
+  if (state.liveCoordinatePlane) {
+    const { x0, y0, x1, y1 } = state.liveCoordinatePlane;
+    const frame = fitPlaneFrame(x0, y0, x1, y1);
+    drawCoordinatePlane(ctx, createCoordinatePlane('', frame), cam.zoom, state.board.backgroundColor ?? '#ffffff');
+    ctx.save();
+    ctx.lineWidth = 1 / cam.zoom;
+    ctx.strokeStyle = '#3273f5';
+    ctx.setLineDash([4 / cam.zoom, 3 / cam.zoom]);
+    ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
+    ctx.restore();
   }
   if (state.livePoly) {
     const lp = state.livePoly;

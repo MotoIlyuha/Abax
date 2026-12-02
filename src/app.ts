@@ -3671,6 +3671,8 @@ export function initApp(c: HTMLCanvasElement): void {
   document.addEventListener('focusout', () => queueMicrotask(syncShapeCaret));
   try { refresh(); } catch (err) { console.error('[doska] refresh failed:', err); }
   const refreshToolbar = () => {
+    if (state.tool === 'coordinatePlane' && !visibleToolbar().items.some(item =>
+      item.type === 'tool' ? item.id === 'coordinatePlane' : item.tools.includes('coordinatePlane'))) setTool('select');
     buildToolbar();
     syncGroupPanels();
     refresh();

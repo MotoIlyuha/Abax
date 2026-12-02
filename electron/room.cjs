@@ -323,6 +323,7 @@ function validSelection(m) {
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
 const tableData = require('./room-tables.cjs');
 const { validMathElement } = require('./math-element.cjs');
+const { validCoordinatePlane } = require('./coordinate-plane.cjs');
 const reactionStamps = require('../shared/reaction-stamps.json');
 
 function validStamp(el) {
@@ -335,7 +336,7 @@ function validPage(pg) {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
     && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string'
       && (el.type !== 'table' || tableData.validTable(el)) && (el.type !== 'math' || validMathElement(el))
-      && (el.type !== 'reactionStamp' || validStamp(el)));
+      && (el.type !== 'reactionStamp' || validStamp(el)) && (el.type !== 'coordinatePlane' || validCoordinatePlane(el)));
 }
 function validProject(p) {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -358,7 +359,8 @@ function validPatch(p) {
     if (!isObj(o)) return false;
     if (o.op === 'put') return isObj(o.el) && isId(o.el.id) && typeof o.el.type === 'string'
       && (o.el.type !== 'table' || tableData.validTable(o.el)) && (o.el.type !== 'math' || validMathElement(o.el))
-      && (o.el.type !== 'reactionStamp' || validStamp(o.el)) && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
+      && (o.el.type !== 'reactionStamp' || validStamp(o.el)) && (o.el.type !== 'coordinatePlane' || validCoordinatePlane(o.el))
+      && (o.tableEdit === undefined || tableData.validEdit(o.tableEdit));
     if (o.op === 'del') return typeof o.id === 'string' && o.id.length <= MAX_ID;
     if (o.op === 'order') return Array.isArray(o.ids) && o.ids.length <= MAX_PATCH_OPS && o.ids.every(i => typeof i === 'string');
     return false;
@@ -716,6 +718,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (m.t === 'caps') {
         info.patches = m.patches === true;
         info.mathElements = m.mathElements === true;
+        info.coordinatePlanes = m.coordinatePlanes === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -755,7 +758,8 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (m.t === 'set-rights') { acceptSetRights(info, m); return; }
       if (m.t === 'follow-host') { acceptFollowHost(info, m); return; }
       if (m.t === 'project' && validProject(m.project)) {
-        if (!info.mathElements && room.project?.pages.some(page => page.elements.some(el => el.type === 'math'))) {
+        if (room.project?.pages.some(page => page.elements.some(el =>
+          (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)))) {
           sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
           return;
         }

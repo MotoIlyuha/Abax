@@ -158,6 +158,7 @@ interface Client {
   selection: string[];
   patches: boolean;
   mathElements?: boolean;
+  coordinatePlanes?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -301,7 +302,7 @@ function validSelection(m: Rec): boolean {
 function validPage(pg: unknown): pg is Page {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
     && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string'
-      && ((el.type !== 'table' && el.type !== 'math' && el.type !== 'reactionStamp') || !!sanitizeElement(el)));
+      && ((el.type !== 'table' && el.type !== 'math' && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane') || !!sanitizeElement(el)));
 }
 function validProject(p: unknown): p is Project {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -801,6 +802,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       if (m.t === 'caps') {
         info.patches = m.patches === true;
         info.mathElements = m.mathElements === true;
+        info.coordinatePlanes = m.coordinatePlanes === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -891,7 +893,8 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   };
 
   function acceptProject(info: Client, project: Project): void {
-    if (!info.mathElements && room.project?.pages.some(page => page.elements.some(el => el.type === 'math'))) {
+    if (room.project?.pages.some(page => page.elements.some(el =>
+      (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)))) {
       sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
       return;
     }

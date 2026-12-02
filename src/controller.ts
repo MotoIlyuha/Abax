@@ -1,4 +1,7 @@
 import { initMathInput } from './math/input';
+import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
+import { initCoordinatePlaneUI } from './coordinate-plane-ui';
+import { isElementLocked } from './element-lock';
 import { initMathKeyboard, mathEditorTarget } from './math/keyboard';
 import { createFormulaPicker } from './math/picker';
 import { initReactionTool } from './reaction-tool';
@@ -7,7 +10,7 @@ import { initTableUI, tableUI } from './tables/ui';
 import { createTable } from './tables/model';
 import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
-import type { Camera, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
+import type { Camera, CoordinatePlaneEl, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
 import {
   state, update, onChange, registerFormulaToolPicker, setTool, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
   addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly, DEFAULT_HANDWRITING_PRESET,
@@ -73,6 +76,8 @@ type Action = { pid: number } & (
   | { kind: 'draw'; hold?: InkHold }
   | { kind: 'math-ink' }
   | { kind: 'math-keyboard'; sx: number; sy: number }
+  | { kind: 'coordinatePlane' }
+  | ({ kind: 'coordinatePlanePan'; x: number; y: number } & PlaneGesture)
   | { kind: 'reactionStamp'; sx: number; sy: number; pageId: string }
   | { kind: 'comment'; sx: number; sy: number; point: { x: number; y: number }; targetId?: string }
   | { kind: 'erase'; pre: Element[]; removed: Element[]; skipped: Set<string>; last: { x: number; y: number } | null }
@@ -107,6 +112,7 @@ type Action = { pid: number } & (
 );
 
 interface Ptr { x: number; y: number; type: string }
+interface PlaneGesture { id: string; projectId: string; pageId: string; changed: boolean }
 
 interface InkHold {
   stroke: LiveStroke;
@@ -116,6 +122,7 @@ interface InkHold {
 }
 
 export function initController(canvas: HTMLCanvasElement): void {
+  initCoordinatePlaneUI(canvas, canEditBoard);
   initTableUI(canvas, {
     canEditBoard,
     insideTextMenus,
@@ -145,7 +152,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     mathKeyboard.position(cam);
   });
   const pointers = new Map<number, Ptr>();
-  let gesture: { dist: number; mx: number; my: number; cam: Camera } | null = null;
+  let gesture: { dist: number; mx: number; my: number; cam: Camera; plane?: PlaneGesture } | null = null;
+  let planeWheel: { id: string; pageId: string; at: number; elements: Element[] } | null = null;
   let penDown = false;
   let touchBlocked = false; // после жеста оставшийся палец не должен рисовать
   let action: Action | null = null;
@@ -239,6 +247,31 @@ export function initController(canvas: HTMLCanvasElement): void {
     p: 0.5,
   });
   const activeTool = (): ToolId => (spacePan ? 'pan' : state.tool);
+
+  function planeGestureAt(x: number, y: number): PlaneGesture | undefined {
+    if (!canEditBoard()) return;
+    const point = toScene(x, y);
+    const els = state.board.elements;
+    for (let i = els.length - 1; i >= 0; i--) {
+      const plane = els[i];
+      if (plane.type !== 'coordinatePlane' || !hitTest(plane, point.x, point.y, 0)) continue;
+      if (!isElementLocked(plane) && canTouchElement(plane)) {
+        return { id: plane.id, projectId: state.project.id, pageId: state.pageId, changed: false };
+      }
+      return;
+    }
+  }
+
+  function navigateCoordinatePlane(plane: PlaneGesture, from: { x: number; y: number }, to: { x: number; y: number }, factor: number): void {
+    if (state.project.id !== plane.projectId || state.pageId !== plane.pageId || !canEditBoard()) return;
+    const el = state.board.elements.find((item): item is CoordinatePlaneEl => item.id === plane.id && item.type === 'coordinatePlane');
+    if (!el || el.locked || !canTouchElement(el)) return;
+    const settings = navigatePlane(el, from, to, factor);
+    if (settings === el.settings) return;
+    if (!plane.changed) pushHistory(state.board.elements);
+    plane.changed = true;
+    replaceElements(state.board.elements.map(item => item === el ? { ...el, settings } : item));
+  }
   const touchPtrs = (): Ptr[] => [...pointers.values()].filter(p => p.type === 'touch');
 
   function stopAutoPan(): void {
@@ -340,7 +373,7 @@ export function initController(canvas: HTMLCanvasElement): void {
    * у одиночного — только если у него нет собственных ручек (например, штрих).
    */
   function selectionFrame(): { box: AABB; handles: ReturnType<typeof boxHandles> } | null {
-    const els = state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId);
+    const els = state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId && !isElementLocked(el));
     if (els.length === 0) return null;
     if (els.length === 1 && elementHandles(els[0], state.camera.zoom).length > 0) return null;
     const box = els.map(elementAABB).reduce(aabbUnion);
@@ -349,15 +382,17 @@ export function initController(canvas: HTMLCanvasElement): void {
 
   function startMove(e: PointerEvent, start: Pt, deselectOnUp: boolean, link: ImageEl | null, editText?: string): void {
     const orig = new Map<string, Element>();
+    const duplicate = e.altKey && canCopyCurrentBoard();
     for (const id of withAttached(state.selection, state.board.elements)) {
       const el = state.board.elements.find(x => x.id === id);
-      if (el) orig.set(id, el);
+      if (el && (duplicate || !isElementLocked(el))) orig.set(id, el);
     }
+    if (orig.size === 0) { if (deselectOnUp) setSelection([]); return; }
     const others = guideTargets(new Set(orig.keys()));
     const box = others && orig.size > 0 ? [...orig.values()].map(elementAABB).reduce(aabbUnion) : null;
     action = {
       pid: e.pointerId, kind: 'move', pre: state.board.elements, start, orig, moved: false,
-      deselectOnUp: editText ? false : deselectOnUp, box, others, link, editText, duplicate: e.altKey && canCopyCurrentBoard(), source: [...orig.values()],
+      deselectOnUp: editText ? false : deselectOnUp, box, others, link, editText, duplicate, source: [...orig.values()],
     };
     // При невыделенных прикреплённых элементах нужен полный рендер всех слоёв.
     state.liveEdit = orig.size === state.selection.size;
@@ -555,6 +590,21 @@ export function initController(canvas: HTMLCanvasElement): void {
     selectInserted(el.id);
   }
 
+  function finishCoordinatePlane(): void {
+    const bounds = state.liveCoordinatePlane;
+    state.liveCoordinatePlane = null;
+    if (!bounds || !canEditBoard()) { update(); return; }
+    const { ax0, ay0, x0, y0, x1, y1 } = bounds;
+    const click = Math.hypot(x1 - x0, y1 - y0) * state.camera.zoom < 3;
+    const { w, h } = PLANE_CLICK_SIZE;
+    const frame = click
+      ? fitPlaneFrame(ax0 - w / 2, ay0 - h / 2, ax0 + w / 2, ay0 + h / 2)
+      : fitPlaneFrame(x0, y0, x1, y1);
+    const el = createCoordinatePlane(uid(), frame);
+    addElement(el);
+    if (stickyTool() !== state.tool) selectInserted(el.id);
+  }
+
   /** Рамки видимых соседей — опоры направляющих выравнивания; null — направляющие выключены в настройках. */
   function guideTargets(exclude: Set<string>): AABB[] | null {
     if (!state.settings.alignGuides) return null;
@@ -679,6 +729,8 @@ export function initController(canvas: HTMLCanvasElement): void {
         break;
       case 'shape': finishShape(); break;
       case 'solid': finishSolid(); break;
+      case 'coordinatePlane': state.liveCoordinatePlane = null; update(); break;
+      case 'coordinatePlanePan': syncToolCursor(); update(); break;
       case 'move':
         state.attachmentPreview = null;
         state.liveEdit = false;
@@ -727,6 +779,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   function onPointerDown(e: PointerEvent): void {
+    planeWheel = null;
     // A hand resting on the screen must not interrupt an active stylus stroke.
     if (e.pointerType === 'touch' && penDown) { e.preventDefault(); return; }
     if (e.pointerType === 'pen') {
@@ -776,13 +829,16 @@ export function initController(canvas: HTMLCanvasElement): void {
       else if (action?.kind === 'math-ink') { action = null; mathInput.end(false); }
       else if (action?.kind === 'shape') { action = null; state.liveShape = null; }
       else if (action?.kind === 'solid') { action = null; state.liveSolid = null; }
+      else if (action?.kind === 'coordinatePlane') { action = null; state.liveCoordinatePlane = null; }
       else if (action?.kind === 'spread') { replaceElements(action.pre); action = null; state.spread = null; }
       finishAction();
       const [a, b] = touches;
+      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       gesture = {
         dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
-        mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2,
+        mx, my,
         cam: { ...state.camera },
+        plane: planeGestureAt(mx, my),
       };
       return;
     }
@@ -791,7 +847,9 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (e.button === 1 || activeTool() === 'pan') {
       e.preventDefault();
       panSamples = [];
-      action = { pid: e.pointerId, kind: 'pan', sx: lp.x, sy: lp.y, cam: { ...state.camera } };
+      const plane = planeGestureAt(lp.x, lp.y);
+      action = plane ? { pid: e.pointerId, kind: 'coordinatePlanePan', ...lp, ...plane }
+        : { pid: e.pointerId, kind: 'pan', sx: lp.x, sy: lp.y, cam: { ...state.camera } };
       canvas.style.cursor = 'grabbing';
       return;
     }
@@ -818,6 +876,11 @@ export function initController(canvas: HTMLCanvasElement): void {
           break;
         }
         if (mathInput.begin({ ...s, p: pressureOf(e) }, mathEraser)) action = { pid: e.pointerId, kind: 'math-ink' };
+        break;
+      case 'coordinatePlane':
+        state.liveCoordinatePlane = { ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y };
+        action = { pid: e.pointerId, kind: 'coordinatePlane' };
+        update();
         break;
       case 'pen':
       case 'highlighter': {
@@ -880,7 +943,7 @@ export function initController(canvas: HTMLCanvasElement): void {
             const orig = new Map<string, Element>();
             for (const id of withAttached(state.selection, state.board.elements)) {
               const el = state.board.elements.find(x => x.id === id);
-              if (el) orig.set(id, el);
+              if (el && !isElementLocked(el)) orig.set(id, el);
             }
             action = {
               pid: e.pointerId, kind: 'scale', pre: state.board.elements, orig, box: frame.box, h: hp.h,
@@ -1039,8 +1102,13 @@ export function initController(canvas: HTMLCanvasElement): void {
     const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
     const mx = (a.x + b.x) / 2;
     const my = (a.y + b.y) / 2;
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, gesture.cam.zoom * (dist / gesture.dist)));
     stopFollowByUser();
+    if (gesture.plane) {
+      navigateCoordinatePlane(gesture.plane, toScene(gesture.mx, gesture.my), toScene(mx, my), dist / gesture.dist);
+      Object.assign(gesture, { mx, my, dist });
+      return;
+    }
+    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, gesture.cam.zoom * (dist / gesture.dist)));
     // сцена под стартовой серединой остаётся под текущей серединой
     const smx = gesture.mx / gesture.cam.zoom + gesture.cam.x;
     const smy = gesture.my / gesture.cam.zoom + gesture.cam.y;
@@ -1098,6 +1166,12 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (!a || a.pid !== e.pointerId) return;
 
     switch (a.kind) {
+      case 'coordinatePlanePan':
+        stopFollowByUser();
+        navigateCoordinatePlane(a, toScene(a.x, a.y), toScene(lp.x, lp.y), 1);
+        a.x = lp.x;
+        a.y = lp.y;
+        break;
       case 'math-ink':
         for (const event of coalesced(e)) {
           const p = localPos(event);
@@ -1167,15 +1241,16 @@ export function initController(canvas: HTMLCanvasElement): void {
         }
         break;
       case 'shape':
+      case 'coordinatePlane':
       case 'solid': {
         const s = toScene(lp.x, lp.y);
-        const ls = a.kind === 'shape' ? state.liveShape : state.liveSolid;
+        const ls = a.kind === 'shape' ? state.liveShape : a.kind === 'solid' ? state.liveSolid : state.liveCoordinatePlane;
         if (ls) {
           const isLine = 'shape' in ls && (ls.shape === 'line' || ls.shape === 'arrow');
           // модификаторы как при resize: Alt — от центра, Shift/Ctrl — пропорции/45°;
           // куб и шар всегда вписываются в квадрат
           let dx = s.x - ls.ax0, dy = s.y - ls.ay0;
-          const square = e.shiftKey || e.ctrlKey || e.metaKey || ('solid' in ls && solidKeepsAspect(ls.solid));
+          const square = e.shiftKey || e.ctrlKey || e.metaKey || (a.kind === 'solid' && state.liveSolid && solidKeepsAspect(state.liveSolid.solid));
           if (square) {
             if (!isLine) {
               const m = Math.max(Math.abs(dx), Math.abs(dy));
@@ -1384,6 +1459,12 @@ export function initController(canvas: HTMLCanvasElement): void {
       }
       return;
     }
+    if (a?.kind === 'coordinatePlane') {
+      action = null;
+      if (e.type === 'pointerup' && activeTool() === 'coordinatePlane') finishCoordinatePlane();
+      else { state.liveCoordinatePlane = null; update(); }
+      return;
+    }
     if (a?.kind === 'math-keyboard') {
       action = null;
       const lp = localPos(e);
@@ -1515,6 +1596,20 @@ export function initController(canvas: HTMLCanvasElement): void {
     // в режиме «как в Figma» Ctrl+Shift прокручивает по вертикали
     const panVertical = zoomMode && e.ctrlKey && e.shiftKey;
     const zoom = !panVertical && (e.ctrlKey || (zoomMode && !e.shiftKey && e.deltaY !== 0));
+    const plane = planeGestureAt(lp.x, lp.y);
+    if (plane) {
+      const now = performance.now();
+      plane.changed = !!planeWheel && planeWheel.id === plane.id && planeWheel.pageId === plane.pageId
+        && planeWheel.elements === state.board.elements && now - planeWheel.at < 280;
+      const point = toScene(lp.x, lp.y);
+      let dx = e.deltaX * k, dy = e.deltaY * k;
+      if (e.shiftKey && !panVertical && dx === 0) { dx = dy; dy = 0; }
+      const target = zoom ? point : { x: point.x - dx / state.camera.zoom, y: point.y - dy / state.camera.zoom };
+      navigateCoordinatePlane(plane, point, target, zoom ? Math.exp(-e.deltaY * k * 0.0022) : 1);
+      if (plane.changed) planeWheel = { id: plane.id, pageId: plane.pageId, at: now, elements: state.board.elements };
+      return;
+    }
+    planeWheel = null;
     if (zoom) {
       zoomAtScreen(lp.x, lp.y, Math.exp(-e.deltaY * k * 0.0022));
     } else {
@@ -1579,6 +1674,7 @@ export function initController(canvas: HTMLCanvasElement): void {
 
   function onArrowDown(e: KeyboardEvent): void {
     if (state.selection.size === 0 || action || !canEditBoard()) return;
+    if (!state.board.elements.some(el => state.selection.has(el.id) && !isElementLocked(el))) return;
     e.preventDefault();
     if (e.repeat && heldArrows.has(e.code)) return; // удержание ведёт своя анимация, а не автоповтор системы
     const now = performance.now();
@@ -1817,6 +1913,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     state.liveStroke = null;
     state.liveShape = null;
     state.liveSolid = null;
+    state.liveCoordinatePlane = null;
     state.livePoly = null;
     state.liveStikyNote = null;
     state.liveEdit = false;
@@ -1836,8 +1933,9 @@ export function initController(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('lostpointercapture', e => {
+    if ((gesture?.plane && pointers.has(e.pointerId)) || (action?.kind === 'coordinatePlanePan' && action.pid === e.pointerId)) onPointerUp(e);
     if (action?.kind === 'math-ink' && action.pid === e.pointerId) onPointerUp(e);
-    if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote' || action?.kind === 'reactionStamp') && action.pid === e.pointerId) onPointerUp(e);
+    if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote' || action?.kind === 'reactionStamp' || action?.kind === 'coordinatePlane') && action.pid === e.pointerId) onPointerUp(e);
   });
   canvas.addEventListener('pointerleave', onPointerLeave);
   canvas.addEventListener('dblclick', onDblClick);

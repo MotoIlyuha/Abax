@@ -5,6 +5,7 @@ export const PROFESSIONAL_TOOLS = {
     tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'],
   },
   formulas: { label: 'Формулы', tools: ['handwrittenMath'] },
+  'coordinate-plane': { label: 'Координатная плоскость', tools: ['coordinatePlane'] },
 } as const;
 
 export type ProfessionalTool = keyof typeof PROFESSIONAL_TOOLS;
@@ -18,8 +19,8 @@ export const SUBJECTS: readonly {
   {
     id: 'math',
     label: 'Математика',
-    description: 'Объёмные фигуры, клавиатурный и рукописный ввод формул',
-    tools: ['solids', 'formulas'],
+    description: 'Объёмные фигуры, формулы с клавиатуры и от руки, координатная плоскость',
+    tools: ['solids', 'formulas', 'coordinate-plane'],
   },
 ];
 

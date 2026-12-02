@@ -1,4 +1,5 @@
 import { readTableFields } from './tables/file';
+import { readPlaneSettings, validPlaneFrame } from './coordinate-plane';
 import { MAX_MATH_LATEX, MAX_MATH_XML, readMathInk } from './math/data';
 import { isAvatarEmoji, isAvatarPhoto } from './avatar-value';
 import { isReactionStampKind } from './reaction-stamp';
@@ -56,6 +57,7 @@ const COMMON_OPTIONAL: Record<string, Check> = {
 
 /** Обязательные и необязательные поля известных элементов: имя → проверка. */
 const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Check> }> = {
+  coordinatePlane: { req: { x: isNum, y: isNum, w: isNum, h: isNum }, opt: {} },
   reactionStamp: {
     req: {
       x: isNum, y: isNum, w: v => isNum(v) && v > 0, h: v => isNum(v) && v > 0,
@@ -165,6 +167,17 @@ export function sanitizeElement(rawInput: unknown): Element | null {
   const out: Rec = { ...raw };
   for (const [k, check] of Object.entries({ ...spec.opt, ...COMMON_OPTIONAL })) {
     if (k in out && !check(out[k])) delete out[k];
+  }
+  if (raw.type === 'coordinatePlane') {
+    const frame = { x: raw.x as number, y: raw.y as number, w: raw.w as number, h: raw.h as number };
+    const settings = readPlaneSettings(raw.settings);
+    if (!validPlaneFrame(frame) || !settings || (raw.locked !== undefined && !isBool(raw.locked))) return null;
+    // У плоскости сохраняются параметры, из которых Canvas восстанавливает изображение.
+    for (const key of Object.keys(out)) {
+      if (!Object.hasOwn(frame, key) && !Object.hasOwn(COMMON_OPTIONAL, key)
+        && !['id', 'type', 'settings', 'locked', 'reactions'].includes(key)) delete out[key];
+    }
+    out.settings = settings;
   }
   if (raw.type === 'table') {
     const fields = readTableFields(raw);

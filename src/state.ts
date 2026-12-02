@@ -14,6 +14,7 @@ import { canCreatePage, effectivePermissions, planOf } from './limits';
 import { limitsEnforced } from './plan';
 import { hasUnresolvedComments, preserveLiveFields, syncCommentsWithMovedElements } from './comments';
 import { describeChange } from './history-diff';
+import { isElementLocked } from './element-lock';
 
 export interface LiveStroke {
   tool: 'pen' | 'highlighter';
@@ -23,22 +24,23 @@ export interface LiveStroke {
   pts: Pt[];
 }
 
-export interface LiveShape {
-  shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
+interface LiveBounds {
   /** Якорь — точка старта (не меняется модификаторами). */
   ax0: number; ay0: number;
   /** Текущие углы с учётом модификаторов. */
   x0: number; y0: number; x1: number; y1: number;
+}
+
+export interface LiveShape extends LiveBounds {
+  shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
   color: string;
   width: number;
   opacity?: number;
 }
 
 /** Тело в процессе протягивания: прямоугольник, в который оно вписывается. */
-export interface LiveSolid {
+export interface LiveSolid extends LiveBounds {
   solid: SolidKind;
-  ax0: number; ay0: number;
-  x0: number; y0: number; x1: number; y1: number;
   color: string;
   width: number;
   opacity?: number;
@@ -102,6 +104,7 @@ export interface AppState {
   liveStroke: LiveStroke | null;
   liveShape: LiveShape | null;
   liveSolid: LiveSolid | null;
+  liveCoordinatePlane: LiveBounds | null;
   livePoly: { pts: Pt[]; cursor: Pt | null } | null;
   liveStikyNote: LiveStikyNote | null;
   /** Текст, липкий стикер или надпись фигуры в процессе ввода (для окна демонстрации: в основном окне его показывает редактор). */
@@ -194,6 +197,7 @@ export const state: AppState = {
   liveStroke: null,
   liveShape: null,
   liveSolid: null,
+  liveCoordinatePlane: null,
   livePoly: null,
   liveStikyNote: null,
   liveText: null,
@@ -398,10 +402,10 @@ export function jumpToHistory(index: number): void {
 
 // ----- Мутации сцены (элементы заменяются, никогда не правятся на месте) -----
 
-export function replaceElements(next: Element[], unlockingTable?: string): void {
+export function replaceElements(next: Element[], unlockingId?: string): void {
   const before = state.board.elements;
-  if (before.some(e => e.type === 'table' && e.locked && e.id !== unlockingTable)) {
-    next = preserveForeign(next, before, e => e.type !== 'table' || !e.locked || e.id === unlockingTable);
+  if (before.some(e => isElementLocked(e) && e.id !== unlockingId)) {
+    next = preserveForeign(next, before, e => !isElementLocked(e) || e.id === unlockingId);
   }
   // Закреплённые объекты сохраняют относительный порядок внутри своих областей.
   state.board.elements = [
@@ -424,7 +428,7 @@ export function confirmElementDeletion(ids: ReadonlySet<string>): boolean {
 }
 
 export function deleteSelected(): boolean {
-  if (state.selection.size === 0 || selectedElements().some(e => e.type === 'table' && e.locked) ||
+  if (state.selection.size === 0 || selectedElements().some(isElementLocked) ||
       !confirmElementDeletion(state.selection)) return false;
   pushHistory(state.board.elements);
   replaceElements(state.board.elements.filter(e => !state.selection.has(e.id)));
@@ -577,7 +581,7 @@ export function setSelection(ids: string[]): void {
 
 /** Элементы с цветом: всё, кроме липких стикеров и картинок без рамки. */
 function inkOf(e: Element): { color: string; width?: number; opacity?: number } | null {
-  if (e.type === 'reactionStamp') return null;
+  if (e.type === 'reactionStamp' || e.type === 'coordinatePlane') return null;
   if (e.type === 'table' || e.type === 'stikyNote' || e.type === 'task') return null;
   if (e.type === 'image') return imageFrame(e) ? { color: e.color!, width: e.width, opacity: e.opacity } : null;
   return e;
@@ -636,6 +640,7 @@ export function setTool(tool: ToolId): void {
   state.liveStroke = null;
   state.liveShape = null;
   state.liveSolid = null;
+  state.liveCoordinatePlane = null;
   state.livePoly = null;
   state.liveEdit = false;
   state.spread = null;
@@ -673,7 +678,7 @@ function applyTextLayout<T extends TextLayoutStyle>(el: T, patch: TextLayoutStyl
 
 /** Элемент с применённым стилем; тот же объект — если к нему ничего не относится. */
 function styledElement(el: Element, p: StylePatch): Element {
-  if (el.type === 'reactionStamp') return el;
+  if (el.type === 'reactionStamp' || el.type === 'coordinatePlane') return el;
   if (el.type === 'task') return el;
   if (el.type === 'stikyNote') {
     if (p.align === undefined && p.valign === undefined && !('font' in p || 'vertical' in p || 'list' in p)) return el;
@@ -939,6 +944,7 @@ export function openProject(project: Project, pageId?: string, view: 'home' | 'b
   state.liveStroke = null;
   state.liveShape = null;
   state.liveSolid = null;
+  state.liveCoordinatePlane = null;
   state.livePoly = null;
   state.liveStikyNote = null;
   state.liveEdit = false;
@@ -971,6 +977,7 @@ export function switchPage(pageId: string): void {
   state.liveStroke = null;
   state.liveShape = null;
   state.liveSolid = null;
+  state.liveCoordinatePlane = null;
   state.livePoly = null;
   state.liveStikyNote = null;
   state.liveEdit = false;

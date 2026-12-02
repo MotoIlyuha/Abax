@@ -36,16 +36,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.locator('#onboarding')).toHaveCount(0);
       const solids = page.locator('#btn-professional-solids');
       const formula = page.locator('#toolbar [data-tool="handwrittenMath"]');
+      const plane = page.locator('#toolbar [data-tool="coordinatePlane"]');
       await expect(solids).toBeVisible();
       await expect(formula).toHaveCount(1);
+      await expect(plane).toHaveCount(1);
       const sameIsland = await solids.evaluate(
-        (el) => !!el.closest('.toolbar-island')?.querySelector('[data-tool="handwrittenMath"]'),
+        (el) =>
+          el
+            .closest('.toolbar-island')
+            ?.querySelectorAll('[data-tool="handwrittenMath"], [data-tool="coordinatePlane"]').length === 2,
       );
       expect(sameIsland).toBe(true);
       await page.reload();
       await new Board(page).ready();
       await expect(solids).toBeVisible();
       await expect(formula).toHaveCount(1);
+      await expect(plane).toHaveCount(1);
       expect(downloads).toEqual([]);
     });
   });
@@ -59,12 +65,15 @@ test('основные инструменты при пропуске и изм�
   await page.locator('.ob-create').click();
   const formula = page.locator('#toolbar [data-tool="handwrittenMath"]');
   const solids = page.locator('#btn-professional-solids');
+  const plane = page.locator('#toolbar [data-tool="coordinatePlane"]');
   await expect(formula).toHaveCount(0);
+  await expect(plane).toHaveCount(0);
   await expect(page.locator('#btn-solids')).toHaveCount(0);
   await page.locator('#btn-more-tools').click();
   await page.getByRole('switch', { name: 'Математика' }).check();
   await expect(solids).toBeVisible();
   await expect(formula).toHaveCount(1);
+  await expect(plane).toHaveCount(1);
   await page.locator('#btn-more-tools').click();
   await formula.click();
   const picker = page.locator('#formula-picker');

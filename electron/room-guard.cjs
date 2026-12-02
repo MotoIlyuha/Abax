@@ -5,6 +5,7 @@ const tables = require('./room-tables.cjs');
 const tasks = require('./room-tasks.cjs');
 
 const isTask = el => !!el && el.type === 'task';
+const isElementLocked = el => (el?.type === 'table' || el?.type === 'coordinatePlane') && el.locked === true;
 
 /** Структурное равенство (ключи со значением undefined — всё равно что отсутствующие), как same в src/delta.ts. */
 function same(a, b) {
@@ -32,8 +33,8 @@ const isForeign = (el, who) => !who.privileged && el.by !== (who.principal || un
 
 /** Элемент от участника поверх известного хабу; null — правка отклонена (зеркало guardElementPut). */
 function guardElementPut(known, incoming, who) {
-  if (known?.type === 'table' && known.locked) {
-    if (incoming.type !== 'table' || !same({ ...known, locked: undefined }, { ...incoming, locked: undefined, by: known.by })) return null;
+  if (isElementLocked(known)) {
+    if (incoming.type !== known.type || !same({ ...known, locked: undefined }, { ...incoming, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {
     if (!known) return incoming;
@@ -79,7 +80,7 @@ function guardPatch(known, patch, who) {
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
-      if (k && ((k.type === 'table' && k.locked) || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
+      if (k && (isElementLocked(k) || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;
@@ -111,11 +112,11 @@ function guardPageReplace(known, incoming, who) {
       if (k) els.push(k);
     }
   }
-  if (guarded || known.elements.some(e => e.type === 'table' && e.locked)) {
+  if (guarded || known.elements.some(isElementLocked)) {
     const present = new Set(els.map(e => e.id));
     for (let i = 0; i < known.elements.length; i++) {
       const k = known.elements[i];
-      if (present.has(k.id) || (!(k.type === 'table' && k.locked) && !(guarded && isForeign(k, who)))) continue;
+      if (present.has(k.id) || (!isElementLocked(k) && !(guarded && isForeign(k, who)))) continue;
       refused = true;
       let at = 0;
       for (let j = i - 1; j >= 0; j--) {

@@ -1,0 +1,360 @@
+import { defaultPlaneSettings, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
+import { planeColors } from './coordinate-plane-render';
+import { ICONS } from './icons';
+import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
+import { onBoardFrame } from './renderer';
+import { canTouchElement, onChange, pushHistory, replaceElements, state } from './state';
+import { createTabPill } from './tab-pill';
+import type { Camera, CoordinatePlaneEl, CoordinatePlaneSettings } from './types';
+
+type Settings = CoordinatePlaneSettings;
+type NumberField = 'scaleX' | 'scaleY' | 'gridStep' | 'labelStep' | 'axisWidth' | 'gridWidth' | 'gridOpacity';
+type Flag = 'linkedScales' | 'showGrid' | 'showAxes' | 'showLabels' | 'showArrows';
+type ColorField = 'axisColor' | 'gridColor' | 'backgroundColor';
+
+function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text !== undefined) el.textContent = text;
+  return el;
+}
+
+function button(text: string, action: () => void): HTMLButtonElement {
+  const el = node('button', 'plane-menu-button', text);
+  el.type = 'button';
+  el.addEventListener('click', action);
+  return el;
+}
+
+export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => boolean): void {
+  const wrap = canvas.parentElement!;
+  const layer = node('div', 'plane-controls');
+  const menu = node('section', 'popup-menu coordinate-plane-menu');
+  menu.id = 'coordinate-plane-settings';
+  menu.hidden = true;
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'Настройки координатной плоскости');
+  wrap.append(layer, menu);
+
+  const triggers = new Map<string, HTMLButtonElement>();
+  let planes: CoordinatePlaneEl[] = [];
+  let elements: typeof state.board.elements | undefined;
+  let pageId = state.pageId;
+  let projectId = state.project.id;
+  let anchor: HTMLButtonElement | undefined;
+  let openId: string | undefined;
+  let shownPlane: CoordinatePlaneEl | undefined;
+  const fields: ((plane: CoordinatePlaneEl, force: boolean) => void)[] = [];
+
+  function current(): CoordinatePlaneEl | undefined {
+    if (!openId || pageId !== state.pageId || projectId !== state.project.id || !canEdit()) return;
+    return state.board.elements.find(
+      (el): el is CoordinatePlaneEl => el.type === 'coordinatePlane' && el.id === openId && canTouchElement(el),
+    );
+  }
+
+  function replace(plane: CoordinatePlaneEl, next: CoordinatePlaneEl, unlock = false): void {
+    pushHistory(state.board.elements);
+    replaceElements(
+      state.board.elements.map((el) => (el === plane ? next : el)),
+      unlock ? plane.id : undefined,
+    );
+  }
+
+  function edit(changes: (plane: CoordinatePlaneEl) => Partial<Settings>): void {
+    const plane = current();
+    if (!plane || plane.locked) return;
+    const patch = changes(plane);
+    const settings = readPlaneSettings({ ...plane.settings, ...patch });
+    if (settings && (Object.keys(patch) as (keyof Settings)[]).some((key) => settings[key] !== plane.settings[key])) {
+      replace(plane, { ...plane, settings });
+    }
+    syncControls(true);
+  }
+
+  function numberField(key: NumberField, title: string, factor = 1): HTMLLabelElement {
+    const label = node('label', 'plane-number');
+    const input = node('input');
+    input.type = 'number';
+    input.inputMode = 'decimal';
+    input.step = 'any';
+    const [min, max] = PLANE_LIMITS.numbers[key];
+    input.min = String(min * factor);
+    input.max = String(max * factor);
+    label.append(node('span', '', title), input);
+    fields.push(({ settings }, force) => {
+      if (force || document.activeElement !== input)
+        input.value = String(Number((settings[key] * factor).toPrecision(10)));
+    });
+    input.addEventListener('change', () => {
+      const value = input.valueAsNumber / factor;
+      edit(({ settings }) => {
+        if (settings.linkedScales && (key === 'scaleX' || key === 'scaleY')) return { scaleX: value, scaleY: value };
+        return { [key]: value };
+      });
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        input.blur();
+      }
+    });
+    return label;
+  }
+
+  function flag(key: Flag, title: string): HTMLLabelElement {
+    const label = node('label', 'plane-flag');
+    const input = node('input');
+    input.type = 'checkbox';
+    label.append(input, node('span', '', title));
+    fields.push(({ settings }) => {
+      input.checked = settings[key];
+    });
+    input.addEventListener('change', () => {
+      edit(({ settings }) =>
+        key === 'linkedScales' && input.checked
+          ? { linkedScales: true, scaleY: settings.scaleX }
+          : { [key]: input.checked },
+      );
+    });
+    return label;
+  }
+
+  function color(key: ColorField, title: string, automaticLabel: string): HTMLDivElement {
+    const row = node('div', 'plane-color');
+    const input = node('input');
+    input.type = 'color';
+    input.setAttribute('aria-label', title);
+    const automatic = button(automaticLabel, () => edit(() => ({ [key]: null })));
+    const label = node('label', '', title);
+    label.append(input);
+    row.append(label, automatic);
+    fields.push((plane) => {
+      const palette = planeColors(plane, state.board.backgroundColor ?? '#ffffff');
+      input.value =
+        plane.settings[key] ?? (key === 'axisColor' ? palette.axis : key === 'gridColor' ? palette.grid : '#ffffff');
+      automatic.setAttribute('aria-pressed', String(plane.settings[key] === null));
+    });
+    input.addEventListener('change', () => edit(() => ({ [key]: input.value })));
+    return row;
+  }
+
+  function pair(...content: HTMLElement[]): HTMLDivElement {
+    const row = node('div', 'plane-settings-pair');
+    row.append(...content);
+    return row;
+  }
+
+  function styleGroup(title: string, ...content: HTMLElement[]): HTMLElement {
+    const group = node('div', 'plane-style-group');
+    group.append(node('h3', '', title), ...content);
+    return group;
+  }
+
+  const heading = node('h2', '', 'Координатная плоскость');
+  const coordinates = node('fieldset');
+  coordinates.append(
+    pair(numberField('scaleX', 'Масштаб X'), numberField('scaleY', 'Масштаб Y')),
+    flag('linkedScales', 'Связать масштабы X и Y'),
+    pair(numberField('gridStep', 'Шаг сетки'), numberField('labelStep', 'Шаг делений')),
+    pair(flag('showGrid', 'Сетка'), flag('showAxes', 'Оси')),
+    pair(flag('showLabels', 'Числа'), flag('showArrows', 'Стрелки')),
+    node('p', 'plane-hint', 'Жесты над плоскостью сдвигают или масштабируют её сетку.'),
+  );
+  const appearance = node('fieldset');
+  appearance.append(
+    styleGroup('Оси', pair(color('axisColor', 'Цвет осей', 'Авто'), numberField('axisWidth', 'Толщина осей'))),
+    styleGroup(
+      'Сетка',
+      color('gridColor', 'Цвет сетки', 'Авто'),
+      pair(numberField('gridWidth', 'Толщина сетки'), numberField('gridOpacity', 'Непрозрачность, %', 100)),
+    ),
+    styleGroup('Фон', color('backgroundColor', 'Цвет фона КП', 'Прозрачный')),
+  );
+  const coordinateTab = node('div', 'plane-settings-tab');
+  const appearanceTab = node('div', 'plane-settings-tab');
+  const tabNames = ['coordinates', 'appearance'] as const;
+  [coordinateTab, appearanceTab].forEach((panel, i) => {
+    panel.id = `plane-${tabNames[i]}-panel`;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', `plane-${tabNames[i]}-tab`);
+  });
+  coordinateTab.append(coordinates);
+  appearanceTab.append(appearance);
+  const tabs = createTabPill({
+    tabs: tabNames.map((value, i) => ({
+      value,
+      label: i === 0 ? 'Координаты' : 'Оформление',
+      id: `plane-${value}-tab`,
+      controls: `plane-${value}-panel`,
+    })),
+    value: 'coordinates',
+    label: 'Настройки плоскости',
+    onChange: showTab,
+  });
+
+  function showTab(value: string) {
+    coordinateTab.hidden = value !== 'coordinates';
+    appearanceTab.hidden = value !== 'appearance';
+    positionMenu();
+  }
+
+  const reset = button('Сбросить', () => edit(defaultPlaneSettings));
+  reset.title = 'Восстановить стандартные параметры';
+  const lock = button('Заблокировать', () => {
+    const plane = current();
+    if (!plane) return;
+    const next = { ...plane };
+    if (plane.locked) delete next.locked;
+    else next.locked = true;
+    replace(plane, next, !!plane.locked);
+  });
+  const footer = node('div', 'plane-settings-footer');
+  footer.append(reset, lock);
+  menu.append(heading, tabs.el, coordinateTab, appearanceTab, footer);
+
+  function syncControls(force = false): void {
+    const plane = current();
+    if (!plane) {
+      close(false, true);
+      return;
+    }
+    if (plane === shownPlane && !force) return;
+    shownPlane = plane;
+    for (const apply of fields) apply(plane, force);
+    coordinates.disabled = appearance.disabled = reset.disabled = !!plane.locked;
+    lock.textContent = plane.locked ? 'Разблокировать' : 'Заблокировать';
+  }
+
+  function positionMenu(): void {
+    if (!anchor || menu.hidden) return;
+    const width = wrap.clientWidth,
+      height = wrap.clientHeight;
+    const pane = wrap.getBoundingClientRect();
+    const b = anchor.getBoundingClientRect();
+    const margin = 8,
+      gap = 5;
+    const left = Math.max(margin, Math.min(b.right - pane.left - menu.offsetWidth, width - menu.offsetWidth - margin));
+    const below = b.bottom - pane.top + gap;
+    const above = b.top - pane.top - gap;
+    const belowSpace = height - below - margin;
+    const useBelow = belowSpace >= 230 || belowSpace >= above - margin;
+    menu.style.left = `${left}px`;
+    menu.style.maxHeight = `${Math.max(30, useBelow ? belowSpace : above - margin)}px`;
+    menu.style.top = `${useBelow ? below : Math.max(margin, above - menu.offsetHeight)}px`;
+  }
+
+  function close(focus: boolean, immediate = !focus): void {
+    if (!anchor) return;
+    const trigger = anchor;
+    anchor = openId = shownPlane = undefined;
+    trigger.setAttribute('aria-expanded', 'false');
+    menu.inert = true;
+    releaseMenu('coordinatePlane');
+    closeMenu(menu, immediate);
+    if (focus) trigger.focus({ preventScroll: true });
+  }
+
+  function open(id: string, trigger: HTMLButtonElement): void {
+    if (openId === id && menuShown(menu)) {
+      close(true);
+      return;
+    }
+    close(false);
+    openId = id;
+    anchor = trigger;
+    if (!current()) {
+      close(false);
+      return;
+    }
+    claimMenu('coordinatePlane', () => close(false));
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.inert = false;
+    tabs.setValue('coordinates', { instant: true });
+    showTab('coordinates');
+    syncControls(true);
+    openMenu(menu, { from: trigger, place: positionMenu });
+    tabs.tab('coordinates')?.focus({ preventScroll: true });
+  }
+
+  function makeTrigger(id: string): HTMLButtonElement {
+    const trigger = node('button', 'plane-trigger');
+    trigger.type = 'button';
+    trigger.dataset.planeId = id;
+    trigger.setAttribute('aria-label', 'Настройки');
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', menu.id);
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.title = 'Настройки координатной плоскости';
+    trigger.innerHTML = ICONS.settings;
+    trigger.append(node('span', '', 'Настройки'));
+    trigger.addEventListener('click', () => open(id, trigger));
+    layer.append(trigger);
+    return trigger;
+  }
+
+  function layout(cam: Camera): void {
+    if (pageId !== state.pageId || projectId !== state.project.id) {
+      close(false);
+      pageId = state.pageId;
+      projectId = state.project.id;
+      elements = undefined;
+    }
+    if (elements !== state.board.elements) {
+      elements = state.board.elements;
+      planes = elements.filter((el): el is CoordinatePlaneEl => el.type === 'coordinatePlane');
+    }
+    const visible = new Set<string>();
+    const width = wrap.clientWidth,
+      height = wrap.clientHeight;
+    if (state.view === 'board' && canEdit()) {
+      for (const plane of planes) {
+        const left = (plane.x - cam.x) * cam.zoom,
+          top = (plane.y - cam.y) * cam.zoom;
+        const right = left + plane.w * cam.zoom,
+          bottom = top + plane.h * cam.zoom;
+        if (right < 0 || left >= width || bottom < 0 || top >= height || !canTouchElement(plane)) continue;
+        const trigger = triggers.get(plane.id) ?? makeTrigger(plane.id);
+        triggers.set(plane.id, trigger);
+        visible.add(plane.id);
+        const compact = right - left < 132 || width < 500;
+        trigger.classList.toggle('plane-trigger-compact', compact);
+        trigger.classList.toggle('plane-trigger-locked', !!plane.locked);
+        const buttonWidth = compact ? 38 : 108;
+        const x = Math.max(8, Math.min(width - buttonWidth - 8, right - buttonWidth - 8));
+        const y = Math.max(8, Math.min(height - 46, top + 8));
+        trigger.style.translate = `${x}px ${y}px`;
+      }
+    }
+    for (const [id, trigger] of triggers) {
+      if (visible.has(id)) continue;
+      if (anchor === trigger) close(false);
+      trigger.remove();
+      triggers.delete(id);
+    }
+    if (openId) {
+      syncControls();
+      positionMenu();
+    }
+  }
+
+  document.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (anchor && event.target instanceof Node && !menu.contains(event.target) && !anchor.contains(event.target))
+        close(false);
+    },
+    { capture: true },
+  );
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close(true);
+    }
+    event.stopPropagation();
+  });
+  onChange(() => {
+    if (openId) syncControls();
+  });
+  onBoardFrame(layout);
+}

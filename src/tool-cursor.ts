@@ -30,6 +30,7 @@ const CURSORS: Record<ToolId, string> = {
   pan: 'grab',
   text: 'text',
   handwrittenMath: 'crosshair',
+  coordinatePlane: 'crosshair',
   stikyNote: 'crosshair',
   task: 'default',
   spread: 'row-resize',

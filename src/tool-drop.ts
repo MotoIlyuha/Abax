@@ -5,6 +5,7 @@ import type { Element, PolyEl, Pt, ShapeEl, SolidKind, ToolId } from './types';
 import { STIKY_NOTE_W, STIKY_NOTE_H } from './geom';
 import { fitSolid, SOLID_CLICK_SIZE } from './solid';
 import { opacityField } from './state';
+import { createCoordinatePlane, fitPlaneFrame, PLANE_CLICK_SIZE } from './coordinate-plane';
 
 /** Минимальные экранные размеры новых фигур. */
 const SHAPE_SIZE: Record<ShapeEl['shape'], [number, number]> = {
@@ -29,7 +30,7 @@ const SOLID_TOOLS = new Set<ToolId>(['cube', 'box', 'prism', 'pyramid', 'truncPy
 
 /** Инструмент можно «выронить» на холст — на нём появляется соответствующий объект. */
 export function canDropTool(tool: ToolId): boolean {
-  return SHAPE_TOOLS.has(tool) || SOLID_TOOLS.has(tool) || tool === 'stikyNote';
+  return SHAPE_TOOLS.has(tool) || SOLID_TOOLS.has(tool) || tool === 'stikyNote' || tool === 'coordinatePlane';
 }
 
 export interface DropStyle {
@@ -51,6 +52,10 @@ export function toolDropElement(
   stikyNoteColor: string,
 ): Element | null {
   if (!canDropTool(tool)) return null;
+  if (tool === 'coordinatePlane') {
+    const { w, h } = PLANE_CLICK_SIZE;
+    return createCoordinatePlane(id, fitPlaneFrame(at.x - w / 2, at.y - h / 2, at.x + w / 2, at.y + h / 2));
+  }
   if (tool === 'stikyNote') {
     return {
       id, type: 'stikyNote',

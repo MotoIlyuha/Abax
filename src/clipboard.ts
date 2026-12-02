@@ -54,7 +54,7 @@ function readSystem(data?: DataTransfer | null): Clip | null {
     if (!Array.isArray(p.elements) || p.elements.length === 0) return null;
     if (!p.elements.every(e => e && typeof e.type === 'string')) return null;
     const elements = p.elements.flatMap(el => {
-      if (el.type !== 'math' && el.type !== 'reactionStamp') return [el];
+      if (el.type !== 'math' && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane') return [el];
       const clean = sanitizeElement(el);
       return clean ? [clean] : [];
     });

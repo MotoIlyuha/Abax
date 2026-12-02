@@ -1,4 +1,5 @@
 import { fontFamily, listMarker } from './text-layout-style';
+import { fitPlaneFrame, mathToBoard, resizeCoordinatePlane } from './coordinate-plane';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
@@ -296,6 +297,7 @@ export function elementAABB(el: Element): AABB {
     }
     case 'table':
       return { x0: el.x, y0: el.y, x1: el.x + el.columns.reduce((n, b) => n + b.size, 0), y1: el.y + el.rows.reduce((n, b) => n + b.size, 0) };
+    case 'coordinatePlane':
     case 'stikyNote':
     case 'task':
       return { x0: el.x, y0: el.y, x1: el.x + el.w, y1: el.y + el.h };
@@ -443,6 +445,7 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
       const box = elementAABB(el);
       return x >= box.x0 - tol && x <= box.x1 + tol && y >= box.y0 - tol && y <= box.y1 + tol;
     }
+    case 'coordinatePlane':
     case 'stikyNote':
     case 'task':
       return x >= el.x - tol && x <= el.x + el.w + tol && y >= el.y - tol && y <= el.y + el.h + tol;
@@ -569,6 +572,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
       }
       return out;
     }
+    case 'coordinatePlane':
     case 'table': return el.locked ? [] : boxHandles(elementAABB(el), zoom, 0);
     case 'stikyNote':
     case 'task': {
@@ -751,6 +755,10 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
     if (h.dx < 0) { const x = Math.min(pt.x, right - 24); return { ...el, x, w: right - x }; }
     return { ...el, w: Math.max(24, pt.x - el.x) };
   }
+  if (el.type === 'coordinatePlane' && h.kind === 'resize' && !el.locked) {
+    const box = resizeBox(elementAABB(el), h, pt, mods);
+    return resizeCoordinatePlane(el, fitPlaneFrame(box.x0, box.y0, box.x1, box.y1), mathToBoard(el, { x: 0, y: 0 }));
+  }
   if (el.type === 'table' && h.kind === 'resize') {
     const box = elementAABB(el);
     return scaleElement(el, box, resizeBox(box, h, pt, mods));
@@ -844,6 +852,12 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
     case 'table': {
       return { ...el, x: mx(el.x), y: my(el.y), rows: el.rows.map(b => ({ ...b, size: b.size * sy })), columns: el.columns.map(b => ({ ...b, size: b.size * sx })) };
     }
+    case 'coordinatePlane': {
+      if (el.locked) return el;
+      const left = mx(el.x), top = my(el.y);
+      const frame = fitPlaneFrame(left, top, mx(el.x + el.w), my(el.y + el.h));
+      return resizeCoordinatePlane(el, frame, mathToBoard(el, { x: 0, y: 0 }));
+    }
     case 'stikyNote':
     case 'reactionStamp':
     case 'task': {
@@ -897,6 +911,10 @@ export function removePolyNode(el: PolyEl, i: number): PolyEl | null {
 export function translateElement(el: Element, dx: number, dy: number): Element {
   if (el.type === 'stroke' || el.type === 'poly') {
     return { ...el, pts: el.pts.map(p => ({ x: p.x + dx, y: p.y + dy, p: p.p })) };
+  }
+  if (el.type === 'coordinatePlane') {
+    const x = el.x + dx, y = el.y + dy;
+    return { ...el, ...fitPlaneFrame(x, y, x + el.w, y + el.h), w: el.w, h: el.h };
   }
   return { ...el, x: el.x + dx, y: el.y + dy };
 }

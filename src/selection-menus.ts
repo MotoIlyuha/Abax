@@ -2866,8 +2866,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const hasInk = selEls.some(
       (e) => e.type === 'stroke' || e.type === 'shape' || e.type === 'poly' || e.type === 'solid' || e.type === 'image',
     );
-    // у задания нет ни цвета, ни толщины: кнопка «Цвет» ничего бы не делала
-    if (editingNewText() || editing?.target === 'stikyNote' || !selEls.every((e) => e.type === 'task')) {
+    // У КП собственное меню оформления, у задания нет настроек цвета.
+    if (
+      editingNewText() ||
+      editing?.target === 'stikyNote' ||
+      !selEls.every((e) => e.type === 'task' || e.type === 'coordinatePlane')
+    ) {
       const title =
         selEls.length > 0 && selEls.every((e) => e.type === 'image')
           ? 'Рамка и скругление'

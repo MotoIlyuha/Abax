@@ -10,7 +10,7 @@ export type SolidKind =
 
 export type ToolId =
   | 'select' | 'pen' | 'highlighter' | 'eraser' | 'partEraser' | 'pan'
-  | 'table' | 'text' | 'handwrittenMath' | 'stikyNote' | 'task' | 'comment' | 'reactionStamp' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
+  | 'table' | 'text' | 'handwrittenMath' | 'coordinatePlane' | 'stikyNote' | 'task' | 'comment' | 'reactionStamp' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
   | PointerKind
   | SolidKind;
 
@@ -146,6 +146,36 @@ export interface MathEl extends BaseEl {
   inkWidth?: number;
 }
 
+export interface CoordinatePlaneSettings {
+  /** Начало в единицах холста от левого верхнего угла рамки. */
+  originX: number;
+  originY: number;
+  /** Сколько единиц холста соответствует единице математической оси. */
+  scaleX: number;
+  scaleY: number;
+  linkedScales: boolean;
+  gridStep: number;
+  labelStep: number;
+  showGrid: boolean;
+  showAxes: boolean;
+  showLabels: boolean;
+  showArrows: boolean;
+  /** null для линий означает автоматический цвет, для фона — прозрачный. */
+  axisColor: string | null;
+  axisWidth: number;
+  gridColor: string | null;
+  gridWidth: number;
+  gridOpacity: number;
+  backgroundColor: string | null;
+}
+
+export interface CoordinatePlaneEl extends BaseEl {
+  type: 'coordinatePlane';
+  x: number; y: number; w: number; h: number;
+  settings: CoordinatePlaneSettings;
+  locked?: boolean;
+}
+
 export interface StikyNoteEl extends BaseEl, TextLayoutStyle {
   runs?: TextRun[];
   type: 'stikyNote';
@@ -266,7 +296,7 @@ export interface ReactionStampEl extends BaseEl {
   authorAvatar?: string;
 }
 
-export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl | ReactionStampEl) & {
+export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | CoordinatePlaneEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl | ReactionStampEl) & {
   /** Закрепление относительно обычных слоёв. */
   layerPin?: 'top' | 'bottom';
 };
