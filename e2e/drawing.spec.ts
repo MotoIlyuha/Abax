@@ -1,5 +1,7 @@
 import { expect, test } from './fixtures';
 
+test.use({ toolbarPresets: 3 });
+
 test.describe('новый пользователь', () => {
   test.use({ initialTool: null });
 
@@ -128,7 +130,7 @@ test.describe('фигуры', () => {
   test('прямоугольник через панель «Фигуры»', async ({ board, page }) => {
     await board.groupTool('shapes', 'rect');
     await expect(page.locator('#btn-shapes')).toHaveClass(/active/);
-    await expect(page.locator('#ctx-layer .ctx-panel')).toHaveCount(0); // панель закрылась после выбора
+    await expect(page.locator('#ctx-layer .ctx-panel[data-kind="shapes"]')).toBeVisible();
     await board.drag([{ x: 600, y: 500 }, { x: 400, y: 300 }]); // протягивание в обратную сторону
     const [r] = await board.elements();
     expect(r).toMatchObject({ type: 'shape', shape: 'rect', x: 400, y: 300, w: 200, h: 200, width: 4 * 1.3 });
@@ -429,7 +431,9 @@ test.describe('текст и липкие стикеры', () => {
     await board.tool('n');
     const panel = page.locator('.ctx-panel[data-kind="stikyNote"]');
     await expect(panel).toBeVisible();
-    const grip = (await panel.locator('.ctx-grip').boundingBox())!;
+    const handle = panel.locator('.panel-grip');
+    if (await handle.evaluate(el => el.classList.contains('shows-title'))) await handle.click();
+    const grip = (await handle.boundingBox())!;
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
     await page.mouse.move(grip.x + 640, grip.y + 180, { steps: 8 });
@@ -556,7 +560,7 @@ test.describe('указка', () => {
   test('лазер: красный по умолчанию, цвет меняется, а след рисуется только при нажатии', async ({ board, page }) => {
     await board.groupTool('pointer', 'laser');
     expect((await board.state()).style.color).toBe('#ff2d2d');
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await expect(page.locator('.ctx-panel[data-kind="style"] .ctx-width')).toHaveCount(0); // толщины у указки нет
     await page.locator('.ctx-panel[data-kind="style"] .ctx-swatches:not(.custom) .ctx-swatch').nth(3).click();
     const color = (await board.state()).style.color;

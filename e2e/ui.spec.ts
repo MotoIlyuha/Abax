@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import { byTip, expect, test } from './fixtures';
 
+test.use({ toolbarPresets: 3 });
+
 /** PNG заданного размера, нарисованный самим браузером. */
 async function makePng(page: Page, w: number, h: number): Promise<Buffer> {
   const b64 = await page.evaluate(([w, h]) => {
@@ -16,10 +18,10 @@ async function makePng(page: Page, w: number, h: number): Promise<Buffer> {
 
 test.describe('панель цвета и толщины', () => {
   test('цвет из палитры становится текущим и сохраняется', async ({ board, page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     await expect(panel).toBeVisible();
-    await expect(page.locator('#btn-style')).toHaveClass(/active/);
+    await expect(page.locator('#toolbar [data-ctx="style"]')).toHaveClass(/active/);
     await panel.locator('.ctx-swatches:not(.custom) .ctx-swatch[data-c="#ff6464"]').click();
     expect((await board.state()).style.color).toBe('#ff6464');
     await expect(panel.locator('.ctx-swatch[data-c="#ff6464"]').first()).toHaveClass(/active/);
@@ -33,7 +35,7 @@ test.describe('панель цвета и толщины', () => {
   });
 
   test('контекстное меню добавляет и убирает цвет из моих цветов', async ({ page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     const color = '#ff6464';
     await panel.locator(`.ctx-swatches:not(.custom) [data-c="${color}"]`).click({ button: 'right' });
@@ -45,7 +47,7 @@ test.describe('панель цвета и толщины', () => {
   });
 
   test('перетаскивание в «Мои цвета»: круглые приёмники синеют над зоной', async ({ board, page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     const hints = panel.locator('.ctx-drop-hint');
     const hint = hints.first();
@@ -70,7 +72,7 @@ test.describe('панель цвета и толщины', () => {
 
   test('полный ряд показывает места только во время перетаскивания', async ({ page }) => {
     await page.evaluate(() => localStorage.setItem('doska.customColors', JSON.stringify(['#111111', '#222222', '#333333', '#444444'])));
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     const row = panel.locator('.ctx-drop-row');
     const swatch = panel.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]');
@@ -84,7 +86,7 @@ test.describe('панель цвета и толщины', () => {
   });
 
   test('пипетка в «Добавить цвет»: превью следует за курсором, щелчок добавляет цвет, Esc отменяет', async ({ board, page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     // цели пипетки — свои блоки в углах окна («Все цвета» при открытом пикере свёрнуты)
     await page.evaluate(() => {
@@ -155,7 +157,7 @@ test.describe('панель цвета и толщины', () => {
   test('у инструментов без цвета выбора цвета на панели нет', async ({ board, page }) => {
     const styleGroup = page.locator('#toolbar .style-group');
     await expect(styleGroup).toBeVisible();
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await expect(page.locator('.ctx-panel[data-kind="style"]')).toBeVisible();
     for (const key of ['v', 'h', 'e', 'x', 'n']) {
       await board.tool(key);
@@ -179,7 +181,7 @@ test.describe('панель цвета и толщины', () => {
   });
 
   test('слайдер толщины', async ({ board, page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     // панель выплывает: меряем после анимации появления
     await board.settled();
     const track = page.locator('.ctx-panel[data-kind="style"] .qs-track');
@@ -236,7 +238,7 @@ test.describe('панель цвета и толщины', () => {
   });
 
   test('свой цвет: пикер, hex и «Мои цвета»', async ({ board, page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     await panel.locator('.ctx-add-color').click();
     await expect(panel.locator('.ctx-add-color')).toHaveText('Готово');
@@ -271,14 +273,14 @@ test.describe('панель цвета и толщины', () => {
 
   test('панель закрывается кликом мимо и Esc, повторным кликом по кнопке', async ({ page }) => {
     const panel = page.locator('.ctx-panel[data-kind="style"]');
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await expect(panel).toBeVisible();
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await expect(panel).toHaveCount(0);
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await page.mouse.click(900, 500);
     await expect(panel).toHaveCount(0);
   });
@@ -308,31 +310,31 @@ test.describe('панель цвета и толщины', () => {
     const box = (await group.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 6);
     const panel = page.locator('.ctx-panel[data-kind="shapes"]');
     await expect(panel).toBeVisible();
     // панель вытягивается из кнопки: кнопки встают на места, когда вытягивание закончилось
     await expect.poll(() => panel.evaluate(el => (el as HTMLElement).style.transform)).toBe('');
     const target = (await panel.locator('[data-shape="ellipse"]').boundingBox())!;
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 5 });
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
     await expect(panel.locator('[data-shape="ellipse"]')).toHaveClass(/gesture-hover/);
     await expect(page.locator('#tooltip')).toBeVisible();
     await expect(page.locator('#tooltip')).toContainText('Эллипс');
     expect(await page.evaluate(() => (window as unknown as { vibrations: number[] }).vibrations)).toContain(10);
     await page.mouse.up();
     expect((await board.state()).tool).toBe('ellipse');
-    await expect(panel).toHaveCount(0);
-    await expect(page.locator('#tooltip')).toBeHidden();
-    await group.click();
     await expect(panel).toBeVisible();
+    await expect(page.locator('#tooltip')).toBeHidden();
   });
 
   test('откреплённая панель остаётся на доске, возвращается кнопкой-булавкой', async ({ board, page }) => {
     await page.locator('#btn-shapes').click();
     const panel = page.locator('.ctx-panel[data-kind="shapes"]');
-    const grip = panel.locator('.ctx-grip');
+    const grip = panel.locator('.panel-grip');
     await board.settled();
     // панель вытягивается из кнопки: ручку берём, когда она встала на место
     await expect.poll(() => panel.evaluate(el => (el as HTMLElement).style.transform)).toBe('');
+    if (await grip.evaluate(el => el.classList.contains('shows-title'))) await grip.click();
     const g = (await grip.boundingBox())!;
     await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
     await page.mouse.down();
@@ -349,23 +351,24 @@ test.describe('панель цвета и толщины', () => {
 
     // рядом можно открыть пристыкованную панель другого вида (эллипс выделен — включено выделение, берём перо)
     await board.tool('p');
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await expect(page.locator('#ctx-layer .ctx-panel')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(page.locator('#ctx-layer .ctx-panel')).toHaveCount(1);
 
-    await panel.locator('.ctx-pin').click();
+    await panel.locator('.panel-grip').click();
     await expect(panel).not.toHaveClass(/detached/);
     await page.locator('#btn-shapes').click();
     await page.locator('#btn-shapes').click();
     const p2 = page.locator('.ctx-panel[data-kind="shapes"]');
-    await p2.locator('.ctx-grip').hover();
+    if (await p2.locator('.panel-grip').evaluate(el => el.classList.contains('shows-title'))) await p2.locator('.panel-grip').click();
+    await p2.locator('.panel-grip').hover();
     await board.settled();
-    const g2 = (await p2.locator('.ctx-grip').boundingBox())!;
+    const g2 = (await p2.locator('.panel-grip').boundingBox())!;
     await page.mouse.down();
     await page.mouse.move(g2.x + 300, g2.y + 100, { steps: 5 });
     await page.mouse.up();
-    await p2.locator('.ctx-pin').click();
+    await p2.locator('.panel-grip').click();
     await page.locator('#btn-shapes').click();
     await expect(page.locator('#ctx-layer .ctx-panel')).toHaveCount(0);
   });
@@ -533,7 +536,7 @@ test.describe('настройки доски', () => {
   test('панели плавно появляются, анимацию можно выключить', async ({ board, page }) => {
     const anim = (sel: string) => page.locator(sel).evaluate(e => getComputedStyle(e).animationName);
     await board.tool('p');
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     expect(await anim('.ctx-panel[data-kind="style"]')).toBe('ui-pop');
     await page.keyboard.press('Escape');
     await page.locator('#btn-settings').dispatchEvent('click');
@@ -556,7 +559,7 @@ test.describe('настройки доски', () => {
     expect(await anim('#settings-popover')).toBe('none');
     await page.keyboard.press('Escape');
     await board.tool('p'); // у выделения выбора цвета на панели нет
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     expect(await anim('.ctx-panel[data-kind="style"]')).toBe('none');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+Comma');
@@ -837,18 +840,18 @@ test.describe('адаптивная шапка', () => {
     await expect.poll(fit).toBe('fit-export fit-import fit-share fit-undo');
     await expect(page.locator('#btn-share .share-icon')).toBeVisible();
     await expect(page.locator('#btn-share .share-text')).toBeHidden();
-    // отмена и повтор — под панелью инструментов, одна над другой
+    // Отмена и повтор находятся в островке перед кнопкой «Инструменты».
     await expect.poll(() => page.evaluate(() => {
       const rect = (id: string) => document.getElementById(id)!.getBoundingClientRect();
-      const toolbar = rect('toolbar');
-      const undo = rect('btn-undo');
-      const redo = rect('btn-redo');
+      const more = rect('btn-more-tools');
+      const undo = document.querySelector('[data-history="undo"]')!.getBoundingClientRect();
+      const redo = document.querySelector('[data-history="redo"]')!.getBoundingClientRect();
       return {
-        belowToolbar: undo.top > toolbar.bottom,
+        beforeMore: redo.bottom < more.top,
         stacked: redo.top > undo.bottom - 1,
         aligned: Math.abs(undo.x + undo.width / 2 - redo.x - redo.width / 2) < 1,
       };
-    })).toEqual({ belowToolbar: true, stacked: true, aligned: true });
+    })).toEqual({ beforeMore: true, stacked: true, aligned: true });
     expect(await page.locator('#topbar').evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
 
     await page.setViewportSize({ width: 1280, height: 800 });

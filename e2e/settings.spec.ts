@@ -332,7 +332,7 @@ test.describe('настройка панели инструментов', () => 
     await expect(page.locator('#toolbar .tool[data-tool="pen"]')).toHaveCount(0);
     await btn.click();
     const panel = page.locator('.ctx-panel[data-kind="shapes"]');
-    await expect(panel.locator('.ctx-title')).toHaveText('Рисование');
+    await expect(panel.locator('.panel-grip span')).toHaveText('Рисование');
     await panel.locator('[data-shape="highlighter"]').click();
     expect((await board.state()).tool).toBe('highlighter');
     await expect(btn).toHaveClass(/active/);
@@ -347,7 +347,8 @@ test.describe('настройка панели инструментов', () => 
     await expect(editor(page).locator('.tbe-group', { hasText: 'Пишем' })).toHaveCount(1);
 
     // разгруппировать — инструменты встают на место группы
-    await editor(page).locator('.tbe-group', { hasText: 'Пишем' }).locator('.tbe-ungroup').click();
+    await editor(page).locator('.tbe-group', { hasText: 'Пишем' }).getByRole('button', { name: 'Настроить' }).click();
+    await editor(page).getByRole('button', { name: 'Разгруппировать' }).click();
     await expect(editor(page).locator('.tbe-group', { hasText: 'Пишем' })).toHaveCount(0);
     expect((await toolbarOrder(page)).slice(0, 5)).toEqual(['select', 'pen', 'eraser', 'highlighter', 'partEraser']);
   });

@@ -148,36 +148,12 @@ function measure(): FitInput | null {
   return { available: Math.max(0, bar.clientWidth - reserve), gap, sideGap, items, right: rightFull, shareShrink };
 }
 
-/** Плашка «Отменить / Повторить» под панелью инструментов (для любой стороны панели). */
-function placeUndoDock(): void {
-  const group = document.querySelector<HTMLElement>('.undo-group');
-  const toolbar = document.getElementById('toolbar');
-  if (!group || !document.body.classList.contains('fit-undo')) return;
-  const w = group.offsetWidth;
-  const h = group.offsetHeight;
-  const root = document.documentElement.style;
-  const r = toolbar && toolbar.offsetWidth ? toolbar.getBoundingClientRect() : null;
-  let x = 12;
-  let y = 72;
-  if (r) {
-    const pos = toolbar!.dataset.pos ?? 'left';
-    if (pos === 'bottom') { x = r.left - 12 - w; y = r.bottom - h; }
-    else if (pos === 'top') { x = r.left; y = r.bottom + 12; }
-    else { x = r.left + (r.width - w) / 2; y = r.bottom + 12; } // слева и справа — по центру под панелью
-  }
-  x = Math.max(8, Math.min(x, window.innerWidth - w - 8));
-  y = Math.max(8, Math.min(y, window.innerHeight - h - 8));
-  root.setProperty('--undo-dock-x', `${Math.round(x)}px`);
-  root.setProperty('--undo-dock-y', `${Math.round(y)}px`);
-}
-
 /** Пересчитать шапку сейчас. */
 export function refitTopbar(): void {
   const input = measure();
   if (!input) return;
   const next = fitState(input);
   LEVEL_CLASSES.forEach((cls, i) => document.body.classList.toggle(cls, i < next.level));
-  placeUndoDock();
   const changed = next.level !== current.level || [...next.noRoom].join() !== [...current.noRoom].join();
   current = next;
   // замер и применение сами меняют классы body: эти записи — не повод для нового пересчёта

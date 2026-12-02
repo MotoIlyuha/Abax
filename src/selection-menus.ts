@@ -24,6 +24,7 @@ import {
   state,
   update,
   setTool,
+  presetKind,
   setStyleColor,
   setStyleWidth,
   setStyleOpacity,
@@ -53,7 +54,7 @@ import {
 } from './state';
 import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { RichTextEditor } from './rich-text-editor';
-import type { StylePatch, StyleValue } from './state';
+import type { StylePatch } from './state';
 import { mathPicture, requestRender } from './renderer';
 import { hasBaseSides, SIDES_MAX, SIDES_MIN, solidSides } from './solid';
 import {
@@ -81,6 +82,10 @@ import { editKeyboardMath } from './math/keyboard';
 import { canTouchElement } from './state';
 import { collabActive } from './collab';
 import { type ToolbarGroup, toolDef, toolTip } from './toolbar';
+import { createToolbarGroupGrid } from './toolbar-group-grid';
+import { createToolbarPresets, styleIndicator, WIDTH_MIN, WIDTH_MAX } from './toolbar-presets';
+import { bindSeriesHold, SERIES_HINT, setStickyTool, supportsSeries } from './sticky-tool';
+import { createPanelGrip, placeFloatingPanel } from './panel-grip';
 import { canDropTool } from './tool-drop';
 import { settingsDialogOpen } from './settings-dialog';
 import { macKeys } from './hotkeys';
@@ -93,18 +98,7 @@ import { copyBoardLink, currentBoardLink } from './link-view-ui';
 import { attachSelection, selectionAttachBlock } from './chat-attach';
 import { chatAvailable, chatCanWrite, openChat } from './collab-chat';
 import { isTeacher } from './task-overlay';
-import {
-  ALIGN_ICONS,
-  FONT_ICON,
-  GRIP_ICON,
-  ICONS,
-  OPACITY_ICON,
-  PIN_ICON,
-  SLIDER_TRACK_ICON,
-  VALIGN_ICONS,
-  WIDTH_ICON,
-  svg,
-} from './icons';
+import { ALIGN_ICONS, FONT_ICON, ICONS, OPACITY_ICON, SLIDER_TRACK_ICON, VALIGN_ICONS, WIDTH_ICON, svg } from './icons';
 
 export interface ToolDropOptions {
   activate?: boolean;
@@ -1018,6 +1012,9 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     baseHeight: number;
     /** Панель перетащена за ручку: стоит, где оставили, и не закрывается кликом мимо. */
     detached: boolean;
+    parentGroup?: string;
+    usedActiveTool?: boolean;
+    presetKey?: string;
     colorTabs?: { component: TabPill; key: string };
     textTabs?: TabPill;
   }
@@ -1034,7 +1031,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   }
 
   function dockedPanel(): CtxPanel | undefined {
-    return ctxPanels.find((cp) => !cp.detached);
+    return ctxPanels.find((cp) => !cp.detached && cp.parentGroup) ?? ctxPanels.find((cp) => !cp.detached);
   }
 
   function panelOf(kind: CtxKind): CtxPanel | undefined {
@@ -1047,6 +1044,9 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const i = ctxPanels.indexOf(cp);
     if (i < 0) return;
     ctxPanels.splice(i, 1);
+    for (const child of [...ctxPanels]) {
+      if (child.parentGroup === cp.kind && !child.detached) closePanel(child);
+    }
     cp.colorTabs?.component.dispose();
     cp.textTabs?.dispose();
     if (cp.kind === 'font') qmFrozen = null;
@@ -1072,7 +1072,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (d) closePanel(d);
   }
 
-  function openCtxPanel(kind: CtxKind, source: CtxSource): void {
+  function openCtxPanel(kind: CtxKind, source: CtxSource, parentGroup?: string): void {
     if (kind === 'style') {
       styleColorTab = tableStyleSelection(source)
         ? 'fill'
@@ -1082,7 +1082,9 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       textColorMode = 'text';
     }
     // пристыкованное место одно, а вид панели не дублируется
-    closeCtxPanel();
+    for (const existing of [...ctxPanels]) {
+      if (!existing.detached && existing.kind !== parentGroup) closePanel(existing);
+    }
     const same = panelOf(kind);
     if (same) closePanel(same);
     if (kind === 'format' || kind === 'list') {
@@ -1096,7 +1098,15 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     el.style.zIndex = String(++ctxZ);
     // откуда выплывает при появлении: от панели инструментов или из-под меню выделения
     el.dataset.from = source === 'quick' ? 'quick' : toolbarSide();
-    const cp: CtxPanel = { el, kind, source, baseHeight: 0, detached: false };
+    const cp: CtxPanel = {
+      el,
+      kind,
+      source,
+      baseHeight: 0,
+      detached: false,
+      parentGroup,
+      presetKey: kind === 'style' ? currentPresetKey() : undefined,
+    };
     ctxPanels.push(cp);
     el.addEventListener(
       'pointerdown',
@@ -1107,12 +1117,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     );
     ctxLayerEl().appendChild(el);
     buildPanelBody(cp);
+    el.prepend(buildCtxBar(cp));
     if (kind === 'format' || kind === 'list') {
       const anchor = ctxAnchor(cp);
       if (anchor) animateFormatPanel(cp, anchor);
       else closePanel(cp);
     } else {
-      el.appendChild(buildCtxBar(cp));
       positionCtxPanel(cp);
     }
     syncCtxButtons();
@@ -1147,68 +1157,42 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   /** Возвращает откреплённую панель к её кнопке-вызову, вытесняя пристыкованную там сейчас. */
   function dockCtxPanel(cp: CtxPanel): void {
-    closeCtxPanel();
+    if (cp.parentGroup && !panelOf(cp.parentGroup)) {
+      closePanel(cp);
+      return;
+    }
+    for (const existing of [...ctxPanels]) {
+      if (!existing.detached && existing !== cp && existing.kind !== cp.parentGroup) closePanel(existing);
+    }
     setCtxDetached(cp, false);
     cp.baseHeight = 0;
     positionCtxPanel(cp);
   }
 
-  /** Правый верхний угол: ручка перетаскивания, у откреплённой — ещё pin к кнопке-вызову. */
   function buildCtxBar(cp: CtxPanel): HTMLElement {
-    const bar = document.createElement('div');
-    bar.className = 'ctx-bar';
-    const pin = document.createElement('button');
-    pin.className = 'ctx-pin';
-    pin.title = cp.source === 'quick' ? 'Вернуть под меню выделения' : 'Вернуть к панели инструментов';
-    pin.innerHTML = PIN_ICON;
-    pin.addEventListener('click', () => dockCtxPanel(cp));
-    const grip = document.createElement('div');
-    grip.className = 'ctx-grip';
-    grip.title = 'Перетащить';
-    grip.innerHTML = GRIP_ICON;
-    grip.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      const p = cp.el;
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const left0 = p.offsetLeft;
-      const top0 = p.offsetTop;
-      let moved = false;
-      try {
-        grip.setPointerCapture(e.pointerId);
-      } catch {
-        /* синтетический pointer */
-      }
-      const onMove = (ev: PointerEvent) => {
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-        // мелкое дрожание при клике — ещё не перенос
-        if (!moved && Math.hypot(dx, dy) < 3) return;
-        moved = true;
+    const titles: Record<string, string> = {
+      style: 'Цвет и толщина',
+      stikyNote: 'Стикеры',
+      font: 'Размер текста',
+      align: 'Выравнивание текста',
+      format: 'Оформление текста',
+      list: 'Список',
+    };
+    return createPanelGrip({
+      panel: cp.el,
+      title: (isGroupPanel(cp) ? toolbarGroup(cp.kind)?.name : titles[cp.kind]) ?? '',
+      detached: () => cp.detached,
+      move: (left, top) => {
         if (!cp.detached) setCtxDetached(cp, true);
-        placeDetached(cp, left0 + dx, top0 + dy);
-      };
-      const onUp = () => {
-        grip.removeEventListener('pointermove', onMove);
-        grip.removeEventListener('pointerup', onUp);
-        grip.removeEventListener('pointercancel', onUp);
-      };
-      grip.addEventListener('pointermove', onMove);
-      grip.addEventListener('pointerup', onUp);
-      grip.addEventListener('pointercancel', onUp);
+        placeDetached(cp, left, top);
+        for (const child of ctxPanels) if (child.parentGroup === cp.kind && !child.detached) positionCtxPanel(child);
+      },
+      dock: () => dockCtxPanel(cp),
     });
-    bar.append(pin, grip);
-    return bar;
   }
 
-  /** Ставит открепленную панель в точку, не выпуская её за пределы холста. */
   function placeDetached(cp: CtxPanel, left: number, top: number): void {
-    const p = cp.el;
-    const wrap = document.getElementById('canvas-wrap')!;
-    const margin = 8;
-    p.style.maxHeight = `${wrap.clientHeight - margin * 2}px`;
-    p.style.left = `${Math.max(margin, Math.min(left, wrap.clientWidth - p.offsetWidth - margin))}px`;
-    p.style.top = `${Math.max(margin, Math.min(top, wrap.clientHeight - p.offsetHeight - margin))}px`;
+    placeFloatingPanel(cp.el, document.getElementById('canvas-wrap')!, left, top);
   }
 
   function toggleStylePanel(source: CtxSource): void {
@@ -1222,9 +1206,39 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   }
 
   /** Кнопка-вызов подсвечена, пока её панель открыта. */
+  function currentPresetKey(): string {
+    const kind = presetKind(state.tool);
+    return kind + ':' + state.presets[kind].active;
+  }
+
+  const { renderPresets, presetTool, syncPresetGroup } = createToolbarPresets(toolbarGroup, (groupId) => {
+    const current = panelOf('style');
+    if (current && current.source === 'toolbar' && current.parentGroup === groupId) closePanel(current);
+    else openCtxPanel('style', 'toolbar', groupId);
+  });
+
+  function syncPresetButtons(): void {
+    for (const container of document.querySelectorAll<HTMLElement>('#toolbar .style-group, #ctx-layer .style-group')) {
+      syncPresetGroup(container);
+    }
+    const style = panelOf('style');
+    if (style?.source === 'toolbar') {
+      const key = currentPresetKey();
+      const tool = presetTool(style.parentGroup);
+      if (!style.detached && (!tool || tool !== state.tool || !ctxAnchor(style))) closePanel(style);
+      else if (tool === state.tool && style.presetKey !== key) {
+        style.presetKey = key;
+        rebuildPanel(style);
+      }
+    }
+    syncCtxButtons();
+  }
+
   function syncCtxButtons(): void {
-    for (const b of document.querySelectorAll('#toolbar .style-btn')) {
-      b.classList.toggle('active', b.hasAttribute('data-ctx') && ctxOpenFrom('style', 'toolbar'));
+    const style = panelOf('style');
+    const styleAnchor = style?.source === 'toolbar' ? ctxAnchor(style) : null;
+    for (const b of document.querySelectorAll('#toolbar .style-btn, #ctx-layer .style-btn')) {
+      b.classList.toggle('active', b === styleAnchor);
     }
     quickMenuEl().querySelector('[data-ctx="style"]')?.classList.toggle('active', ctxOpenFrom('style', 'quick'));
     const list = quickMenuEl().querySelector('[data-ctx="list"]');
@@ -1237,8 +1251,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   /** Элемент, вызвавший панель (кнопка тулбара или плавающего меню). */
   function ctxAnchor(cp: CtxPanel): HTMLElement | null {
-    const host = cp.source === 'quick' ? quickMenuEl() : document.getElementById('toolbar')!;
-    if (host.hidden) return null;
+    const host = cp.parentGroup
+      ? panelOf(cp.parentGroup)?.el
+      : cp.source === 'quick'
+        ? quickMenuEl()
+        : document.getElementById('toolbar');
+    if (!host || host.hidden) return null;
     const own = host.querySelector<HTMLElement>(`[data-ctx="${cp.kind}"]`);
     // липкий стикер, убранный в группу, показывает цвета у кнопки этой группы
     if (!own && cp.kind === 'stikyNote' && cp.source === 'toolbar')
@@ -1248,7 +1266,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   /** Пристыкованную панель держим у её кнопки (без кнопки — закрываем), откреплённые — в пределах холста. */
   function positionCtxPanels(includeDetached = false): void {
-    for (const cp of [...ctxPanels]) {
+    const ordered = [...ctxPanels].sort((a, b) => Number(!!a.parentGroup) - Number(!!b.parentGroup));
+    for (const cp of ordered) {
       if (!cp.detached || includeDetached) positionCtxPanel(cp);
     }
   }
@@ -1260,6 +1279,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       placeDetached(cp, p.offsetLeft, p.offsetTop);
       return;
     }
+    p.style.maxWidth = '';
     const ar = ctxAnchor(cp)?.getBoundingClientRect();
     if (!ar || ar.width === 0) {
       closePanel(cp);
@@ -1276,14 +1296,20 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const w = p.offsetWidth;
     const ax = ar.left + ar.width / 2 - wr.left;
     const ay = ar.top + ar.height / 2 - wr.top;
+    const topbar = document.getElementById('topbar')?.getBoundingClientRect();
+    const bottomBar = document.getElementById('bottombar')?.getBoundingClientRect();
+    const topEdge = Math.max(margin, (topbar?.bottom ?? wr.top) - wr.top + margin);
+    const bottomEdge = bottomBar?.height
+      ? Math.min(wr.height - margin, bottomBar.top - wr.top - margin)
+      : wr.height - margin;
     let left = ax - w / 2;
     let top: number;
     let maxH: number;
     if (cp.source === 'quick') {
       // как в Miro: сразу под плавающим меню, по центру кнопки; не влезает — над меню
       const qr = quickMenuEl().getBoundingClientRect();
-      const below = wr.bottom - qr.bottom - gap - margin;
-      const above = qr.top - wr.top - gap - margin;
+      const below = wr.top + bottomEdge - qr.bottom - gap;
+      const above = qr.top - wr.top - gap - topEdge;
       // небольшие панели оформления текста — над меню, если влезают: не закрывают набираемый текст
       const preferAbove =
         (cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format' || cp.kind === 'list') && above >= natural;
@@ -1296,67 +1322,96 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       }
     } else {
       // центр панели — на уровне кнопки инструмента
-      const tr = document.getElementById('toolbar')!.getBoundingClientRect();
+      const tr =
+        (cp.parentGroup ? panelOf(cp.parentGroup)?.el : null)?.getBoundingClientRect() ??
+        document.getElementById('toolbar')!.getBoundingClientRect();
       const pos = toolbarSide();
       if (pos === 'left' || pos === 'right') {
-        maxH = wr.height - margin * 2;
+        maxH = bottomEdge - topEdge;
         left = pos === 'left' ? tr.right - wr.left + gap : tr.left - wr.left - w - gap;
         top = ay - Math.min(cp.baseHeight, maxH) / 2;
+        if (cp.parentGroup && (left < margin || left + w > wr.width - margin)) {
+          const alternate = pos === 'left' ? tr.left - wr.left - w - gap : tr.right - wr.left + gap;
+          if (alternate >= margin && alternate + w <= wr.width - margin) left = alternate;
+          else {
+            left = ax - w / 2;
+            const above = tr.top - wr.top - gap - topEdge;
+            const below = wr.top + bottomEdge - tr.bottom - gap;
+            maxH = Math.max(above, below);
+            top = below >= above ? tr.bottom - wr.top + gap : tr.top - wr.top - gap - Math.min(natural, maxH);
+          }
+        }
       } else if (pos === 'top') {
-        maxH = wr.bottom - tr.bottom - gap - margin;
+        maxH = wr.top + bottomEdge - tr.bottom - gap;
         top = tr.bottom - wr.top + gap;
       } else {
-        maxH = tr.top - wr.top - gap - margin;
+        maxH = tr.top - wr.top - gap - topEdge;
         top = tr.top - wr.top - gap - Math.min(natural, maxH);
       }
     }
-    maxH = Math.max(120, maxH);
+    maxH = Math.max(40, maxH);
     p.style.maxHeight = `${maxH}px`;
     const h = Math.min(natural, maxH);
     left = Math.max(margin, Math.min(left, wr.width - w - margin));
-    top = Math.max(margin, Math.min(top, wr.height - h - margin));
+    top = Math.max(topEdge, Math.min(top, bottomEdge - h));
     p.style.left = `${left}px`;
     p.style.top = `${top}px`;
   }
 
   function buildToolGroupPanel(cp: CtxPanel, groupId: string): void {
-    const p = cp.el;
     const group = toolbarGroup(groupId);
-    // панели групп оформлены одинаково (data-kind='shapes'), различаются набором кнопок
-    p.dataset.kind = 'shapes';
-    const title = document.createElement('div');
-    title.className = 'ctx-title';
-    title.textContent = group?.name ?? '';
-    p.appendChild(title);
-    const grid = document.createElement('div');
-    grid.className = 'ctx-shapes';
-    for (const id of group?.tools ?? []) {
-      const b = document.createElement('button');
-      b.className = 'tool' + (state.tool === id ? ' active' : '');
-      b.title = toolTip(id);
-      b.innerHTML = toolDef(id).icon;
-      b.dataset.shape = id;
-      if (canDropTool(id)) {
-        b.classList.add('tool-drop');
-        b.addEventListener('pointerdown', (e) => {
-          if (e.button === 0 && e.isPrimary) {
-            startToolDrop(id, e, {
-              onStart: () => {
-                if (!cp.detached) closePanel(cp);
-              },
-            });
-          }
+    if (!group) return;
+    cp.el.dataset.kind = 'shapes';
+    const scroll = document.createElement('div');
+    scroll.className = 'ctx-scroll ctx-group-scroll';
+    const grid = createToolbarGroupGrid(
+      group,
+      (id) => {
+        const b = document.createElement('button');
+        b.className = 'tool' + (state.tool === id ? ' active' : '');
+        b.title = toolTip(id) + (supportsSeries(id) ? '. ' + SERIES_HINT : '');
+        b.innerHTML = toolDef(id).icon;
+        b.dataset.shape = id;
+        const select = () => pickTool(id, cp.detached ? b : (document.getElementById('btn-' + groupId) ?? undefined));
+        if (supportsSeries(id))
+          bindSeriesHold(b, () => {
+            select();
+            setStickyTool(id);
+            update();
+            return true;
+          });
+        if (canDropTool(id)) {
+          b.classList.add('tool-drop');
+          b.addEventListener('pointerdown', (e) => {
+            if (e.button === 0 && e.isPrimary) {
+              startToolDrop(id, e, {
+                onStart: () => {
+                  if (!cp.detached) closePanel(cp);
+                },
+              });
+            }
+          });
+        }
+        b.addEventListener('click', () => {
+          if (dropClickBlocked()) return;
+          // откреплённая панель работает как палитра — остаётся открытой, подсветку обновит refresh()
+          select();
         });
-      }
-      b.addEventListener('click', () => {
-        if (dropClickBlocked()) return;
-        // откреплённая панель работает как палитра — остаётся открытой, подсветку обновит refresh()
-        if (!cp.detached) closePanel(cp);
-        pickTool(id, cp.detached ? b : (document.getElementById('btn-' + groupId) ?? undefined));
-      });
-      grid.appendChild(b);
+        return b;
+      },
+      (host, slots) => renderPresets(host, slots, groupId),
+    );
+    grid.classList.add('ctx-shapes');
+    scroll.append(grid);
+    cp.el.append(scroll);
+  }
+
+  function syncActiveGroup(): void {
+    for (const cp of [...ctxPanels]) {
+      if (!isGroupPanel(cp) || cp.detached) continue;
+      if (toolbarGroup(cp.kind)?.tools.includes(state.tool)) cp.usedActiveTool = true;
+      else if (cp.usedActiveTool) closePanel(cp);
     }
-    p.appendChild(grid);
   }
 
   /** Панель инструментов перенастроили: панели групп пересобираем, у исчезнувших групп — закрываем. */
@@ -1369,7 +1424,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       }
       cp.el.textContent = '';
       buildToolGroupPanel(cp, cp.kind);
-      cp.el.appendChild(buildCtxBar(cp));
+      cp.el.prepend(buildCtxBar(cp));
     }
   }
 
@@ -1810,9 +1865,6 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   // ----- Кастомный слайдер толщины «капля» -----
 
-  const WIDTH_MIN = 0.5;
-  const WIDTH_MAX = 14;
-
   /** Слайдер формы капли: слева узко, справа широко; ручка растёт с толщиной. first — начало протягивания. */
   function buildDropSlider(host: HTMLElement, initial: number, onChange: (v: number, first: boolean) => void): void {
     host.textContent = '';
@@ -1952,26 +2004,6 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     return row;
   }
 
-  /** Индикатор «цвет + толщина» как в Miro: кружок, внутри точка текущего цвета, её размер — толщина. */
-  function styleIndicator(withWidth: boolean, style: StyleValue = state.style): HTMLElement {
-    const ring = document.createElement('i');
-    ring.className = 'style-ind';
-    ring.appendChild(document.createElement('b'));
-    paintStyleIndicator(ring, withWidth, style);
-    return ring;
-  }
-
-  function paintStyleIndicator(ring: HTMLElement, withWidth: boolean, style: StyleValue = state.style): void {
-    const dot = ring.firstElementChild as HTMLElement;
-    // у элементов толщина бывает больше максимума слайдера — точка не должна вылезать из кольца
-    const frac = Math.max(0, Math.min(1, (style.width - WIDTH_MIN) / (WIDTH_MAX - WIDTH_MIN)));
-    const d = withWidth ? Math.round(7 + frac * 9) : 14;
-    dot.style.width = `${d}px`;
-    dot.style.height = `${d}px`;
-    dot.style.background = style.color;
-    dot.style.opacity = String(style.opacity ?? 1);
-  }
-
   function buildStikyNotePanel(cp: CtxPanel): void {
     const p = cp.el;
     p.dataset.kind = 'stikyNote';
@@ -2026,7 +2058,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function rebuildPanel(cp: CtxPanel): void {
     cp.el.textContent = '';
     buildPanelBody(cp);
-    cp.el.appendChild(buildCtxBar(cp));
+    cp.el.prepend(buildCtxBar(cp));
     cp.baseHeight = 0;
     positionCtxPanel(cp);
   }
@@ -3088,10 +3120,14 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   }
 
   function closeOnOutsideClick(target: HTMLElement): void {
-    const panel = dockedPanel();
-    if (!panel || panel.el.contains(target) || target.closest('[data-ctx]')) return;
-    if ((panel.kind === 'format' || panel.kind === 'list') && editing?.field.contains(target)) return;
-    closePanel(panel);
+    if (target.closest('[data-ctx]')) return;
+    for (const panel of [...ctxPanels].reverse()) {
+      if (panel.detached || panel.el.contains(target)) continue;
+      if (panel.kind === 'style' && panel.source === 'toolbar' && target.closest('.style-group')) continue;
+      if (isGroupPanel(panel) && toolbarGroup(panel.kind)?.tools.includes(state.tool)) continue;
+      if ((panel.kind === 'format' || panel.kind === 'list') && editing?.field.contains(target)) continue;
+      closePanel(panel);
+    }
   }
 
   function closeOnEscape(event: KeyboardEvent): void {
@@ -3127,9 +3163,10 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     syncCtxButtons,
     positionCtxPanels,
     syncGroupPanels,
+    syncActiveGroup,
     syncFrameOff,
-    styleIndicator,
-    paintStyleIndicator,
+    renderPresets,
+    syncPresetButtons,
     rebuildPanel,
     syncStylePanelSelection,
     updateQuickMenu,

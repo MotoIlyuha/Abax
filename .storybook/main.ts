@@ -12,7 +12,7 @@ const config: StorybookConfig = {
     '@storybook/addon-a11y',
   ],
   framework: '@storybook/html-vite',
-  staticDirs: ['../public'],
+  staticDirs: ['../public', { from: '../node_modules/.cache/abax-storybook-board', to: '/board-preview' }],
 };
 
 export default config;

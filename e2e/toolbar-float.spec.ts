@@ -1,15 +1,17 @@
 import { expect, test } from './fixtures';
 
 test.describe('откреплённая панель инструментов', () => {
-  test('по умолчанию ручки нет; включается в «Дополнительных»', async ({ page }) => {
+  test('по умолчанию ручки нет; включается в настройках панели', async ({ page }) => {
     const grip = page.locator('#toolbar .tb-grip');
     await page.locator('#toolbar').hover();
     await expect(grip).toBeHidden();
     await page.keyboard.press('Control+Comma');
-    await page.locator('.sd-nav-item[data-section="advanced"]').click();
-    const check = page.getByLabel('Разрешить откреплять панель инструментов');
+    await page.locator('.sd-nav-item[data-section="toolbar"]').click();
+    await page.locator('.tbe-col-head .tbe-configure').click();
+    const check = page.getByLabel('Разрешить перетаскивать');
     await expect(check).not.toBeChecked();
     await check.check();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.locator('#toolbar').hover();
     await expect(grip).toBeVisible();
@@ -37,6 +39,7 @@ test.describe('откреплённая панель инструментов', 
 
     // обратно в колонку и вниз: внизу колонка не помещается — становится строкой
     await tb.hover();
+    await expect(grip).toHaveCSS('opacity', '1');
     await grip.click({ position: { x: 20, y: 6 } });
     await expect(tb).toHaveAttribute('data-pos', 'left');
     await tb.hover();
@@ -69,13 +72,15 @@ test.describe('откреплённая панель инструментов', 
     await expect(tb).toHaveAttribute('data-pos', 'left');
     expect((await board.state()).settings.toolbarFloat).toBeNull();
 
-    // Запрет открепления в «Дополнительных» возвращает панель к сохранённому краю.
+    // Запрет открепления в меню панели возвращает панель к сохранённому краю.
     await tb.hover();
+    await expect(grip).toHaveCSS('opacity', '1');
     await grip.click({ position: { x: 20, y: 6 } });
     await expect(tb).toHaveClass(/floating/);
     await page.keyboard.press('Control+Comma');
-    await page.locator('.sd-nav-item[data-section="advanced"]').click();
-    await page.getByLabel('Разрешить откреплять панель инструментов').uncheck();
+    await page.locator('.sd-nav-item[data-section="toolbar"]').click();
+    await page.locator('.tbe-col-head .tbe-configure').click();
+    await page.getByLabel('Разрешить перетаскивать').uncheck();
     await expect(tb).not.toHaveClass(/floating/);
     await expect(tb).toHaveAttribute('data-pos', 'left');
     expect((await board.state()).settings.toolbarFloat).toBeNull();

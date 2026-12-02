@@ -174,8 +174,10 @@ export class Board {
 
   /** Инструмент из группы тулбара: Рисование / Фигуры / Стереометрия / Указка. */
   async groupTool(group: 'draw' | 'shapes' | 'solids' | 'pointer', id: string): Promise<void> {
-    await this.page.locator(`#btn-${group}`).click();
-    await this.page.locator(`#ctx-layer .ctx-panel [data-shape="${id}"]`).click();
+    const trigger = this.page.locator('#btn-' + group);
+    const tool = this.page.locator('#ctx-layer .ctx-panel [data-shape="' + id + '"]');
+    if (!await tool.isVisible()) await trigger.click();
+    await tool.click();
     await expect.poll(async () => (await this.state()).tool).toBe(id);
   }
 
@@ -269,14 +271,31 @@ export function byTip(scope: Page | Locator, tip: string): Locator {
   return scope.locator(`[title="${tip}"], [data-tip="${tip}"]`);
 }
 
-export const test = base.extend<{ board: Board; initialTool: 'pen' | 'select' | null; analyticsPrompt: boolean }>({
+export const test = base.extend<{ board: Board; initialTool: 'pen' | 'select' | null; analyticsPrompt: boolean; toolbarPresets: number }>({
   initialTool: ['pen', { option: true }],
   analyticsPrompt: [false, { option: true }],
+  toolbarPresets: [0, { option: true }],
   // auto: страница открыта в каждом тесте, даже если он работает только с page
-  board: [async ({ page, initialTool, analyticsPrompt }, use) => {
+  board: [async ({ page, initialTool, analyticsPrompt, toolbarPresets }, use) => {
     const errors: string[] = [];
     page.on('pageerror', e => errors.push(String(e)));
     const board = new Board(page);
+    if (toolbarPresets) {
+      await page.addInitScript(config => {
+        if (!localStorage.getItem('doska.toolbar')) localStorage.setItem('doska.toolbar', JSON.stringify(config));
+      }, {
+        presets: toolbarPresets,
+        items: [
+          { type: 'tool', id: 'select' },
+          { type: 'group', id: 'draw', name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] },
+          ...['text', 'stikyNote', 'spread', 'table'].map(id => ({ type: 'tool', id })),
+          { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
+          { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },
+          { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
+          ...['handwrittenMath', 'comment', 'reactionStamp'].map(id => ({ type: 'tool', id })),
+        ],
+      });
+    }
     await board.open('/', initialTool, analyticsPrompt);
     await use(board);
     expect(errors, 'ошибки JS на странице').toEqual([]);

@@ -11,12 +11,12 @@ import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
 import type { Camera, Element, GridMode, ImageEl, MathEl, Page, Project, TaskEl, TextEl, ToolId, ToolbarPos } from './types';
-import { setStickyTool, stickyTool } from './sticky-tool';
+import { bindSeriesHold, SERIES_HINT, setStickyTool, stickyTool, supportsSeries } from './sticky-tool';
 import { setZoomCounter } from './zoom-counter';
 import { initZoomChevron } from './zoom-chevron';
 import { claimMenu, closeMenu, drillMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { attachOverlayScroll } from './overlay-scroll';
-import { state, update, onChange, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, selectPreset, presetKind, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canAddPageTo, projectPlan } from './state';
+import { state, update, onChange, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canAddPageTo, projectPlan } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
 import { isNativeApp, sharePng } from './native';
@@ -39,10 +39,11 @@ import { renderProfileSettings } from './profile-settings';
 import { cursorSvg } from './cursors';
 import { authErrorText, type AuthOutcome } from './auth';
 import { myCursorId, onProfileChange, profileName } from './profile';
-import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, toolUsesColor, toolbarConfig } from './toolbar';
+import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, toolbarConfig } from './toolbar';
 import { canDropTool, toolDropElement } from './tool-drop';
 import { addSettingsSection, closeSettingsDialog, lastSettingsSection, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection } from './settings-dialog';
 import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperimentsShown, setRecursionDiscovered } from './experimental';
+import { createToolbarIsland, enableIslandScroll, toolbarIslands } from './toolbar-layout';
 import { renderToolbarEditor } from './toolbar-editor';
 import { GRIP_ROOM, clampFloat, dragFloat, floatSide, orientOfPos, rotateFloat, type Area, type ToolbarFloat } from './toolbar-float';
 import { renderHotkeysSettings } from './hotkeys-settings';
@@ -71,7 +72,7 @@ import { registerPanelModes } from './panel-modes';
 import { draggedBankTask, initTasksPanel, setTasksButtonHidden, tasksButtonHidden } from './tasks-panel';
 import { plainTaskStatement, richTaskHeight, RICH_TASK_W, snapshotTaskContent } from './task-board-content';
 import { catalogSourceLabel, type CatalogTask } from '../shared/task-catalog';
-import { SIDE_PANEL_NARROW, closeSidePanel, onSidePanel, openSidePanel, sidePanelMode, sidePanelOpen, toggleSidePanel } from './side-panel';
+import { SIDE_PANEL_NARROW, closeSidePanel, onSidePanel, openSidePanel, registerPanelMode, sidePanelMode, sidePanelOpen, toggleSidePanel } from './side-panel';
 import { setNotifyTab } from './notify-panel';
 import { initTips, type TipInput } from './tips';
 import type { TipAction, TipContext } from './tips-catalog';
@@ -88,7 +89,7 @@ import { initNoteNotices } from './note-notices';
 import { openTaskDialog, taskDialogOpen, type TaskFormValues } from './task-dialog';
 import { EXAM_LABELS, TASK_H, TASK_W, createTaskElement, fipiUrl } from './task-element';
 import { createToggleSwitch, setToggleChecked } from './toggle-switch';
-import { BACKGROUND_ICON, BACK_ARROW_ICON, COORD_ICON_ZERO, GRID_ICONS, GRIP_ICON, ICONS, PROFILE_ICON, GUIDES_ICON, INTERACTIONS_ICON, SMOOTH_PAN_ICON, SNAP_ICON, PROPORTIONAL_ICON } from './icons';
+import { BACKGROUND_ICON, BACK_ARROW_ICON, COORD_ICON_ZERO, GRID_ICONS, GRIP_ICON, ICONS, PANEL_COLLAPSE_ICON, PROFILE_ICON, GUIDES_ICON, INTERACTIONS_ICON, SMOOTH_PAN_ICON, SNAP_ICON, PROPORTIONAL_ICON } from './icons';
 import { setTopbarGroupHidden } from './topbar-hide';
 import { browserSetRights, browserShareStatus, startBrowserCloud, startBrowserHost, stopBrowserCloud, stopBrowserHost } from './browser-host';
 import { createSelectionMenus, type ToolDropOptions } from './selection-menus';
@@ -159,14 +160,11 @@ const {
   closeCtxPanel,
   openCtxPanel,
   toggleCtxPanel,
-  toggleStylePanel,
-  syncCtxButtons,
   positionCtxPanels,
   syncGroupPanels,
   syncFrameOff,
-  styleIndicator,
-  paintStyleIndicator,
-  rebuildPanel,
+  renderPresets,
+  syncPresetButtons,
   syncStylePanelSelection,
   updateQuickMenu,
 } = selectionMenus;
@@ -443,7 +441,7 @@ export function openAllSettings(section?: string): void {
       },
     },
     { id: 'math-model', title: 'Распознавание формул', icon: ICONS.pen, render: renderMathModelSettings },
-    { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host) },
+    { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host, toolbarDetachSetting) },
     {
       id: 'hotkeys',
       title: 'Горячие клавиши',
@@ -468,22 +466,25 @@ export function openAllSettings(section?: string): void {
   ], section ?? (lastSettingsSection() || 'general'));
 }
 
+function toolbarDetachSetting(): HTMLElement {
+  return createToggleSwitch({
+    label: 'Разрешить перетаскивать',
+    title: 'Ручка над панелью инструментов позволяет переместить её по доске. При отключении панель возвращается на свой край',
+    className: 'share-setting share-toggle tbe-toolbar-detach',
+    checked: state.settings.toolbarDetachable,
+    onChange: checked => {
+      const patch = checked ? { toolbarDetachable: true } : { toolbarDetachable: false, toolbarFloat: null };
+      setSettings(patch);
+      persistSettings();
+      applyToolbarPos();
+    },
+  });
+}
+
 /** Раздел «Дополнительные»: редкие настройки. */
 function renderAdvancedSettings(host: HTMLElement): void {
   const box = document.createElement('div');
   box.className = 'sd-general';
-  const lbl = document.createElement('div');
-  lbl.className = 'ctx-label';
-  lbl.textContent = 'Панель инструментов';
-  box.appendChild(lbl);
-  box.appendChild(settingCheck('toolbarDetachable', 'Разрешить откреплять панель инструментов',
-    'При наведении над панелью появляется ручка: за неё панель переносят по доске (не помещается - поворачивается), '
-    + 'нажатие на ручку поворачивает панель. Выключение возвращает панель на её край',
-    () => {
-      // запрет откреплять — панель возвращается к своему краю
-      if (!state.settings.toolbarDetachable) { setSettings({ toolbarFloat: null }); persistSettings(); }
-      applyToolbarPos();
-    }));
   const closePages = settingCheck('closePagesOnPick', 'Закрывать после выбора страницы');
   closePages.dataset.tipSetting = 'closePagesOnPick';
   box.append(boardSettingsLabel('Список страниц'), closePages);
@@ -2238,135 +2239,212 @@ function dropToolOnCanvas(tool: ToolId, x: number, y: number, stikyNoteColor: st
 
 // ----- Тулбар -----
 
+let moreToolsButton: HTMLButtonElement | undefined;
+
+function toolbarMoreButton(): HTMLButtonElement {
+  if (moreToolsButton) return moreToolsButton;
+  const button = document.createElement('button');
+  button.id = 'btn-more-tools';
+  button.type = 'button';
+  button.className = 'topbar-logo tasks-button toolbar-more';
+  button.setAttribute('aria-controls', 'side-panel');
+  registerPanelMode({
+    id: 'moreTools', label: 'Инструменты', icon: ICONS.plus, side: 'left', trigger: button,
+    mount() { return {}; },
+  });
+  const sync = () => {
+    const active = sidePanelOpen() && sidePanelMode() === 'moreTools';
+    button.setAttribute('aria-expanded', String(active));
+    const label = active ? 'Скрыть панель' : 'Инструменты';
+    button.setAttribute('aria-label', label);
+    button.dataset.tip = label;
+    button.innerHTML = active ? PANEL_COLLAPSE_ICON : ICONS.plus;
+  };
+  button.addEventListener('click', () => toggleSidePanel('moreTools'));
+  onSidePanel(sync);
+  sync();
+  moreToolsButton = button;
+  return button;
+}
+
+function toolbarUndoIsland(): HTMLElement {
+  const island = createToolbarIsland();
+  island.classList.add('toolbar-undo');
+  const content = island.firstElementChild!;
+  for (const [action, title, icon, run] of [
+    ['undo', 'Отменить (Ctrl+Z)', ICONS.undo, undo],
+    ['redo', 'Повторить (Ctrl+Y)', ICONS.redo, redo],
+  ] as const) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tool';
+    button.dataset.history = action;
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.innerHTML = icon;
+    button.addEventListener('click', run);
+    content.append(button);
+  }
+  return island;
+}
+
+let stopToolbarScroll: (() => void)[] = [];
+
 function buildToolbar(): void {
   const tb = document.getElementById('toolbar')!;
+  for (const stop of stopToolbarScroll) stop();
+  stopToolbarScroll = [];
   tb.textContent = '';
-  const tools = document.createElement('div');
-  tools.className = 'tool-group';
-  // порядок, группы и скрытые — из настройки панели (окно «Все настройки»)
-  for (const item of toolbarConfig().items) {
-    const b = document.createElement('button');
-    b.className = 'tool';
-    if (item.type === 'group') {
-      if (item.tools.length === 0) continue;
-      // Клик выбирает показанный инструмент и открывает панель группы.
-      const groupId = item.id;
-      b.id = `btn-${groupId}`;
-      b.dataset.ctx = groupId;
-      b.dataset.tools = item.tools.join(' ');
-      b.classList.add('tool-shapes');
-      b.title = item.name;
-      const selectShownTool = () => {
-        const group = toolbarGroup(groupId);
-        if (!group) return;
-        const last = lastGroupTool[groupId];
-        pickTool(group.tools.includes(last) ? last : group.tools[0], b);
-      };
-      let suppressClick = false;
-      b.addEventListener('pointerdown', e => {
-        if (!e.isPrimary || e.button !== 0) return;
-        suppressClick = false;
-        const existing = panelOf(groupId);
-        // Откреплённая палитра сохраняет обычное поведение кнопки.
-        if (existing?.detached) {
-          const shape = b.dataset.shape as ToolId | undefined;
-          if (e.button === 0 && e.isPrimary && shape) startToolDrop(shape, e);
-          return;
-        }
-        if (!existing) openCtxPanel(groupId, 'toolbar');
-        const panel = panelOf(groupId);
-        if (!panel) return;
-        const startX = e.clientX, startY = e.clientY;
-        let moved = false;
-        let hovered: HTMLButtonElement | null = null;
-        const hitTool = (event: PointerEvent): HTMLButtonElement | null => {
-          const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>('.ctx-shapes [data-shape]');
-          return target && panel.el.contains(target) ? target : null;
-        };
-        const highlight = (next: HTMLButtonElement | null) => {
-          if (next === hovered) return;
-          hovered?.classList.remove('gesture-hover');
-          hovered = next;
-          hideHeldTooltip();
-          if (!next) return;
-          next.classList.add('gesture-hover');
-          const pos = toolbarSide();
-          showHeldTooltip(next, panel.el, pos === 'right' ? 'left' : pos === 'top' ? 'bottom' : pos === 'bottom' ? 'top' : 'right');
-          navigator.vibrate?.(10);
-        };
-        try { b.setPointerCapture(e.pointerId); } catch { /* синтетический pointer */ }
-        const move = (event: PointerEvent) => {
-          if (event.pointerId !== e.pointerId) return;
-          if (Math.hypot(event.clientX - startX, event.clientY - startY) > 5) moved = true;
-          // потянули за кнопку группы на холст — это уже не выбор инструмента, а перенос объекта
-          const shape = b.dataset.shape as ToolId | undefined;
-          if (moved && shape) startToolDrop(shape, event, { onStart: () => closePanel(panel), activate: true });
-          highlight(hitTool(event));
-        };
-        const finish = (event: PointerEvent) => {
-          if (event.pointerId !== e.pointerId) return;
-          window.removeEventListener('pointermove', move);
-          window.removeEventListener('pointerup', finish);
-          window.removeEventListener('pointercancel', finish);
-          // без движения отпускание — это клик по кнопке группы: вытягивающаяся из неё панель ещё может оказаться под курсором, и её кнопка не должна выбираться
-          const id = (moved ? hitTool(event) : null)?.dataset.shape as ToolId | undefined;
-          highlight(null);
-          if (event.type === 'pointerup' && id) {
-            suppressClick = true;
-            closePanel(panel);
-            pickTool(id, b);
-          } else if (moved || event.type === 'pointercancel') {
-            suppressClick = true;
-            closePanel(panel);
-          } else if (!existing) {
-            // Первый короткий клик оставляет только что открытую группу открытой.
-            suppressClick = true;
-            selectShownTool();
-          }
-        };
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', finish);
-        window.addEventListener('pointercancel', finish);
-      });
-      b.addEventListener('click', () => {
-        if (suppressClick) { suppressClick = false; return; }
-        if (dropClickBlocked()) return;
-        toggleCtxPanel(groupId, 'toolbar');
-        selectShownTool();
-      });
-      // двойной щелчок — «залипающий» режим массового добавления (индикатор «+» на кнопке); снимается выбором другого инструмента
-      b.addEventListener('dblclick', () => {
-        selectShownTool();
-        if (state.tool === 'select' || state.tool === 'pan') return;
-        setStickyTool(state.tool);
-        update();
-      });
-    } else {
-      const id = item.id;
-      b.dataset.tool = id;
-      b.title = toolTip(id);
-      if (id === 'handwrittenMath') {
-        b.setAttribute('aria-label', toolDef(id).title);
-        b.setAttribute('aria-haspopup', 'dialog');
-        b.setAttribute('aria-controls', 'formula-picker');
-        b.setAttribute('aria-expanded', 'false');
+  const config = toolbarConfig();
+  const islands = toolbarIslands(config);
+  if (!islands.length) islands.push([]);
+  const wrappers = islands.map(() => createToolbarIsland());
+  const toolContainers = wrappers.map(wrapper => wrapper.firstElementChild as HTMLElement);
+  for (const [index, items] of islands.entries()) {
+    const tools = toolContainers[index];
+    for (const item of items) {
+      if (item === 'separator') {
+        tools.append(makeVsep());
+        continue;
       }
-      b.innerHTML = toolDef(id).icon;
-      // панель липких стикеров открывается с этим инструментом и встаёт по центру его кнопки
-      if (id === 'stikyNote') b.dataset.ctx = 'stikyNote';
-      if (canDropTool(id)) {
-        b.classList.add('tool-drop');
+      const b = document.createElement('button');
+      b.className = 'tool';
+      if (item.type === 'group') {
+        if (item.tools.length === 0) continue;
+        // Клик выбирает показанный инструмент и открывает панель группы.
+        const groupId = item.id;
+        b.id = `btn-${groupId}`;
+        b.dataset.ctx = groupId;
+        b.dataset.tools = item.tools.join(' ');
+        b.classList.add('tool-shapes');
+        b.title = item.name;
+        const selectShownTool = () => {
+          const group = toolbarGroup(groupId);
+          if (!group) return;
+          const last = lastGroupTool[groupId];
+          pickTool(group.tools.includes(last) ? last : group.tools[0], b);
+        };
+        let suppressClick = false;
+        let held = false;
+        bindSeriesHold(b, () => {
+          const tool = b.dataset.shape as ToolId;
+          if (!supportsSeries(tool)) return false;
+          selectShownTool();
+          setStickyTool(tool);
+          held = true;
+          update();
+          return true;
+        });
         b.addEventListener('pointerdown', e => {
-          if (e.button === 0 && e.isPrimary) startToolDrop(id, e);
+          if (!e.isPrimary || e.button !== 0) return;
+          suppressClick = false;
+          held = false;
+          const existing = panelOf(groupId);
+          // Откреплённая палитра сохраняет обычное поведение кнопки.
+          if (existing?.detached) {
+            const shape = b.dataset.shape as ToolId | undefined;
+            if (e.button === 0 && e.isPrimary && shape) startToolDrop(shape, e);
+            return;
+          }
+          if (!existing) openCtxPanel(groupId, 'toolbar');
+          const panel = panelOf(groupId);
+          if (!panel) return;
+          const startX = e.clientX, startY = e.clientY;
+          let moved = false;
+          let hovered: HTMLButtonElement | null = null;
+          const hitTool = (event: PointerEvent): HTMLButtonElement | null => {
+            const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLButtonElement>('.ctx-shapes [data-shape]');
+            return target && panel.el.contains(target) ? target : null;
+          };
+          const highlight = (next: HTMLButtonElement | null) => {
+            if (next === hovered) return;
+            hovered?.classList.remove('gesture-hover');
+            hovered = next;
+            hideHeldTooltip();
+            if (!next) return;
+            next.classList.add('gesture-hover');
+            const pos = toolbarSide();
+            showHeldTooltip(next, panel.el, pos === 'right' ? 'left' : pos === 'top' ? 'bottom' : pos === 'bottom' ? 'top' : 'right');
+            navigator.vibrate?.(10);
+          };
+          try { b.setPointerCapture(e.pointerId); } catch { /* синтетический pointer */ }
+          const move = (event: PointerEvent) => {
+            if (event.pointerId !== e.pointerId || held) return;
+            if (Math.hypot(event.clientX - startX, event.clientY - startY) > 5) moved = true;
+            const tool = hitTool(event);
+            highlight(tool);
+            if (!moved || tool || !overCanvas(event)) return;
+            // Щель между кнопкой и группой остаётся частью жеста выбора.
+            const origin = b.getBoundingClientRect();
+            const parent = panel.el.offsetParent?.getBoundingClientRect();
+            if (parent) {
+              const left = parent.left + panel.el.offsetLeft;
+              const top = parent.top + panel.el.offsetTop;
+              if (event.clientX >= Math.min(origin.left, left) && event.clientX <= Math.max(origin.right, left + panel.el.offsetWidth)
+                && event.clientY >= Math.min(origin.top, top) && event.clientY <= Math.max(origin.bottom, top + panel.el.offsetHeight)) return;
+            }
+            const shape = b.dataset.shape as ToolId | undefined;
+            if (shape) startToolDrop(shape, event, { onStart: () => closePanel(panel), activate: true });
+          };
+          const finish = (event: PointerEvent) => {
+            if (event.pointerId !== e.pointerId) return;
+            window.removeEventListener('pointermove', move);
+            window.removeEventListener('pointerup', finish);
+            window.removeEventListener('pointercancel', finish);
+            // без движения отпускание — это клик по кнопке группы: вытягивающаяся из неё панель ещё может оказаться под курсором, и её кнопка не должна выбираться
+            if (held) { highlight(null); return; }
+            const id = (moved ? hitTool(event) : null)?.dataset.shape as ToolId | undefined;
+            highlight(null);
+            if (event.type === 'pointerup' && id) {
+              suppressClick = true;
+              pickTool(id, b);
+            } else if (moved || event.type === 'pointercancel') {
+              suppressClick = true;
+              closePanel(panel);
+            } else if (!existing) {
+              // Первый короткий клик оставляет только что открытую группу открытой.
+              suppressClick = true;
+              selectShownTool();
+            }
+          };
+          window.addEventListener('pointermove', move);
+          window.addEventListener('pointerup', finish);
+          window.addEventListener('pointercancel', finish);
+        });
+        b.addEventListener('click', () => {
+          if (suppressClick) { suppressClick = false; return; }
+          if (dropClickBlocked()) return;
+          toggleCtxPanel(groupId, 'toolbar');
+          selectShownTool();
+        });
+      } else {
+        const id = item.id;
+        b.dataset.tool = id;
+        b.title = toolTip(id);
+        if (id === 'handwrittenMath') {
+          b.setAttribute('aria-label', toolDef(id).title);
+          b.setAttribute('aria-haspopup', 'dialog');
+          b.setAttribute('aria-controls', 'formula-picker');
+          b.setAttribute('aria-expanded', 'false');
+        }
+        b.innerHTML = toolDef(id).icon;
+        // панель липких стикеров открывается с этим инструментом и встаёт по центру его кнопки
+        if (id === 'stikyNote') b.dataset.ctx = 'stikyNote';
+        if (canDropTool(id)) {
+          b.classList.add('tool-drop');
+          b.addEventListener('pointerdown', e => {
+            if (e.button === 0 && e.isPrimary) startToolDrop(id, e);
+          });
+        }
+        b.addEventListener('click', () => {
+          if (dropClickBlocked()) return;
+          pickTool(id, b);
         });
       }
-      b.addEventListener('click', () => {
-        if (dropClickBlocked()) return;
-        pickTool(id, b);
-      });
+      tools.appendChild(b);
     }
-    tools.appendChild(b);
   }
+  const tools = toolContainers[0];
   if (new URLSearchParams(location.search).get('route') === 'board' && isTeacher()) {
     const task = document.createElement('button');
     task.type = 'button'; task.className = 'tool'; task.dataset.tool = 'task';
@@ -2382,72 +2460,15 @@ function buildToolbar(): void {
   guestComment.innerHTML = toolDef('comment').icon;
   guestComment.addEventListener('click', () => pickTool('comment'));
   tools.append(guestComment);
-  if (tools.childElementCount > 0) {
-    tb.appendChild(tools);
-    const sep = makeVsep();
-    sep.classList.add('style-sep');
-    tb.appendChild(sep);
+  if (config.presets) renderPresets(toolContainers[0], config.presets);
+  for (const [index, wrapper] of wrappers.entries()) {
+    tb.append(wrapper);
+    const count = toolContainers[index].querySelectorAll('button:not(.readonly-comment)').length;
+    if (count > 3) stopToolbarScroll.push(enableIslandScroll(wrapper));
   }
-
-  // пресеты «цвет + толщина»: у пера и маркера три, у прочих инструментов один (лишние скрыты)
-  const styleGroup = document.createElement('div');
-  styleGroup.className = 'tool-group style-group';
-  for (let i = 0; i < PRESET_SLOTS; i++) {
-    const sBtn = document.createElement('button');
-    sBtn.className = 'tool style-btn';
-    sBtn.dataset.preset = String(i);
-    sBtn.appendChild(styleIndicator(true));
-    sBtn.addEventListener('click', () => {
-      // клик по текущему пресету — панель цвета и толщины, по другому — выбор этого пресета
-      if (state.presets[presetKind(state.tool)].active === i) toggleStylePanel('toolbar');
-      else selectPreset(i);
-    });
-    styleGroup.appendChild(sBtn);
-  }
-  tb.appendChild(styleGroup);
-  tb.appendChild(toolbarGrip(tb));
+  tb.append(toolbarUndoIsland(), toolbarMoreButton(), toolbarGrip(tb));
   // набор кнопок изменился — откреплённая панель могла перестать помещаться
   if (state.settings.toolbarFloat) placeToolbar(tb);
-}
-
-const PRESET_SLOTS = 3;
-/** Пресет, к которому сейчас относится панель стиля с тулбара: смена — панель пересобирается. */
-let shownPresetKey = '';
-
-/** Кнопки пресетов: видимость, подсветка текущего, якорь панели стиля (data-ctx) — у текущего. */
-function syncPresetButtons(tb: HTMLElement): void {
-  // инструментам без цвета (выделение, ластики, липкий стикер…) пресеты не нужны — прячем вместе с разделителем
-  const withStyle = toolUsesColor(state.tool);
-  for (const e of tb.querySelectorAll<HTMLElement>('.style-group, .style-sep')) e.hidden = !withStyle;
-  const kind = presetKind(state.tool);
-  const set = state.presets[kind];
-  const multi = set.list.length > 1;
-  const title = kind === 'handwrittenMath' ? 'Формула' : kind === 'pen' ? 'Перо' : kind === 'highlighter' ? 'Маркер' : kind === 'laser' ? 'Указка' : '';
-  for (const b of tb.querySelectorAll<HTMLButtonElement>('.style-btn[data-preset]')) {
-    const i = Number(b.dataset.preset);
-    const preset = set.list[i];
-    b.hidden = !preset;
-    if (!preset) { delete b.dataset.ctx; b.removeAttribute('id'); continue; }
-    const current = i === set.active;
-    b.classList.toggle('current', multi && current);
-    if (current) { b.dataset.ctx = 'style'; b.id = 'btn-style'; }
-    else { delete b.dataset.ctx; b.removeAttribute('id'); }
-    b.title = multi ? `${title}: пресет ${i + 1}${current ? ' - цвет и толщина' : ''}` : 'Цвет и толщина';
-    // текущий показывает живой стиль (в т.ч. подхваченный из выделения)
-    paintStyleIndicator(b.querySelector<HTMLElement>('.style-ind')!, kind !== 'laser', current ? state.style : preset);
-  }
-  syncCtxButtons();
-  const sp = panelOf('style');
-  // кнопки пресетов спрятаны — пристыкованной к ним панели стоять не у чего
-  if (!withStyle && sp?.source === 'toolbar' && !sp.detached) closePanel(sp);
-  const key = `${kind}:${set.active}`;
-  if (key === shownPresetKey) return;
-  shownPresetKey = key;
-  // панель стиля с тулбара переезжает к новому пресету и показывает его цвет и толщину
-  if (sp && sp.source === 'toolbar') {
-    if (sp.detached) rebuildPanel(sp);
-    else if (withStyle) openCtxPanel('style', 'toolbar');
-  }
 }
 
 function makeVsep(): HTMLElement {
@@ -2819,7 +2840,6 @@ function wireTopbar(): void {
 
   // закрытие панелей по клику мимо / Esc
   canvas.addEventListener('pointerdown', () => {
-    closeCtxPanel();
     closeSettings();
   }, { capture: true });
   document.getElementById('canvas-wrap')!.addEventListener('pointerdown', event => {
@@ -3369,10 +3389,11 @@ function refresh(): void {
     if (btn.dataset.shape !== cur) {
       btn.dataset.shape = cur;
       btn.innerHTML = toolDef(cur).icon;
-      btn.title = `${group.name}: ${toolDef(cur).title}`;
+      btn.title = group.name + ': ' + toolDef(cur).title + (supportsSeries(cur) ? '. ' + SERIES_HINT : '');
     }
   }
-  syncPresetButtons(tb);
+  selectionMenus.syncActiveGroup();
+  syncPresetButtons();
   // панель липких стикеров открывается автоматически с инструментом (если липкий стикер не скрыт с панели)
   const stikyNoteOnToolbar = !!tb.querySelector('[data-ctx="stikyNote"], [data-tools~="stikyNote"]');
   if (state.tool === 'stikyNote' && stikyNoteOnToolbar && !dockedPanel() && !panelOf('stikyNote') && state.view === 'board') openCtxPanel('stikyNote', 'toolbar');
@@ -3381,6 +3402,7 @@ function refresh(): void {
   // откреплённые палитры инструментов подсвечивают текущий инструмент
   for (const b of ctxLayerEl().querySelectorAll<HTMLElement>('[data-shape]')) {
     b.classList.toggle('active', b.dataset.shape === state.tool);
+    b.classList.toggle('sticky', b.dataset.shape === stickyTool());
   }
   ctxLayerEl().hidden = state.view !== 'board';
 
@@ -3398,6 +3420,10 @@ function refresh(): void {
   const draftBadge = document.getElementById('draft-badge')!;
   draftBadge.hidden = !onDraft() || state.view !== 'board';
   document.body.classList.toggle('on-draft', onDraft());
+  const dockedUndo = document.querySelector<HTMLButtonElement>('[data-history="undo"]');
+  const dockedRedo = document.querySelector<HTMLButtonElement>('[data-history="redo"]');
+  if (dockedUndo) dockedUndo.disabled = !canUndo();
+  if (dockedRedo) dockedRedo.disabled = !canRedo();
   (document.getElementById('btn-undo') as HTMLButtonElement).disabled = !canUndo();
   (document.getElementById('btn-redo') as HTMLButtonElement).disabled = !canRedo();
   // режим просмотра (ссылка или гость без права правки): группа отмены скрывается целиком, а не остаётся пустой плашкой

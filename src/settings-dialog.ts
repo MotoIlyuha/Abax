@@ -219,6 +219,9 @@ function onKey(e: KeyboardEvent): void {
     return;
   }
   if (e.key === 'Tab') trapFocus(e, d.win);
+  // Счётчик обрабатывает свои клавиши и останавливает событие до доски.
+  if (e.target instanceof Element && e.target.matches('.stp-num')
+    && /^(Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End)$/.test(e.key)) return;
   // ввод в полях окна работает (действие по умолчанию), а доске клавиши не достаются
   e.stopPropagation();
 }

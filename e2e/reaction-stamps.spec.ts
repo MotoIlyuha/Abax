@@ -16,8 +16,11 @@ test('переносит палитру, ставит штамп по превь
   await page.locator('.tool[data-tool="reactionStamp"]').click();
 
   const palette = page.getByRole('group', { name: 'Реакции', exact: true });
-  await expect(palette.getByRole('button')).toHaveCount(8);
-  const grip = await palette.locator('.reaction-palette-grip').boundingBox();
+  await expect(palette.locator('.reaction-palette-items > button')).toHaveCount(8);
+  const handle = palette.locator('.panel-grip');
+  await expect(handle).toHaveClass(/shows-title/);
+  await handle.click();
+  const grip = await handle.boundingBox();
   const original = await palette.boundingBox();
   expect(grip).not.toBeNull();
   expect(original).not.toBeNull();

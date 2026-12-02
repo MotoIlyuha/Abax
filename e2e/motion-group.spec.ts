@@ -13,9 +13,9 @@ test.describe('Motion: вытягивание групп панели', () => {
     await expect.poll(() => transform(page), { timeout: 4000 }).toBe('');
     expect(await panel.evaluate(el => (el as HTMLElement).style.opacity)).toBe('');
     expect(await panel.locator('.ctx-shapes .tool').first().evaluate(el => (el as HTMLElement).style.opacity)).toBe('');
-    // панель работает: выбор инструмента закрывает её
+    // Выбор инструмента оставляет группу открытой.
     await panel.locator('[data-shape="ellipse"]').click();
-    await expect(page.locator('.ctx-panel')).toHaveCount(0);
+    await expect(panel).toBeVisible();
   });
 
   test('закрытие: панель убирается сразу, «призрак» втягивается в кнопку и пропадает', async ({ page }) => {

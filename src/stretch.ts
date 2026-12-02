@@ -61,7 +61,7 @@ function setTargets(a: Anim, to: Box): void {
 }
 
 function fadeList(panel: HTMLElement): HTMLElement[] {
-  return [...panel.querySelectorAll<HTMLElement>('.ctx-title, .ctx-shapes .tool')];
+  return [...panel.querySelectorAll<HTMLElement>('.panel-grip-bar, .ctx-shapes .tool')];
 }
 
 function build(mode: 'open' | 'close', panel: HTMLElement, anchor: HTMLElement, ghost: boolean): Anim | null {

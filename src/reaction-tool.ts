@@ -1,3 +1,4 @@
+import { createPanelGrip, placeFloatingPanel } from './panel-grip';
 import { createUserAvatar } from './avatar';
 import { fallbackColor } from './note-people';
 import { reactionStamps, type ReactionStampKind } from './reaction-stamp';
@@ -32,11 +33,6 @@ export function initReactionTool(canvas: HTMLCanvasElement, onPick: () => void) 
   palette.setAttribute('role', 'group');
   palette.setAttribute('aria-label', 'Реакции');
   palette.hidden = true;
-  const grip = document.createElement('div');
-  grip.className = 'reaction-palette-grip';
-  grip.title = 'Перетащить панель реакций';
-  palette.append(grip);
-
   const preview = document.createElement('div');
   preview.className = 'reaction-preview';
   preview.hidden = true;
@@ -51,8 +47,11 @@ export function initReactionTool(canvas: HTMLCanvasElement, onPick: () => void) 
   let choice: { stamp: ReactionStampKind; rot: number } | null = null;
   let shownAuthor: ReactionStampEl | null = null;
   let pinned: Point | null = null;
-  let drag: { pointerId: number; x: number; y: number } | null = null;
+
   const buttons = new Map<ReactionStampKind, HTMLButtonElement>();
+  const items = document.createElement('div');
+  items.className = 'ctx-scroll reaction-palette-items';
+  palette.append(items);
 
   for (const [stamp, entry] of reactionStamps) {
     const button = document.createElement('button');
@@ -72,7 +71,7 @@ export function initReactionTool(canvas: HTMLCanvasElement, onPick: () => void) 
       onPick();
     });
     buttons.set(stamp, button);
-    palette.append(button);
+    items.append(button);
   }
 
   function positionPalette() {
@@ -80,8 +79,14 @@ export function initReactionTool(canvas: HTMLCanvasElement, onPick: () => void) 
     const area = wrap.getBoundingClientRect();
     const w = palette.offsetWidth;
     const h = palette.offsetHeight;
-    let point = pinned;
-    if (!point) {
+    if (pinned) {
+      placeFloatingPanel(palette, wrap, pinned.x, pinned.y);
+      return;
+    }
+    palette.style.maxHeight = '';
+    palette.style.maxWidth = '';
+    let point: Point;
+    {
       const toolbar = document.getElementById('toolbar')!;
       const bar = toolbar.getBoundingClientRect();
       const anchor = (toolbar.querySelector('[data-tool="reactionStamp"], [data-tools~="reactionStamp"]') ?? toolbar)
@@ -95,21 +100,17 @@ export function initReactionTool(canvas: HTMLCanvasElement, onPick: () => void) 
     palette.style.top = Math.max(EDGE, Math.min(point.y, area.height - h - EDGE)) + 'px';
   }
 
-  grip.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !e.isPrimary) return;
-    e.preventDefault();
-    const rect = palette.getBoundingClientRect();
-    drag = { pointerId: e.pointerId, x: e.clientX - rect.left, y: e.clientY - rect.top };
-    grip.setPointerCapture(e.pointerId);
-  });
-  grip.addEventListener('pointermove', e => {
-    if (drag?.pointerId !== e.pointerId) return;
-    const area = wrap.getBoundingClientRect();
-    pinned = { x: e.clientX - area.left - drag.x, y: e.clientY - area.top - drag.y };
-    positionPalette();
-    pinned = { x: palette.offsetLeft, y: palette.offsetTop };
-  });
-  grip.addEventListener('lostpointercapture', () => { drag = null; });
+  palette.prepend(createPanelGrip({
+    panel: palette, title: 'Реакции', detached: () => pinned !== null,
+    move(x, y) {
+      pinned = { x, y };
+      positionPalette();
+    },
+    dock() {
+      pinned = null;
+      positionPalette();
+    },
+  }));
 
   function showPalette(visible: boolean) {
     palette.hidden = !visible;

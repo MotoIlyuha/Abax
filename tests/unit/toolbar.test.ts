@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolId } from '../../src/types';
 import {
   type ToolbarConfig, TOOL_DEFS, addGroup, combineTools, defaultToolbar, keyLabel, keyProblem, moveEntry,
-  nextGroupName, renameGroup, sanitizeToolbar, setEntryHidden, setToolKey, toolUsesColor, ungroup,
+  nextGroupName, renameGroup, sanitizeToolbar, setEntryHidden, setToolKey, toolbarRows, toolUsesColor, ungroup,
 } from '../../src/toolbar';
 
 type ToolbarModule = typeof import('../../src/toolbar');
@@ -27,7 +27,7 @@ describe('настройка по умолчанию', () => {
   it('все инструменты ровно один раз, группы как раньше', () => {
     const cfg = defaultToolbar();
     expect(allTools(cfg).sort()).toEqual(TOOL_DEFS.map(t => t.id).sort());
-    expect(cfg.items.filter(it => it.type === 'group').map(g => g.id)).toEqual(['draw', 'shapes', 'solids', 'pointer']);
+    expect(cfg.items.filter(it => it.type === 'group').map(g => g.id)).toEqual(['draw', 'shapes', 'pointer', 'solids']);
     // перо, маркер и оба ластика — в одной группе «Рисование»
     expect(cfg.items.find(it => it.type === 'group' && it.id === 'draw')).toMatchObject({ name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] });
     expect(cfg.hidden.map(it => it.type === 'tool' ? it.id : it.id)).toEqual(['pan']);
@@ -220,11 +220,26 @@ describe('операции', () => {
     expect(moveEntry(base, { tool: 'pen' }, { list: 'items', before: { tool: 'pen' } })).toBe(base);
   });
 
+  it('переносит разделитель между ПИ и ГИ, сохраняя порядок соседних строк', () => {
+    const base = defaultToolbar();
+    const marker = base.dividers!.length;
+    base.dividers!.push({ type: 'separator', before: 2 });
+    const nested = moveEntry(base, { divider: marker }, { list: 'items', group: 'draw', before: { tool: 'highlighter' } });
+    const group = nested.items.find(row => row.type === 'group' && row.id === 'draw');
+    expect(group).toMatchObject({ separators: [1] });
+    expect(nested.dividers).not.toContainEqual({ type: 'separator', before: 2 });
+    const moved = moveEntry(nested, { divider: 0, inGroup: 'draw' }, { list: 'items', before: { divider: 0 } });
+    const rows = toolbarRows(moved, 'items');
+    const boundary = rows.findIndex(row => row.type === 'island');
+    expect(rows[boundary - 1].type).toBe('separator');
+    expect(moveEntry(moved, { divider: 1 }, { list: 'items', group: 'draw', before: null })).toBe(moved);
+  });
+
   it('combineTools: два инструмента - новая группа на месте цели', () => {
     const base = defaultToolbar();
     const r = combineTools(base, 'text', 'spread', 'Макет');
     expect(r.group).toBeTruthy();
-    expect(layout(r.cfg).slice(0, 5)).toEqual(['select', 'draw[pen,highlighter,eraser,partEraser]', `${r.group}[text,spread]`, 'handwrittenMath', 'stikyNote']);
+    expect(layout(r.cfg).slice(0, 5)).toEqual(['select', 'draw[pen,highlighter,eraser,partEraser]', `${r.group}[text,spread]`, 'stikyNote', 'table']);
     expect(r.cfg.items.find(it => it.type === 'group' && it.id === r.group)).toMatchObject({ name: 'Макет' });
     // из группы тоже можно
     const r2 = combineTools(base, 'select', 'ellipse', 'Г');
@@ -249,7 +264,7 @@ describe('операции', () => {
 
   it('ungroup: инструменты группы встают на её место', () => {
     const cfg = ungroup(defaultToolbar(), 'pointer');
-    expect(layout(cfg).slice(-3)).toEqual(['laser', 'fadePen', 'flash']);
+    expect(layout(cfg).slice(layout(cfg).indexOf('laser'), layout(cfg).indexOf('laser') + 3)).toEqual(['laser', 'fadePen', 'flash']);
     const empty = addGroup(defaultToolbar(), 'Пусто');
     expect(ungroup(empty.cfg, empty.group).items.some(it => it.type === 'group' && it.id === empty.group)).toBe(false);
   });

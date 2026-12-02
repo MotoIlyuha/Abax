@@ -1,5 +1,5 @@
 // Типы режимов правой боковой панели (SPEC_CHAT §5): каркас — src/side-panel.ts, содержимое — модули режимов.
-export type PanelMode = 'notify' | 'history' | 'help' | 'import' | 'export' | 'tasks';
+export type PanelMode = 'notify' | 'history' | 'help' | 'import' | 'export' | 'tasks' | 'moreTools';
 /** Вид режима, смонтированный в контейнер панели. */
 export interface PanelView {
   /** Режим показан (панель открыта на нём) — обновить содержимое. */

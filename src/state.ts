@@ -70,6 +70,8 @@ function setOpacityOf(s: StyleValue, v: number): void {
   if (v >= 1) delete s.opacity;
   else s.opacity = v;
 }
+export const DEFAULT_HANDWRITING_PRESET = { color: '#1f2329', width: 3 };
+
 export type PresetKind = 'pen' | 'handwrittenMath' | 'highlighter' | 'laser' | 'other';
 export interface PresetSet { list: StyleValue[]; active: number }
 
@@ -175,7 +177,7 @@ export const state: AppState = {
   style: { color: '#1f2329', width: 4 },
   presets: {
     pen: { list: [{ color: '#1f2329', width: 4 }, { color: '#bd0a0a', width: 4 }, { color: '#305bab', width: 4 }], active: 0 },
-    handwrittenMath: { list: [{ color: '#1f2329', width: 3 }, { color: '#bd0a0a', width: 3 }, { color: '#305bab', width: 3 }], active: 0 },
+    handwrittenMath: { list: [{ ...DEFAULT_HANDWRITING_PRESET }, { color: '#bd0a0a', width: 3 }, { color: '#305bab', width: 3 }], active: 0 },
     highlighter: { list: [{ color: '#ffdc4a', width: 4 }, { color: '#2dc75c', width: 4 }, { color: '#ff6464', width: 4 }], active: 0 },
     laser: { list: [{ color: '#ff2d2d', width: 4 }], active: 0 },
     other: { list: [{ color: '#1f2329', width: 4 }], active: 0 },

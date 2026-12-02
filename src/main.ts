@@ -1,3 +1,4 @@
+import { initPanelGrips } from './panel-grip';
 import './style.css';
 import { appHref, launchesTutor } from './tutor-launch';
 import { initRenderer, requestRender } from './renderer';
@@ -62,6 +63,7 @@ function placeBoardReturn(back: HTMLElement): void {
 async function boot(): Promise<void> {
   if (launchesTutor()) { await (await import('./tutor-app')).bootTutor(); return; }
   initTooltips();
+  initPanelGrips();
   initAppIcon();
   const canvas = document.getElementById('board') as HTMLCanvasElement;
 

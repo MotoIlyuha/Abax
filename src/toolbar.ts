@@ -102,11 +102,16 @@ export function keyProblem(code: string): string | null {
 
 // ----- Настройка панели -----
 
-export interface ToolbarGroup { type: 'group'; id: string; name: string; tools: ToolId[] }
+export interface ToolbarGroup { type: 'group'; id: string; name: string; tools: ToolId[]; columns?: number; presets?: number; separators?: number[] }
 export type ToolbarItem = { type: 'tool'; id: ToolId } | ToolbarGroup;
 export type ToolbarList = 'items' | 'hidden';
 
+export interface ToolbarDivider { type: 'separator' | 'island'; before: number }
+
 export interface ToolbarConfig {
+  /** Границы перед ячейками видимой панели. */
+  dividers?: ToolbarDivider[];
+  presets?: number;
   /** Кнопки панели по порядку: инструменты и группы. */
   items: ToolbarItem[];
   /** Убранное с панели. Скрытые инструменты по-прежнему включаются горячей клавишей. */
@@ -116,24 +121,87 @@ export interface ToolbarConfig {
 }
 
 /** Инструмент или группа целиком — то, что перетаскивают в настройке. */
-export type EntryRef = { tool: ToolId } | { group: string };
+export type EntryRef = { tool: ToolId } | { group: string } | { divider: number; inGroup?: string };
+
+export type ToolbarRow = ToolbarItem | { type: ToolbarDivider['type']; index: number; inGroup?: string };
+
+function orderedRows(items: readonly ToolbarItem[], dividers: readonly ToolbarDivider[], inGroup?: string): ToolbarRow[] {
+  const rows: ToolbarRow[] = [];
+  for (let before = 0; before <= items.length; before++) {
+    for (const [index, divider] of dividers.entries()) {
+      if (divider.before === before) rows.push({ type: divider.type, index, inGroup });
+    }
+    const item = items[before];
+    if (item) rows.push(item);
+  }
+  return rows;
+}
+
+export function toolbarGroupRows(group: ToolbarGroup): ToolbarRow[] {
+  return orderedRows(
+    group.tools.map(id => ({ type: 'tool', id })),
+    (group.separators ?? []).map(before => ({ before, type: 'separator' })),
+    group.id,
+  );
+}
+
+/** Единый порядок инструментов, групп и разделителей в редакторе и на панели. */
+export function toolbarRows(cfg: ToolbarConfig, list: ToolbarList, group?: ToolbarGroup): ToolbarRow[] {
+  return group ? toolbarGroupRows(group) : orderedRows(cfg[list], list === 'items' ? cfg.dividers ?? [] : []);
+}
 
 export const GROUP_NAME_MAX = 40;
 /** id группы попадает в id кнопки и data-ctx тулбара: только безопасные символы. */
 const GROUP_ID_RE = /^[a-z][\w-]{0,39}$/i;
-const CTX_KINDS = new Set(['style', 'stikyNote', 'font', 'align']);
+const CTX_KINDS = new Set(['style', 'stikyNote', 'font', 'align', 'format', 'list']);
+
+export function groupSupportsPresets(group: ToolbarGroup): boolean {
+  return group.tools.some(toolUsesColor);
+}
+
+export function groupPresets(group: ToolbarGroup): number {
+  if (!groupSupportsPresets(group)) return 0;
+  return group.presets ?? (group.id === 'draw' ? 3 : group.id === 'pointer' ? 1 : 0);
+}
+
+export function groupMaxColumns(group: ToolbarGroup): number {
+  return Math.max(1, group.tools.length + groupPresets(group));
+}
+
+export function groupColumns(group: ToolbarGroup): number {
+  const width = group.columns ?? (group.id === 'draw' || group.id === 'pointer' ? 1 : 3);
+  return Math.min(width, groupMaxColumns(group));
+}
+
+function islandOf(item: ToolbarItem): number {
+  if (item.type === 'group') return item.id === 'solids' ? 1 : 0;
+  if (item.id === 'handwrittenMath') return 1;
+  return item.id === 'comment' || item.id === 'reactionStamp' ? 2 : 0;
+}
+
+function applyDefaultIslands(items: ToolbarItem[]): ToolbarDivider[] {
+  items.sort((a, b) => islandOf(a) - islandOf(b));
+  return items.flatMap((item, before) => before && islandOf(items[before - 1]) !== islandOf(item)
+    ? [{ type: 'island', before }] : []);
+}
+
+function readNumber(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+}
 
 export function defaultToolbar(): ToolbarConfig {
   const tool = (id: ToolId): ToolbarItem => ({ type: 'tool', id });
+  const items: ToolbarItem[] = [
+    tool('select'),
+    { type: 'group', id: 'draw', name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] },
+    tool('text'), tool('stikyNote'), tool('spread'), tool('table'),
+    { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
+    { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },
+    { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
+    tool('handwrittenMath'), tool('comment'), tool('reactionStamp'),
+  ];
   return {
-    items: [
-      tool('select'),
-      { type: 'group', id: 'draw', name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] },
-      tool('text'), tool('handwrittenMath'), tool('stikyNote'), tool('spread'), tool('table'), tool('comment'), tool('reactionStamp'),
-      { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
-      { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
-      { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },
-    ],
+    items, dividers: applyDefaultIslands(items), presets: 0,
     // «Панорама» убрана с панели по умолчанию; включается горячей клавишей H
     hidden: [tool('pan')],
     keys: { ...DEFAULT_KEYS },
@@ -191,7 +259,11 @@ export function sanitizeToolbar(raw: unknown): ToolbarConfig {
         const id = okId ? it.id as string : newGroupId(cfg);
         groupIds.add(id);
         const name = typeof it.name === 'string' && it.name.trim() ? it.name.trim().slice(0, GROUP_NAME_MAX) : 'Группа';
-        out.push({ type: 'group', id, name, tools });
+        const columns = readNumber(it.columns, 1, TOOL_DEFS.length + 3);
+        const presets = readNumber(it.presets, 0, 3);
+        const separators = Array.isArray(it.separators)
+          ? it.separators.flatMap(v => readNumber(v, 0, tools.length) ?? []) : undefined;
+        out.push({ type: 'group', id, name, tools, columns, presets, separators });
       }
     }
   };
@@ -235,6 +307,12 @@ export function sanitizeToolbar(raw: unknown): ToolbarConfig {
     const k = DEFAULT_KEYS[id];
     if (!Object.hasOwn(rawKeys, id) && k && !used.has(k)) { cfg.keys[id] = k; used.add(k); }
   }
+  cfg.presets = readNumber(r.presets, 0, 3) ?? 0;
+  cfg.dividers = Array.isArray(r.dividers) ? r.dividers.flatMap(entry => {
+    if (!entry || (entry.type !== 'separator' && entry.type !== 'island')) return [];
+    const before = readNumber(entry.before, 0, cfg.items.length);
+    return before === undefined ? [] : [{ type: entry.type, before }];
+  }) : applyDefaultIslands(cfg.items);
   return cfg;
 }
 
@@ -246,11 +324,15 @@ function serializeToolbar(cfg: ToolbarConfig): unknown {
 // ----- Операции над настройкой -----
 
 function sameRef(a: EntryRef, b: EntryRef): boolean {
-  return 'tool' in a ? 'tool' in b && a.tool === b.tool : 'group' in b && a.group === b.group;
+  if ('divider' in a) return 'divider' in b && a.divider === b.divider && a.inGroup === b.inGroup;
+  if ('tool' in a) return 'tool' in b && a.tool === b.tool;
+  return 'group' in b && a.group === b.group;
 }
 
-function refOf(it: ToolbarItem): EntryRef {
-  return it.type === 'tool' ? { tool: it.id } : { group: it.id };
+export function rowRef(row: ToolbarRow): EntryRef {
+  if (row.type === 'tool') return { tool: row.id };
+  if (row.type === 'group') return { group: row.id };
+  return { divider: row.index, inGroup: row.inGroup };
 }
 
 /** Вынимает инструмент (из списка или группы) или группу; возвращает вынутое как элемент панели. */
@@ -258,11 +340,17 @@ function detach(cfg: ToolbarConfig, ref: EntryRef): ToolbarItem | null {
   for (const list of [cfg.items, cfg.hidden]) {
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
-      if (sameRef(refOf(it), ref)) return list.splice(i, 1)[0];
+      if (sameRef(rowRef(it), ref)) {
+        if (list === cfg.items) {
+          for (const divider of cfg.dividers ?? []) if (divider.before > i) divider.before--;
+        }
+        return list.splice(i, 1)[0];
+      }
       if ('tool' in ref && it.type === 'group') {
         const j = it.tools.indexOf(ref.tool);
         if (j >= 0) {
           it.tools.splice(j, 1);
+          it.separators = it.separators?.map(before => before > j ? before - 1 : before);
           return { type: 'tool', id: ref.tool };
         }
       }
@@ -274,24 +362,69 @@ function detach(cfg: ToolbarConfig, ref: EntryRef): ToolbarItem | null {
 /** Куда положить перетаскиваемое: в список или в группу, перед before (null — в конец). */
 export interface EntryDrop { list: ToolbarList; group?: string; before: EntryRef | null }
 
+interface RowList { list: ToolbarList; rows: ToolbarRow[]; group?: ToolbarGroup }
+
+function findRowList(cfg: ToolbarConfig, ref: EntryRef): RowList | undefined {
+  for (const list of ['items', 'hidden'] as const) {
+    const rows = toolbarRows(cfg, list);
+    if (rows.some(row => sameRef(rowRef(row), ref))) return { list, rows };
+    for (const group of cfg[list]) {
+      if (group.type !== 'group') continue;
+      const children = toolbarRows(cfg, list, group);
+      if (children.some(row => sameRef(rowRef(row), ref))) return { list, group, rows: children };
+    }
+  }
+}
+
+function saveRows(cfg: ToolbarConfig, { list, group, rows }: RowList): void {
+  const items: ToolbarItem[] = [];
+  const dividers: ToolbarDivider[] = [];
+  for (const row of rows) {
+    if (row.type === 'tool' || row.type === 'group') items.push(row);
+    else dividers.push({ type: row.type, before: items.length });
+  }
+  if (group) {
+    group.tools = items.flatMap(item => item.type === 'tool' ? [item.id] : []);
+    if (dividers.length || group.separators) group.separators = dividers.map(divider => divider.before);
+  } else {
+    cfg[list] = items;
+    if (list === 'items') cfg.dividers = dividers;
+  }
+}
+
 export function moveEntry(cfg: ToolbarConfig, ref: EntryRef, drop: EntryDrop): ToolbarConfig {
   if (drop.before && sameRef(drop.before, ref)) return cfg;
-  // группы не вкладываются друг в друга
   if (drop.group && 'group' in ref) return cfg;
   const next = structuredClone(cfg);
-  const item = detach(next, ref);
-  if (!item) return cfg;
-  if (drop.group) {
-    const g = allGroups(next).find(x => x.id === drop.group);
-    if (!g || item.type !== 'tool') return cfg;
-    const i = drop.before && 'tool' in drop.before ? g.tools.indexOf(drop.before.tool) : -1;
-    g.tools.splice(i < 0 ? g.tools.length : i, 0, item.id);
-  } else {
-    const list = next[drop.list];
-    const before = drop.before;
-    const i = before ? list.findIndex(it => sameRef(refOf(it), before)) : -1;
-    list.splice(i < 0 ? list.length : i, 0, item);
-  }
+  const from = findRowList(next, ref);
+  if (!from) return cfg;
+  const index = from.rows.findIndex(row => sameRef(rowRef(row), ref));
+  const item = from.rows[index];
+  if (item.type === 'island' && drop.group) return cfg;
+  if ('divider' in ref && drop.list === 'hidden' && !drop.group) return cfg;
+
+  const group = drop.group ? next[drop.list].find(
+    (entry): entry is ToolbarGroup => entry.type === 'group' && entry.id === drop.group,
+  ) : undefined;
+  if (drop.group && !group) return cfg;
+  const sameList = from.list === drop.list && from.group === group;
+  const to = sameList ? from : { list: drop.list, group, rows: toolbarRows(next, drop.list, group) };
+  const before = drop.before;
+  const at = before ? to.rows.findIndex(row => sameRef(rowRef(row), before)) : to.rows.length;
+  if (at < 0 || (sameList && index + 1 === at)) return cfg;
+  from.rows.splice(index, 1);
+  to.rows.splice(sameList && index < at ? at - 1 : at, 0, item);
+  saveRows(next, from);
+  if (!sameList) saveRows(next, to);
+  return next;
+}
+
+export function removeToolbarDivider(cfg: ToolbarConfig, ref: Extract<EntryRef, { divider: number }>): ToolbarConfig {
+  const next = structuredClone(cfg);
+  const from = findRowList(next, ref);
+  if (!from) return cfg;
+  from.rows = from.rows.filter(row => !sameRef(rowRef(row), ref));
+  saveRows(next, from);
   return next;
 }
 
@@ -334,7 +467,12 @@ export function ungroup(cfg: ToolbarConfig, id: string): ToolbarConfig {
     const i = list.findIndex(it => it.type === 'group' && it.id === id);
     if (i < 0) continue;
     const g = list[i] as ToolbarGroup;
-    list.splice(i, 1, ...g.tools.map((t): ToolbarItem => ({ type: 'tool', id: t })));
+    const location: ToolbarList = list === next.items ? 'items' : 'hidden';
+    const rows = toolbarRows(next, location);
+    const index = rows.indexOf(g);
+    const children = toolbarRows(next, location, g).filter(row => location === 'items' || row.type === 'tool');
+    rows.splice(index, 1, ...children);
+    saveRows(next, { list: location, rows });
     return next;
   }
   return cfg;
@@ -343,7 +481,7 @@ export function ungroup(cfg: ToolbarConfig, id: string): ToolbarConfig {
 /** Убрать с панели (или вернуть на неё): в конец другого списка; инструмент при этом покидает свою группу. */
 export function setEntryHidden(cfg: ToolbarConfig, ref: EntryRef, hidden: boolean): ToolbarConfig {
   const to = hidden ? cfg.hidden : cfg.items;
-  if (to.some(it => sameRef(refOf(it), ref))) return cfg;
+  if (to.some(it => sameRef(rowRef(it), ref))) return cfg;
   return moveEntry(cfg, ref, { list: hidden ? 'hidden' : 'items', before: null });
 }
 
@@ -372,7 +510,13 @@ export function toolbarConfig(): ToolbarConfig {
 
 export function restoreToolbar(): void {
   try {
-    current = sanitizeToolbar(JSON.parse(localStorage.getItem(TOOLBAR_KEY) || 'null'));
+    const saved = JSON.parse(localStorage.getItem(TOOLBAR_KEY) || 'null');
+    current = sanitizeToolbar(saved);
+    if (saved && Array.isArray(saved.items) && !Array.isArray(saved.dividers)) {
+      try {
+        localStorage.setItem(TOOLBAR_KEY, JSON.stringify(serializeToolbar(current)));
+      } catch { /* Раскладка уже доступна в этой сессии. */ }
+    }
   } catch {
     current = defaultToolbar();
   }

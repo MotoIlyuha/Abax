@@ -10,7 +10,7 @@ import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached }
 import type { Camera, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
 import {
   state, update, onChange, registerFormulaToolPicker, setTool, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
-  addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly,
+  addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly, DEFAULT_HANDWRITING_PRESET,
   bringForward, sendBackward, moveSelectionLayer, expandSelectionWithGroups, groupSelected, ungroupSelected, selectAll, selectInserted, opacityField,
   zoomAtPoint, ZOOM_MAX, ZOOM_MIN, insertCopies, isDraftId, touchProject, canCopyCurrentBoard, canTouchElement,
   setFadeStrokeEnd, type LiveStroke,
@@ -46,7 +46,7 @@ import { PLAN_TITLES } from './billing';
 import { showToast } from './about';
 import { canAnnotate, commentAt } from './comments-ui';
 import { cursorFor } from './tool-cursor';
-import { TOOL_DEFS, toolByKey } from './toolbar';
+import { groupPresets, toolbarConfig, TOOL_DEFS, toolByKey } from './toolbar';
 import {
   arrowDirection, arrowStep, isArrowKey, NUDGE_FAST, NUDGE_HOLD_MS, NUDGE_SPEED, NUDGE_STEP, NUDGE_STEP_FAST,
 } from './nudge';
@@ -130,8 +130,12 @@ export function initController(canvas: HTMLCanvasElement): void {
     keyboard: mathKeyboard.activate,
     handwritten: () => {
       mathKeyboard.discard();
-      if (state.tool === 'handwrittenMath') update();
-      else setTool('handwrittenMath');
+      setTool('handwrittenMath');
+      const config = toolbarConfig();
+      const hasPresets = config.presets || config.items.some(item =>
+        item.type === 'group' && item.tools.includes('handwrittenMath') && groupPresets(item));
+      if (!hasPresets) state.style = { ...DEFAULT_HANDWRITING_PRESET };
+      update();
     },
   });
   registerFormulaToolPicker(formulaPicker.open);
@@ -525,7 +529,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       el = { ...el, x: Math.min(ls.x0, ls.x1), y: Math.min(ls.y0, ls.y1), w: Math.abs(w), h: Math.abs(h) };
     }
     addElement(el);
-    // двойной щелчок по кнопке группы — режим массового добавления: инструмент остаётся, фигура не выделяется
+    // в режиме «Рисовать серию»: инструмент остаётся, фигура не выделяется
     if (stickyTool() === state.tool) { update(); return; }
     // фигура сразу выделена: её двигают, а в прямоугольник, эллипс и треугольник сразу пишут текст
     selectInserted(el.id);

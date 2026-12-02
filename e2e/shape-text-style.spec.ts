@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
+test.use({ toolbarPresets: 3 });
+
 /** PNG заданного размера, нарисованный самим браузером. */
 async function makePng(page: Page, w: number, h: number): Promise<Buffer> {
   const b64 = await page.evaluate(([w, h]) => {
@@ -254,11 +256,11 @@ test.describe('надпись в фигуре', () => {
 
 test.describe('прозрачность и скругление', () => {
   test('ползунок прозрачности - под цветами; новые элементы его наследуют', async ({ board, page }) => {
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     const panel = page.locator('.ctx-panel[data-kind="style"]');
     await board.settled();
     const order = await panel.evaluate(p => [...p.children].map(c => c.className));
-    expect(order.slice(0, 3)).toEqual(['ctx-range ctx-width', 'ctx-scroll', 'ctx-bar']);
+    expect(order.slice(0, 3)).toEqual(['ctx-bar panel-grip-bar', 'ctx-range ctx-width', 'ctx-scroll']);
     await expect(panel.locator('.ctx-scroll .ctx-opacity')).toHaveCount(1);
     // у толщины — иконка слева и значение справа
     await expect(panel.locator('.ctx-width .ctx-range-icon svg')).toBeVisible();
@@ -280,7 +282,7 @@ test.describe('прозрачность и скругление', () => {
     await board.drag([{ x: 400, y: 300 }, { x: 500, y: 300 }]);
     expect((await board.elements())[0].opacity).toBeCloseTo(opacity + 0.01, 5);
     // радиуса у пера нет — он только в меню выделения прямоугольников и картинок
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await expect(panel.locator('.ctx-radius')).toHaveCount(0);
 
     await page.reload();
@@ -376,7 +378,7 @@ test.describe('прозрачность и скругление', () => {
 test.describe('панель инструментов', () => {
   test('заголовок группы инструментов мышью не выделяется', async ({ page }) => {
     await page.locator('#btn-shapes').click();
-    const title = page.locator('.ctx-panel .ctx-title');
+    const title = page.locator('.ctx-panel .panel-grip');
     await expect(title).toHaveText('Фигуры');
     await title.click({ clickCount: 3 });
     expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');

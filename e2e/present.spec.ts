@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, test, type Board } from './fixtures';
 
+test.use({ toolbarPresets: 3 });
+
 type Pt = { x: number; y: number };
 
 async function openPresent(page: Page): Promise<Page> {
@@ -144,7 +146,7 @@ test.describe('окно демонстрации', () => {
     const popup = await openPresent(page);
     // цвет — у пресета текущего инструмента: сначала текст, потом цвет
     await board.tool('t');
-    await page.locator('#btn-style').click();
+    await page.locator('#toolbar [data-ctx="style"]').click();
     await page.locator('.ctx-panel[data-kind="style"] .ctx-swatches:not(.custom) .ctx-swatch[data-c="#bd0a0a"]').click();
     await board.click({ x: 400, y: 300 });
     await page.keyboard.type('Пример 2+2');

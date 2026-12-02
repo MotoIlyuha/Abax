@@ -263,7 +263,8 @@ function pointHl(btn: HTMLElement): void {
   if (!bar) return;
   // подсветка живёт в самой панели; у группы — в сетке кнопок (она position: relative)
   // окно «Поделиться»: подсветка в содержимом вкладки (оно прокручивается вместе со строками)
-  const holder = bar.id === 'toolbar' || bar.id === 'avatar-menu' || bar.id === 'quick-menu' ? bar
+  const holder = bar.id === 'toolbar' ? btn.closest<HTMLElement>('.toolbar-island-content') ?? bar
+    : bar.id === 'avatar-menu' || bar.id === 'quick-menu' ? bar
     : bar.id === 'share-dialog' ? btn.closest<HTMLElement>('.share-page-inner') ?? bar
     : bar.dataset.kind === 'font' ? bar.querySelector<HTMLElement>('.ctx-font-chips') ?? bar
     : bar.querySelector<HTMLElement>('.ctx-shapes') ?? bar;
@@ -271,8 +272,8 @@ function pointHl(btn: HTMLElement): void {
   if (moved) holder.prepend(hlEl);
   const br = holder.getBoundingClientRect();
   const r = btn.getBoundingClientRect();
-  const x = r.left - br.left - holder.clientLeft;
-  const y = r.top - br.top - holder.clientTop;
+  const x = r.left - br.left - holder.clientLeft + holder.scrollLeft;
+  const y = r.top - br.top - holder.clientTop + holder.scrollTop;
   const c = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   // в сетке группы можно уйти и по строке, и по столбцу: ось — та, где сдвиг больше
   const ax: Axis = Math.abs(c.x - hlC.x) >= Math.abs(c.y - hlC.y) ? 'x' : 'y';

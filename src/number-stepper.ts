@@ -160,6 +160,7 @@ export function createNumberStepper(o: StepperOptions): Stepper {
       : e.key === 'PageUp' ? 3 : e.key === 'PageDown' ? -3 : e.key === 'Home' ? -i : e.key === 'End' ? values.length - 1 - i : 0;
     if (!step && !['Home', 'End'].includes(e.key)) return;
     e.preventDefault();
+    e.stopPropagation();
     if (step) move(clamp(i + step, 0, values.length - 1) - i || step);
   });
 
