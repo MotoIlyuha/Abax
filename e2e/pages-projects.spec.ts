@@ -40,19 +40,22 @@ async function countTransitions(page: Page): Promise<() => Promise<number>> {
 
 test.describe('страницы проекта', () => {
   test('на мобильном экране выбор иконки открывается снизу', async ({ board, page }) => {
-    await page.setViewportSize({ width: 412, height: 915 });
+    await page.setViewportSize({ width: 375, height: 667 });
     await board.home();
     const badge = page.locator('#home .project-card .project-icon.badge').first();
     await badge.click();
     const picker = page.locator('#icon-picker');
-    const backdrop = page.locator('.ip-backdrop');
-    await expect(picker).toHaveClass(/ip-drawer/);
+    const backdrop = page.locator('.drawer-backdrop');
+    await expect(picker).toHaveClass(/drawer/);
     await expect(backdrop).toBeVisible();
     await expect(picker).toHaveAttribute('aria-modal', 'true');
-    await expect.poll(async () => { const b = await picker.boundingBox(); return b && Math.round(b.y + b.height); }).toBe(915);
+    await expect.poll(async () => { const b = await picker.boundingBox(); return b && Math.round(b.y + b.height); }).toBe(667);
     const bounds = await picker.boundingBox();
     expect(bounds!.x).toBe(0);
-    expect(bounds!.width).toBe(412);
+    expect(bounds!.width).toBe(375);
+    await expect(picker).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(picker.locator('.ip-search')).toBeFocused();
     await picker.locator('.ip-search').fill('ракета');
     await expect(picker.locator('.ip-results .ip-emoji').first()).toHaveText('🚀');
     await picker.locator('.ip-results .ip-emoji').first().click();
@@ -62,6 +65,10 @@ test.describe('страницы проекта', () => {
     await backdrop.click({ position: { x: 10, y: 10 } });
     await expect(picker).toHaveCount(0);
     await expect(backdrop).toHaveCount(0);
+    await badge.click();
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(badge).toBeFocused();
   });
 
   test('плавающая кнопка: «Страница +» добавляет страницу, «Страницы» поднимается над списком', async ({ board, page }) => {

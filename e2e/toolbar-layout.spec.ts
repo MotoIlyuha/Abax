@@ -201,6 +201,57 @@ test('узкий и низкий экран сохраняет доступ к �
   expect(topToolIsWhole).toBe(true);
 });
 
+test('на узком экране элементы управления не перекрывают друг друга', async ({ page }) => {
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 667 });
+    await expect(page.locator('#btn-home')).toHaveCSS('width', '40px');
+    await expect(page.locator('#board')).toHaveCSS('width', `${width}px`);
+    await expect(page.locator('#btn-fit')).toBeHidden();
+    await expect(page.locator('#view-grid-icon')).toBeHidden();
+    const pages = (await page.locator('#btn-pages').boundingBox())!;
+    const view = (await page.locator('#bottombar').boundingBox())!;
+    const toolbar = (await page.locator('#toolbar').boundingBox())!;
+    const tips = (await page.locator('#tips-panel').boundingBox())!;
+    expect(pages.x + pages.width).toBeLessThan(view.x);
+    expect(toolbar.y + toolbar.height).toBeLessThan(pages.y);
+    expect(toolbar.x + toolbar.width).toBeLessThan(tips.x);
+  }
+  await page.locator('#zoom-label').click();
+  await expect(page.locator('#view-menu [data-view="fit"]')).toBeVisible();
+  await expect(page.locator('#view-menu [data-view="grid"]')).toBeVisible();
+});
+
+for (const side of ['left', 'right'] as const) {
+  test(`вертикальная ПИ (${side}) освобождает место при открытии списка страниц`, async ({ board, page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    await board.loadToolbarPosition(side);
+    const toolbar = page.locator('#toolbar');
+    const dock = page.locator('#pages-dock');
+    const lowerControl = page.locator(side === 'left' ? '#btn-pages' : '#bottombar');
+    const toolbarHeight = async () => (await toolbar.boundingBox())!.height;
+    const closedHeight = await toolbarHeight();
+    const closedTop = (await lowerControl.boundingBox())!.y;
+    const gap = async () => {
+      const upper = (await toolbar.boundingBox())!;
+      return (await lowerControl.boundingBox())!.y - upper.y - upper.height;
+    };
+    await expect.poll(gap).toBeGreaterThanOrEqual(5);
+
+    await page.keyboard.press('b');
+    await expect(dock).toHaveClass(/\bopen\b/);
+    await expect.poll(toolbarHeight).toBeLessThan(closedHeight);
+    const tray = page.locator('#pages-tray');
+    await expect(tray).toBeVisible();
+    const trayHeight = (await tray.boundingBox())!.height;
+    await expect.poll(async () => (await lowerControl.boundingBox())!.y).toBeCloseTo(closedTop - trayHeight - 10, 0);
+    await expect.poll(gap).toBeGreaterThanOrEqual(5);
+
+    await page.keyboard.press('b');
+    await expect(dock).not.toHaveClass(/\bopen\b/);
+    await expect.poll(toolbarHeight).toBe(closedHeight);
+  });
+}
+
 test('Инструменты и Задания переключают открытую левую панель', async ({ page }) => {
   await page.evaluate(() => {
     localStorage.setItem('doska.devMode', '1');

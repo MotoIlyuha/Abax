@@ -43,14 +43,14 @@ it('общий выбор эмодзи на мобильном экране от
     const btn = createIconButton({ value: null, title: () => 'Иконка', onPick: v => seen.push(v) });
     document.body.appendChild(btn.el);
     btn.el.click();
-    expect(document.querySelector('#icon-picker.ip-drawer')?.getAttribute('aria-modal')).toBe('true');
-    expect(document.querySelector('.ip-backdrop')).not.toBeNull();
+    expect(document.querySelector('#icon-picker.drawer')?.getAttribute('aria-modal')).toBe('true');
+    expect(document.querySelector('.drawer-backdrop')).not.toBeNull();
     const first = await until(() => document.querySelector<HTMLButtonElement>('#icon-picker .ip-emoji'));
     first.click();
     expect(seen).toHaveLength(1);
-    await until(() => !document.querySelector('.ip-backdrop'));
+    await until(() => !document.querySelector('.drawer-backdrop'));
     btn.el.click();
-    const backdrop = document.querySelector<HTMLElement>('.ip-backdrop')!;
+    const backdrop = document.querySelector<HTMLElement>('.drawer-backdrop')!;
     const drawer = document.querySelector<HTMLElement>('#icon-picker')!;
     let bubbled = 0;
     const onClick = () => { bubbled++; };
@@ -60,10 +60,10 @@ it('общий выбор эмодзи на мобильном экране от
     backdrop.click();
     expect(iconPickerOpen()).toBe(false);
     expect(bubbled).toBe(0);
-    expect(drawer.classList.contains('ip-drawer-closing')).toBe(true);
+    expect(drawer.classList.contains('drawer-closing')).toBe(true);
     expect(backdrop.isConnected).toBe(true);
     const end = new Event('animationend', { bubbles: true });
-    Object.defineProperty(end, 'animationName', { value: 'ip-drawer-out' });
+    Object.defineProperty(end, 'animationName', { value: 'drawer-out' });
     drawer.dispatchEvent(end);
     expect(backdrop.isConnected).toBe(false);
     expect(drawer.isConnected).toBe(false);
@@ -108,7 +108,7 @@ it('свайп вниз закрывает мобильную панель то�
     expect(touch(body, 'touchmove', 10, 260).defaultPrevented).toBe(true);
     touch(body, 'touchend', 10, 260);
     expect(iconPickerOpen()).toBe(false);
-    await until(() => !document.querySelector('.ip-backdrop'));
+    await until(() => !document.querySelector('.drawer-backdrop'));
   } finally {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
   }

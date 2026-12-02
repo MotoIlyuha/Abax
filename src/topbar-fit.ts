@@ -132,7 +132,11 @@ function measure(): FitInput | null {
   // группа аватаров считается свёрнутой: раскрытая наведением стопка не должна прятать кнопки шапки
   const avatars = right.querySelector<HTMLElement>('.avatar-group');
   const rest = Number(avatars?.dataset.restWidth);
-  const rightFull = right.offsetWidth - (avatars && Number.isFinite(rest) ? Math.max(0, avatars.offsetWidth - rest) : 0);
+  const avatarWidth = avatars?.offsetWidth ?? 0;
+  const expandedWidth = avatars && avatarWidth > rest
+    ? avatars.getBoundingClientRect().width * (1 - rest / avatarWidth)
+    : 0;
+  const rightFull = right.offsetWidth - expandedWidth;
   const shareFull = share && share.offsetWidth ? share.offsetWidth : 0;
   let shareShrink = 0;
   if (shareFull) {

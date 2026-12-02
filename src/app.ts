@@ -16,6 +16,8 @@ import { setZoomCounter } from './zoom-counter';
 import { initZoomChevron } from './zoom-chevron';
 import { claimMenu, closeMenu, drillMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { attachOverlayScroll } from './overlay-scroll';
+import { openDrawer, type Drawer } from './drawer';
+import { createStackPanel } from './stack-panel';
 import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canAddPageTo, projectPlan } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
@@ -2813,6 +2815,7 @@ function wireTopbar(): void {
   const bottombar = document.getElementById('bottombar')!;
   new ResizeObserver(() => {
     document.documentElement.style.setProperty('--bottombar-w', `${bottombar.offsetWidth}px`);
+    document.documentElement.style.setProperty('--bottombar-height', `${bottombar.offsetHeight}px`);
     syncPagesLift();
   }).observe(bottombar);
   window.addEventListener('resize', syncPagesLift);
@@ -3020,7 +3023,7 @@ type ViewSub = Exclude<ViewLevel, 'root'>;
 const VIEW_SUB_TITLES: Record<ViewSub, string> = { grid: 'Тип сетки', background: 'Фон страницы', interactions: 'Взаимодействия' };
 
 /**
- * Меню «Масштаб, вид и взаимодействия»: всегда шириной с группу масштаба и выходит из всей группы (src/menu-motion.ts).
+ * Меню «Масштаб, вид и взаимодействия»: на узком экране открывается снизу, на широком выходит из группы масштаба.
  * «Тип сетки», «Фон страницы» и «Взаимодействия» открываются внутри того же меню: заголовок со стрелкой «назад» и пункты подменю.
  */
 function wireZoomInput(): void {
@@ -3036,6 +3039,13 @@ function wireZoomInput(): void {
   let level: ViewLevel = 'root';
   let page: HTMLElement | null = null;
   let dismissZoomInput: (() => void) | undefined;
+  const narrow = window.matchMedia('(max-width: 640px)');
+  const drawerContent = document.createElement('div');
+  drawerContent.className = 'view-drawer-content';
+  let drawer: Drawer | null = null;
+  let stack: ReturnType<typeof createStackPanel> | null = null;
+  let drawerRoot: HTMLElement | null = null;
+  const isOpen = () => drawer ? label.getAttribute('aria-expanded') === 'true' : menuShown(menu);
 
   const row = (attrs: string, icon: string, text: string, sub = false) =>
     `<button ${attrs}><span class="view-icon">${icon}</span><span class="view-text">${text}</span>${sub ? '<span class="view-arrow" aria-hidden="true">›</span>' : ''}</button>`;
@@ -3064,7 +3074,7 @@ function wireZoomInput(): void {
   const check = (on: boolean) => (on ? '<span class="view-check" aria-hidden="true">✓</span>' : '');
   const subPage = (lvl: ViewSub): HTMLElement => {
     // заголовок — тот же пункт, что в меню (иконка, название, стрелка), поверх — стрелка «назад»
-    const p = makePage(lvl, `<button class="view-back" data-view="back" aria-label="Назад"><span class="view-icon"><span class="vb-arrow">${BACK_ARROW_ICON}</span><span class="vb-ghost">${subIcon(lvl)}</span></span><span class="view-text">${subTitle(lvl)}</span><span class="view-arrow vb-ghost" aria-hidden="true">›</span></button><hr>`);
+    const p = makePage(lvl, narrow.matches ? '' : `<button class="view-back" data-view="back" aria-label="Назад"><span class="view-icon"><span class="vb-arrow">${BACK_ARROW_ICON}</span><span class="vb-ghost">${subIcon(lvl)}</span></span><span class="view-text">${subTitle(lvl)}</span><span class="view-arrow vb-ghost" aria-hidden="true">›</span></button><hr>`);
     if (lvl === 'grid') {
       const labels = state.board.coordLabels !== false;
       for (const g of Object.keys(GRID_LABELS) as GridMode[]) {
@@ -3083,7 +3093,28 @@ function wireZoomInput(): void {
     } else if (lvl === 'interactions') {
       // подсказки — слева: справа край окна, сверху и снизу они закрывали бы пункты меню и масштаб
       p.dataset.tipSide = 'left';
-      p.append(...interactionSwitches('view-switch'));
+      for (const toggle of interactionSwitches('view-switch')) {
+        if (!narrow.matches || !toggle.title) {
+          p.append(toggle);
+          continue;
+        }
+        const description = toggle.title;
+        toggle.removeAttribute('title');
+        const help = document.createElement('button');
+        help.type = 'button';
+        help.className = 'view-switch-help';
+        help.setAttribute('aria-label', `Подсказка: ${toggle.querySelector('.switch-text')!.textContent!.replace(/\s+/g, ' ')}`);
+        help.innerHTML = ICONS.help;
+        help.querySelector('svg')?.setAttribute('aria-hidden', 'true');
+        help.addEventListener('click', event => {
+          event.stopPropagation();
+          showToast(description);
+        });
+        const row = document.createElement('div');
+        row.className = 'view-switch-row';
+        row.append(toggle, help);
+        p.append(row);
+      }
     } else {
       const current = state.board.backgroundColor ?? '#ffffff';
       for (const [name, color] of PAGE_BACKGROUNDS) {
@@ -3114,20 +3145,73 @@ function wireZoomInput(): void {
     menu.style.left = `${r.left}px`; menu.style.right = 'auto';
     menu.style.top = 'auto'; menu.style.bottom = `${window.innerHeight - r.top + 6}px`;
   };
-  const close = () => {
+  const close = (instant = false) => {
     label.setAttribute('aria-expanded', 'false');
+    if (drawer) {
+      drawer.close(instant);
+      releaseMenu('view');
+      return;
+    }
     document.getElementById('zoom-input')?.blur();
     dismissZoomInput = undefined;
     if (!menuShown(menu)) return;
-    closeMenu(menu);
+    closeMenu(menu, instant);
     releaseMenu('view');
   };
   const open = (lvl: ViewLevel) => {
+    drawer?.close(true);
     level = lvl;
     page = pageFor(lvl);
-    menu.replaceChildren(page);
     claimMenu('view', close);
     label.setAttribute('aria-expanded', 'true');
+    if (narrow.matches) {
+      closeMenu(menu, true);
+      menu.removeAttribute('style');
+      menu.classList.remove('popup-menu');
+      const name = 'Масштаб, вид и взаимодействия';
+      const header = document.createElement('header');
+      header.className = 'view-stack-header';
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.setAttribute('aria-label', 'Назад');
+      back.innerHTML = BACK_ARROW_ICON;
+      const title = document.createElement('h2');
+      title.textContent = name;
+      header.append(back, title);
+      drawerRoot = lvl === 'root' ? page : rootPage();
+      const field = document.createElement('div');
+      field.className = 'view-drawer-zoom';
+      drawerRoot.prepend(field);
+      dismissZoomInput = openZoomInput(label, close, field);
+      menu.replaceChildren(header, drawerContent);
+      stack = createStackPanel(drawerContent, drawerRoot, title, back, () => go('root'));
+      menu.hidden = false;
+      drawer = openDrawer(menu, {
+        label: name,
+        scrollArea: drawerContent,
+        returnFocus: lvl === 'grid' && gridTrigger.getClientRects().length ? gridTrigger : label,
+        onDismiss: close,
+        onEscape: () => { if (level === 'root') close(); else go('root'); },
+        onClosed: () => {
+          stack?.destroy();
+          stack = drawerRoot = null;
+          dismissZoomInput?.();
+          dismissZoomInput = undefined;
+          drawer = null;
+          menu.hidden = true;
+          menu.classList.replace('drawer', 'popup-menu');
+          menu.removeAttribute('role');
+          menu.removeAttribute('aria-modal');
+          menu.removeAttribute('aria-label');
+          menu.removeAttribute('tabindex');
+          delete menu.dataset.ownKeys;
+          document.body.append(menu);
+        },
+      });
+      if (lvl !== 'root') stack.push(page, subTitle(lvl), drawerRoot.querySelector(`[data-view="${lvl}"]`), false);
+      return;
+    }
+    menu.replaceChildren(page);
     // Поле ввода меняет ширину группы, поэтому добавляем его до замера для анимации.
     if (lvl === 'root') dismissZoomInput = openZoomInput(label, close);
     openMenu(menu, {
@@ -3143,9 +3227,16 @@ function wireZoomInput(): void {
   const go = (target: ViewLevel) => {
     if (!page || target === level) return;
     const from = page;
-    const to = pageFor(target);
+    const to = target === 'root' && drawerRoot ? drawerRoot : pageFor(target);
     const focused = menu.contains(document.activeElement);
-    if (level === 'root') {
+    if (stack) {
+      if (target === 'root') stack.pop();
+      else stack.push(to, subTitle(target), drawerRoot?.querySelector(`[data-view="${target}"]`) ?? null);
+      level = target;
+      page = to;
+      drawer?.syncScroll();
+      return;
+    } else if (level === 'root') {
       drillMenu(menu, from, to, { dir: 'in', row: from.querySelector<HTMLElement>(`[data-view="${target}"]`) ?? undefined, head: to.querySelector<HTMLElement>('.view-back') ?? undefined, bottom: true });
     } else if (target === 'root') {
       drillMenu(menu, from, to, { dir: 'out', row: to.querySelector<HTMLElement>(`[data-view="${level}"]`) ?? undefined, head: from.querySelector<HTMLElement>('.view-back') ?? undefined, bottom: true });
@@ -3171,16 +3262,18 @@ function wireZoomInput(): void {
   }
   gridTrigger.addEventListener('click', () => {
     if (state.linkMode !== null) return; // в режиме просмотра по ссылке сетку не меняют
-    if (!menuShown(menu)) open('grid');
+    if (!isOpen()) open('grid');
     else if (level === 'grid') close();
     else go('grid');
   });
   label.addEventListener('click', () => {
-    if (menuShown(menu)) close();
+    if (isOpen()) close();
     else open('root');
   });
   menu.addEventListener('click', e => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b || !menuShown(menu)) return;
+    if (e.defaultPrevented) return;
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button'); if (!b || !isOpen()) return;
+    if (b.closest('.view-stack-header')) return;
     const view = b.dataset.view;
     if (view === 'grid' || view === 'background' || view === 'interactions') { go(view); return; }
     if (view === 'back') { go('root'); return; }
@@ -3191,7 +3284,7 @@ function wireZoomInput(): void {
     if (view === 'fullscreen') { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen(); }
     if (view === 'fit') { stopFollowByUser(); fitContent(true); }
     if (b.dataset.zoom) {
-      dismissZoomInput?.();
+      if (!drawer) dismissZoomInput?.();
       close();
       zoomCenterSmooth(Number(b.dataset.zoom) / 100);
       return;
@@ -3200,16 +3293,17 @@ function wireZoomInput(): void {
   });
   // щелчок по пункту не отнимает фокус у поля масштаба: иначе поле закрылось бы и закрыло меню вместе с собой
   // (подменю и переключатели перестали бы работать); набирать масштаб можно и после щелчка
-  menu.addEventListener('mousedown', e => { if (document.activeElement?.id === 'zoom-input') e.preventDefault(); });
+  menu.addEventListener('mousedown', e => { if (!drawer && document.activeElement?.id === 'zoom-input') e.preventDefault(); });
   // ширина группы меняется (число масштаба, узкое окно) — меню вместе с ней
   new ResizeObserver(() => { if (menuShown(menu)) positionMenu(); }).observe(group);
   window.addEventListener('resize', () => { if (menuShown(menu)) positionMenu(); });
+  narrow.addEventListener('change', () => close(true));
   document.addEventListener('pointerdown', e => { if (menuShown(menu) && !menu.contains(e.target as Node) && !label.contains(e.target as Node) && !(e.target as HTMLElement).closest('.zoom-edit') && !gridTrigger.contains(e.target as Node)) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && menuShown(menu)) { close(); label.focus(); } });
 }
 
 /** Поле вместо подписи масштаба: Enter применяет (ошибку объясняет подсказка), Esc и уход из поля с ошибкой — отмена. */
-function openZoomInput(label: HTMLElement, onDone: () => void): () => void {
+function openZoomInput(label: HTMLElement, onDone: () => void, host?: HTMLElement): () => void {
   const box = document.createElement('span');
   box.className = 'zoom-edit';
   const input = document.createElement('input');
@@ -3228,10 +3322,26 @@ function openZoomInput(label: HTMLElement, onDone: () => void): () => void {
   hint.setAttribute('role', 'alert');
   hint.hidden = true;
   box.append(input, unit, hint);
-  label.hidden = true;
-  label.after(box);
-  input.focus();
-  input.select();
+  if (host) {
+    const fieldLabel = document.createElement('label');
+    fieldLabel.htmlFor = input.id;
+    fieldLabel.textContent = 'Масштаб';
+    const apply = document.createElement('button');
+    apply.type = 'button';
+    apply.textContent = 'Применить';
+    apply.addEventListener('click', e => {
+      e.preventDefault();
+      const zoom = check(true);
+      if (zoom !== null) close(zoom);
+      else input.focus();
+    });
+    host.append(fieldLabel, box, apply);
+  } else {
+    label.hidden = true;
+    label.after(box);
+    input.focus();
+    input.select();
+  }
   /** Проверка введённого; пустое поле при наборе не ругаем — только при подтверждении. */
   const check = (strict: boolean): number | null => {
     const r = parseZoomPercent(input.value);
@@ -3247,11 +3357,12 @@ function openZoomInput(label: HTMLElement, onDone: () => void): () => void {
     if (done) return;
     done = true;
     box.remove();
-    label.hidden = false;
+    if (!host) label.hidden = false;
   };
   const close = (zoom: number | null) => {
     if (done) return;
-    dismiss();
+    // Фокус остаётся внутри Drawer до его закрытия, чтобы вернуться на кнопку вызова.
+    if (!host) dismiss();
     onDone();
     if (zoom === null) return;
     // относительно центра холста, как кнопки + и −
@@ -3270,6 +3381,7 @@ function openZoomInput(label: HTMLElement, onDone: () => void): () => void {
     }
   });
   input.addEventListener('blur', e => {
+    if (host) return;
     // фокус ушёл на пункт меню «Масштаб и вид»: поле просто закрывается, меню остаётся — пункт сам решит, что делать
     if ((e.relatedTarget as HTMLElement | null)?.closest('#view-menu')) {
       dismiss();

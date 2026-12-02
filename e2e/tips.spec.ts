@@ -97,14 +97,13 @@ test.describe('советы после Cookie', () => {
   });
 });
 
-test('совет «Показать всё» указывает на кнопку масштаба', async ({ page, board }) => {
+test('совет «Показать всё» указывает на меню масштаба', async ({ page, board }) => {
   await board.rect(200, 200, 320, 300);
   const panel = page.locator('#tips-panel');
   await panel.getByRole('button', { name: /^Совет \d+: Показать всё$/ }).click();
   const copy = panel.locator('.tips-current p');
-  await expect(copy).toContainText('сразу справа от');
+  await expect(copy).toContainText('Нажмите на процент масштаба');
   await expect(copy.locator('strong', { hasText: 'Показать всё' }).locator('svg')).toBeVisible();
-  await expect(copy.locator('[aria-label="Увеличить масштаб"] svg')).toBeVisible();
   await expect(copy).not.toContainText(/[«»]/);
   await expect(panel.getByRole('button', { name: 'Попробовать' })).toBeHidden();
   await expect(panel.getByRole('button', { name: 'Теперь я знаю' })).toBeVisible();

@@ -17,6 +17,54 @@ async function makePng(page: Page, w: number, h: number): Promise<Buffer> {
 }
 
 test.describe('масштаб в шапке', () => {
+  test('мобильное МВВ открывается в Drawer и сохраняет команды и ввод масштаба', async ({ board, page }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const trigger = page.locator('#zoom-label');
+    const menu = page.getByRole('dialog', { name: 'Масштаб, вид и взаимодействия' });
+    await trigger.click();
+    await expect(menu).toBeFocused();
+    await expect.poll(async () => {
+      const bounds = (await menu.boundingBox())!;
+      return Math.round(bounds.y + bounds.height);
+    }).toBe(667);
+    expect((await menu.boundingBox())!.width).toBe(375);
+    await menu.getByRole('button', { name: 'Тип сетки' }).click();
+    await expect(menu.getByRole('button', { name: 'Назад' })).toBeFocused();
+    await expect(menu.getByRole('heading', { name: 'Тип сетки' })).toBeVisible();
+    await expect(menu.locator('[data-level="root"]')).toHaveAttribute('inert', '');
+    await page.keyboard.press('Escape');
+    await expect(menu.getByRole('button', { name: 'Тип сетки' })).toBeFocused();
+    await menu.getByRole('button', { name: 'Взаимодействия' }).click();
+    const snap = menu.getByRole('switch', { name: 'Привязка к сетке' });
+    const checked = await snap.isChecked();
+    await expect(menu.getByRole('button', { name: /^Подсказка:/ })).toHaveCount(4);
+    await menu.getByRole('button', { name: 'Подсказка: Привязка к сетке' }).click();
+    await expect(page.locator('#toast')).toHaveText('Точки, фигуры и рамки при перемещении встают на узлы сетки');
+    expect(await snap.isChecked()).toBe(checked);
+    await menu.getByRole('button', { name: 'Назад' }).click();
+    await menu.getByRole('button', { name: 'Фон страницы' }).click();
+    await menu.getByRole('button', { name: 'Голубой' }).click();
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    await trigger.click();
+    const input = menu.getByRole('textbox', { name: 'Масштаб, %' });
+    await input.fill('125');
+    await menu.getByRole('button', { name: 'Применить' }).click();
+    await expect(menu).toBeHidden();
+    await expect.poll(async () => (await board.state()).camera.zoom).toBeCloseTo(1.25, 4);
+
+    await trigger.click();
+    await page.locator('.drawer-backdrop').click({ position: { x: 10, y: 10 } });
+    await expect(menu).toBeHidden();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await trigger.click();
+    await page.setViewportSize({ width: 900, height: 667 });
+    await expect(menu).toBeHidden();
+    await trigger.click();
+    await expect(page.locator('#bottombar #zoom-input')).toBeFocused();
+  });
+
   test('ширина меню при открытии совпадает с панелью с полем ввода', async ({ board, page }) => {
     expect((await board.state()).settings.animationMode).toBe('enhanced');
     const opening = await page.locator('#zoom-label').evaluate(label => {
