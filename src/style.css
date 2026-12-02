@@ -4754,7 +4754,7 @@ body.hide-export-button .export-group { display: none; }
 #analytics-banner {
   position: absolute; right: 0; bottom: calc(100% + 12px); width: min(340px, calc(100vw - 24px));
   box-sizing: border-box; padding: 16px; border: 1px solid var(--border); border-radius: 14px;
-  background: var(--panel); color: var(--fg); box-shadow: var(--shadow-dialog); pointer-events: auto;
+  background: var(--panel); color: var(--fg); box-shadow: var(--shadow); pointer-events: auto;
   transform-origin: calc(100% - 22px) calc(100% + 22px); font-size: 13px; line-height: 1.45;
 }
 #tips-panel {
@@ -7465,6 +7465,23 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
     bottom: calc(100% + var(--compact-gap));
     padding: 8px 10px;
     border-radius: 12px;
+    font-size: 12px;
+  }
+  #analytics-banner {
+    width: min(300px, calc(100vw - 64px));
+    padding: 10px;
+    border-radius: 12px;
+    font-size: 12px;
+  }
+  .analytics-top { gap: 10px; }
+  .analytics-cookie-plate, .analytics-cookie-svg { width: 52px; height: 52px; }
+  #analytics-banner .analytics-top p { margin-top: 4px; }
+  #analytics-banner .analytics-actions { margin-top: 10px; }
+  .analytics-actions { gap: 6px; }
+  .analytics-actions button {
+    box-sizing: border-box;
+    min-height: 38px;
+    padding: 6px 8px;
     font-size: 12px;
   }
   .tips-heading h3 { font-size: 14px; }
