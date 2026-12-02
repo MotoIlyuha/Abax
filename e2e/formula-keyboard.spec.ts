@@ -120,17 +120,21 @@ test('ошибка и отмена загрузки модели оставля�
   await page.route('**/math-model/**', (route) => route.fulfill({ status: 503, body: '' }));
   await tool(page).click();
   await page.getByRole('button', { name: /Рукописный ввод/ }).click();
-  const prompt = page.getByRole('dialog', { name: 'Скачать модель распознавания?' });
-  await expect(prompt.getByText(/Размер загрузки/)).toBeVisible();
-  await prompt.getByRole('button', { name: 'Скачать', exact: true }).click();
-  await expect(page.getByText('Не удалось скачать модель распознавания')).toBeVisible();
+  const prompt = page.getByRole('dialog', {
+    name: 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?',
+  });
+  await expect(prompt.getByText(/в локальном хранилище браузера/)).toBeVisible();
+  const download = prompt.getByRole('button', { name: 'Скачать', exact: true });
+  await download.click();
+  await expect(prompt.getByRole('status')).toHaveText('Не удалось скачать модель распознавания');
   await page.unroute('**/math-model/**');
   await page.route('**/math-model/**', async (route) => {
     await page.getByRole('button', { name: 'Отменить загрузку' }).waitFor({ state: 'hidden' });
     await route.abort().catch(() => {});
   });
-  await page.getByRole('button', { name: 'Повторить загрузку' }).click();
-  await page.getByRole('button', { name: 'Отменить загрузку' }).click();
+  await download.click();
+  await prompt.getByRole('button', { name: 'Отменить загрузку' }).click();
+  await expect(prompt).toBeHidden();
   await expect.poll(async () => (await board.state()).tool).toBe('select');
   await selectKeyboard(page);
   await page.mouse.click(510, 300);

@@ -2827,7 +2827,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const previousCopyMenu = qm.querySelector<HTMLDetailsElement>('.qm-math-copy[open]');
     qm.textContent = '';
     const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
-    if (formula?.source === 'handwritten' && canCopyCurrentBoard()) {
+    if (formula && canCopyCurrentBoard()) {
       const menu = mathCopyMenu(formula);
       menu.open = previousCopyMenu?.dataset.elementId === formula.id;
       qm.append(menu);

@@ -68,6 +68,7 @@ const controls = (page: Page) => page.locator('.math-input-panel');
 
 test('предлагает скачать модель рядом с инструментом и ждёт подтверждения', async ({ page }) => {
   let downloads = 0;
+  await page.route('https://huggingface.co/**', (route) => route.fulfill({ status: 503, body: '' }));
   await page.route('**/math-model/**', (route) => {
     downloads++;
     return route.abort();
@@ -80,16 +81,23 @@ test('предлагает скачать модель рядом с инстр�
     name: 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?',
   });
   await tool.click();
+  await page.getByRole('button', { name: /Рукописный ввод/ }).click();
   await expect(popup).toBeVisible();
   await expect(popup.getByRole('button', { name: 'Скачать' })).toBeEnabled();
   await expect(popup).toContainText(
     'Модель будет скачана один раз и будет храниться в локальном хранилище браузера (IndexedDB).',
   );
-  const toolBox = (await tool.boundingBox())!;
-  const barBox = (await toolbar.boundingBox())!;
-  const popupBox = (await popup.boundingBox())!;
-  expect(popupBox.x).toBeGreaterThan(barBox.x + barBox.width);
-  expect(popupBox.y + popupBox.height / 2).toBeCloseTo(toolBox.y + toolBox.height / 2, 0);
+  await expect
+    .poll(async () => {
+      const toolBox = (await tool.boundingBox())!;
+      const barBox = (await toolbar.boundingBox())!;
+      const popupBox = (await popup.boundingBox())!;
+      return (
+        popupBox.x > barBox.x + barBox.width &&
+        Math.abs(popupBox.y + popupBox.height / 2 - (toolBox.y + toolBox.height / 2)) < 0.5
+      );
+    })
+    .toBe(true);
   await expect(controls(page)).toBeHidden();
   await page.setViewportSize({ width: 360, height: 740 });
   await expect
@@ -107,12 +115,13 @@ test('предлагает скачать модель рядом с инстр�
   await page.setViewportSize({ width: 1440, height: 900 });
   await board.loadToolbarPosition('top');
   await tool.click();
+  await page.getByRole('button', { name: /Рукописный ввод/ }).click();
   const download = popup.getByRole('button', { name: 'Скачать' });
   await expect(download).toBeEnabled();
   const topBar = (await toolbar.boundingBox())!;
   expect((await popup.boundingBox())!.y).toBeGreaterThan(topBar.y + topBar.height);
   await download.click();
-  await expect(popup.getByRole('status')).toHaveText('Не удалось подготовить модель распознавания.');
+  await expect(popup.getByRole('status')).toHaveText('Не удалось скачать модель распознавания');
   expect(downloads).toBe(1);
 });
 
@@ -150,7 +159,7 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(initial.strokes).toHaveLength(2);
   expect(await page.evaluate(() => (window as any).mathTest.inks)).toEqual([1, 2]);
 
-  const menu = board.quickMenu.locator('.qm-math-copy');
+  const menu = board.quickMenu.locator('details').filter({ has: page.getByText('Копировать как', { exact: true }) });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const motion = await menu.evaluate((details: HTMLDetailsElement) => {
     const list = details.querySelector('.qm-math-formats')!;

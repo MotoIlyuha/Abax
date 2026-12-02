@@ -72,6 +72,7 @@ const ZOOM_KEYS = new Set(['Equal', 'Minus']);
 type Action = { pid: number } & (
   | { kind: 'draw'; hold?: InkHold }
   | { kind: 'math-ink' }
+  | { kind: 'math-keyboard'; sx: number; sy: number }
   | { kind: 'reactionStamp'; sx: number; sy: number; pageId: string }
   | { kind: 'comment'; sx: number; sy: number; point: { x: number; y: number }; targetId?: string }
   | { kind: 'erase'; pre: Element[]; removed: Element[]; skipped: Set<string>; last: { x: number; y: number } | null }
@@ -812,6 +813,10 @@ export function initController(canvas: HTMLCanvasElement): void {
         if (canAnnotate()) action = { pid: e.pointerId, kind: 'comment', sx: lp.x, sy: lp.y, point: s, targetId: topHit(s.x, s.y)?.id };
         break;
       case 'handwrittenMath':
+        if (mathKeyboard.active()) {
+          if (!rightClick && !topHit(s.x, s.y)) action = { pid: e.pointerId, kind: 'math-keyboard', sx: lp.x, sy: lp.y };
+          break;
+        }
         if (mathInput.begin({ ...s, p: pressureOf(e) }, mathEraser)) action = { pid: e.pointerId, kind: 'math-ink' };
         break;
       case 'pen':
@@ -1376,6 +1381,15 @@ export function initController(canvas: HTMLCanvasElement): void {
       if (stamp) {
         const avatar = myAvatar();
         addElement({ id: uid(), type: 'reactionStamp', ...stamp, authorName: noteName(), ...(avatar ? { authorAvatar: avatar } : {}) });
+      }
+      return;
+    }
+    if (a?.kind === 'math-keyboard') {
+      action = null;
+      const lp = localPos(e);
+      if (e.type === 'pointerup' && Math.hypot(lp.x - a.sx, lp.y - a.sy) <= MOVE_THRESHOLD_PX) {
+        const point = toScene(a.sx, a.sy);
+        mathKeyboard.place(point.x, point.y, e.pointerType === 'touch');
       }
       return;
     }
