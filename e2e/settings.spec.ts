@@ -76,6 +76,28 @@ test.describe('настройка конфиденциальности', () => {
 });
 
 test.describe('окно «Все настройки»', () => {
+  test('содержимое профиля прокручивается штатным ползунком', async ({ page }) => {
+    await page.setViewportSize({ width: 970, height: 600 });
+    await page.keyboard.press('Control+Comma');
+    await dialog(page).locator('[data-section="profile"]').click();
+
+    const content = dialog(page).locator('.sd-content');
+    const thumb = dialog(page).locator('.sd-main > .oscroll-thumb-y');
+    await expect(content).toHaveCSS('scrollbar-width', 'none');
+    await content.hover();
+    await expect(thumb).toHaveCSS('opacity', '0.9');
+
+    const box = (await thumb.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 100, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(dialog(page).locator('#sd-title')).toBeInViewport();
+  });
+
   test('открывается из настроек доски и по Ctrl+, закрывается Esc, крестиком и кликом мимо', async ({ page }) => {
     await page.locator('#btn-settings').dispatchEvent('click');
     await page.locator('#settings-popover .settings-all').click();

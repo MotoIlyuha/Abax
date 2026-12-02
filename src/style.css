@@ -1,3 +1,4 @@
+@import './scrollbar.css';
 @import './tables/style.css';
 :root {
   --bg: #f4f5f7;
@@ -44,7 +45,6 @@
   --border-dashed: #c3c9d3; /* пунктирные разделители и «+ страница» */
   --track: #dbe0e8; /* дорожка слайдера */
   --track-hover: #cfd6e0; /* дорожка слайдера при наведении */
-  --scrollbar: #c9ced6; /* ползунок прокрутки */
   /* Текст и иконки */
   --fg-label: #3b414b; /* подписи секций и значения в панелях */
   --fg-task: #4a5568; /* служебный текст задания */
@@ -985,9 +985,6 @@ body:not(.no-motion) .panel-grip.shows-title span { transform: scale(1); }
   padding: 0 8px 4px 4px;
   scrollbar-gutter: stable;
 }
-.ctx-scroll::-webkit-scrollbar { width: 4px; }
-.ctx-scroll::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 99px; }
-.ctx-scroll::-webkit-scrollbar-track { background: transparent; }
 .ctx-panel[data-kind="shapes"] { min-height: max-content; }
 .ctx-panel[data-kind="shapes"] > .ctx-scroll {
   flex: none;
@@ -3128,7 +3125,7 @@ body.comment-tool #task-overlay .task-rich-board, body.comment-tool #task-overla
 .cp-icon:hover { background: var(--surface-sunken); color: var(--fg); }
 .cp-resolve.on { color: #2b8a3e; }
 .cp-resolve.on svg circle { fill: #d3f9d8; }
-.cp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px 12px 4px; scrollbar-width: thin; user-select: text; }
+.cp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 10px 12px 4px; user-select: text; }
 .cp-list:empty { display: none; }
 .cp-msg { display: flex; align-items: flex-end; gap: 6px; margin-top: 10px; }
 .cp-msg:first-child { margin-top: 0; }
@@ -5093,35 +5090,6 @@ body:not(.no-motion) .ss-hl, body.no-ui-anim .ss-hl { transition: none; }
   .share-copy { width: 100%; }
 }
 
-/* ----- Своя тонкая полоса прокрутки поверх содержимого (src/overlay-scroll.ts): pills масштаба, страницы окна «Поделиться» ----- */
-.oscroll { scrollbar-width: none; }
-.oscroll::-webkit-scrollbar { display: none; }
-.oscroll-host { position: relative; }
-.oscroll-thumb { position: absolute; z-index: 3; border-radius: 3px; background: var(--border-control); opacity: 0; pointer-events: auto; cursor: grab; transition: opacity 0.25s ease, height 0.15s ease, width 0.15s ease; }
-.oscroll-thumb[hidden] { display: none; }
-.oscroll-thumb-x { left: 0; bottom: 3px; height: 4px; }
-.oscroll-thumb-y { top: 0; right: 3px; width: 4px; transition-property: opacity, width; }
-.oscroll-host:hover > .oscroll-thumb, .oscroll-host.scrolling > .oscroll-thumb, .oscroll-host.dragging > .oscroll-thumb { opacity: 0.9; }
-.oscroll-thumb-x:hover, .oscroll-host.dragging > .oscroll-thumb-x { height: 6px; bottom: 2px; }
-.oscroll-thumb-y:hover, .oscroll-host.dragging > .oscroll-thumb-y { width: 6px; right: 2px; }
-/* «есть ещё»: тень у края, за которым есть содержимое (карточки) */
-.oscroll-shade { position: absolute; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 0.2s ease; }
-.oscroll-shade-y { height: 12px; }
-.oscroll-shade-x { width: 16px; }
-.oscroll-shade-y.oscroll-shade-start { background: linear-gradient(to bottom, rgba(16, 24, 40, 0.1), rgba(16, 24, 40, 0)); }
-.oscroll-shade-y.oscroll-shade-end { background: linear-gradient(to top, rgba(16, 24, 40, 0.1), rgba(16, 24, 40, 0)); }
-.oscroll-shade-x.oscroll-shade-start { background: linear-gradient(to right, rgba(16, 24, 40, 0.1), rgba(16, 24, 40, 0)); }
-.oscroll-shade-x.oscroll-shade-end { background: linear-gradient(to left, rgba(16, 24, 40, 0.1), rgba(16, 24, 40, 0)); }
-.oscroll-host.oscroll-more-start > .oscroll-shade-start, .oscroll-host.oscroll-more-end > .oscroll-shade-end { opacity: 1; }
-/* «есть ещё»: содержимое растворяется у края (ленты поверх холста) */
-@property --oscroll-fs { syntax: '<number>'; inherits: false; initial-value: 0; }
-@property --oscroll-fe { syntax: '<number>'; inherits: false; initial-value: 0; }
-.oscroll-fade-x, .oscroll-fade-y { --oscroll-fade: 36px; transition: --oscroll-fs 0.2s ease, --oscroll-fe 0.2s ease; }
-.oscroll-fade-x { mask-image: linear-gradient(to right, rgb(0 0 0 / calc(1 - var(--oscroll-fs))) 0, #000 var(--oscroll-fade), #000 calc(100% - var(--oscroll-fade)), rgb(0 0 0 / calc(1 - var(--oscroll-fe))) 100%); }
-.oscroll-fade-y { mask-image: linear-gradient(to bottom, rgb(0 0 0 / calc(1 - var(--oscroll-fs))) 0, #000 var(--oscroll-fade), #000 calc(100% - var(--oscroll-fade)), rgb(0 0 0 / calc(1 - var(--oscroll-fe))) 100%); }
-body.no-ui-anim :is(.oscroll-thumb, .oscroll-shade, .oscroll-fade-x, .oscroll-fade-y) { transition: none; }
-@media (prefers-reduced-motion: reduce) { :is(.oscroll-thumb, .oscroll-shade, .oscroll-fade-x, .oscroll-fade-y) { transition: none; } }
-
 /* ----- Выбор аватара (src/avatar-editor.ts): круг, кнопка смайла в правом нижнем углу, «Установить фото» ----- */
 .ob-identity, .ps-identity { display: flex; align-items: flex-start; gap: 18px; }
 .ob-identity > .ob-field, .ps-identity > .ps-field { flex: 1; min-width: 0; }
@@ -6457,7 +6425,7 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
   #tutor-root.tu-sidebar-css { transition:grid-template-columns .28s ease; }
   #tutor-root.tu-sidebar-css :is(.tu-sidebar-label,.tu-nav-label,.tu-brand img,.tu-sidebar-chevron,.tu-sidebar-highlight) { transition:opacity .2s ease, transform .28s ease; }
 }
-.tu-main { min-width:0; width:100%; max-width:1640px; margin:auto; height:100%; overflow:auto; padding:clamp(24px,4vw,64px); scrollbar-width:thin; }
+.tu-main { min-width:0; width:100%; max-width:1640px; margin:auto; height:100%; overflow:auto; padding:clamp(24px,4vw,64px); }
 .tu-heading,.tu-toolbar,.tu-line,.tu-actions,.tu-cardfacts,.tu-sheet-head { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .tu-heading,.tu-sheet-head { justify-content:space-between; }
 .tu-heading { margin:0 0 26px; }
@@ -6573,7 +6541,7 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 .tu-kpi-feature { background:#234d40; color:#fff; } #tutor-root .tu-kpi-feature small { color:#e2eddf; }
 .tu-chart-controls { margin:18px 0 10px;display:flex;justify-content:flex-end; }
 .tu-charts { grid-template-columns:minmax(0,2.5fr) minmax(190px,1fr); }
-.tu-chart-scroll { overflow-x:auto; scrollbar-width:thin; }
+.tu-chart-scroll { overflow-x:auto; }
 .tu-chart svg { display:block;width:100%; color:var(--tu-muted); }
 .tu-chart svg text { fill:var(--tu-muted);font:10px system-ui,sans-serif; }
 .tu-gridline { stroke:var(--tu-line); } .tu-ring { stroke:var(--tu-line); }

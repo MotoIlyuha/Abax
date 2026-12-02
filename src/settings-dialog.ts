@@ -3,6 +3,7 @@
 // Delete и т.п. не должны срабатывать за спиной у диалога.
 
 import { CLOSE_ICON } from './icons';
+import { attachOverlayScroll, type OverlayScroll } from './overlay-scroll';
 
 /** Что раздел отдаёт окну: свою обработку клавиш и уборку при уходе из раздела. */
 export interface SectionView {
@@ -27,6 +28,7 @@ interface Dialog {
   nav: HTMLElement;
   heading: HTMLElement;
   content: HTMLElement;
+  scroll: OverlayScroll;
   sections: SettingsSection[];
   view: SectionView | null;
   /** Фокус до открытия — вернём его при закрытии. */
@@ -84,6 +86,9 @@ export function openSettingsDialog(sections: SettingsSection[], section?: string
   head.append(heading, close);
   const content = document.createElement('div');
   content.className = 'sd-content';
+  content.tabIndex = 0;
+  content.setAttribute('role', 'region');
+  content.setAttribute('aria-labelledby', heading.id);
   main.append(head, content);
 
   win.append(nav, main);
@@ -93,7 +98,8 @@ export function openSettingsDialog(sections: SettingsSection[], section?: string
   el.addEventListener('pointerdown', e => { if (e.target === el) closeSettingsDialog(); });
   window.addEventListener('keydown', onKey, true);
 
-  dialog = { el, win, nav, heading, content, sections, view: null, prevFocus: document.activeElement };
+  const scroll = attachOverlayScroll(content, { axis: 'y', host: main });
+  dialog = { el, win, nav, heading, content, scroll, sections, view: null, prevFocus: document.activeElement };
   const first = sections.find(s => s.id === section) ?? sections.find(s => s.id === lastSection) ?? sections[0];
   showSection(first.id);
   nav.querySelector<HTMLElement>('.sd-nav-item.active')?.focus();
@@ -174,6 +180,7 @@ function showSection(id: string): void {
   d.content.textContent = '';
   d.content.dataset.section = s.id;
   d.view = s.render(d.content, () => showSection(s.id)) || null;
+  d.scroll.sync();
 }
 
 export function closeSettingsDialog(): void {
@@ -181,6 +188,7 @@ export function closeSettingsDialog(): void {
   if (!d) return;
   dialog = null;
   d.view?.dispose?.();
+  d.scroll.destroy();
   window.removeEventListener('keydown', onKey, true);
   d.el.remove();
   if (d.prevFocus instanceof HTMLElement && d.prevFocus.isConnected) d.prevFocus.focus();

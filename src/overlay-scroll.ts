@@ -82,6 +82,12 @@ export function attachOverlayScroll(scroller: HTMLElement, o: OverlayScrollOptio
   };
 
   const sync = () => {
+    const child = scroller.firstElementChild;
+    if (ro && child !== observedChild) {
+      if (observedChild) ro.unobserve(observedChild);
+      if (child) ro.observe(child);
+      observedChild = child;
+    }
     setAxis();
     const { total, view, pos } = dims();
     edges(pos, total, view);
@@ -94,9 +100,9 @@ export function attachOverlayScroll(scroller: HTMLElement, o: OverlayScrollOptio
       if (x) { e.style.left = `${along + (i ? view - 16 : 0)}px`; e.style.top = `${scroller.offsetTop}px`; e.style.height = `${scroller.clientHeight}px`; }
       else { e.style.top = `${along + (i ? view - 12 : 0)}px`; e.style.left = `${scroller.offsetLeft}px`; e.style.width = `${scroller.clientWidth}px`; }
     }
-    if (total <= view + 1) { thumb.hidden = true; return; }
+    if (view === 0 || total <= view + 1) { thumb.hidden = true; return; }
     thumb.hidden = false;
-    const size = Math.max(MIN_THUMB, (view * view) / total);
+    const size = Math.min(view, Math.max(MIN_THUMB, (view * view) / total));
     const at = along + (pos / (total - view)) * (view - size);
     if (x) {
       thumb.style.width = `${size}px`;
@@ -113,18 +119,20 @@ export function attachOverlayScroll(scroller: HTMLElement, o: OverlayScrollOptio
     hideTimer = window.setTimeout(() => host.classList.remove('scrolling'), HIDE_MS);
   };
   const onWheel = (e: WheelEvent) => {
-    if (e.deltaY === 0 || scroller.scrollWidth <= scroller.clientWidth) return;
+    if (!x || e.deltaY === 0 || scroller.scrollWidth <= scroller.clientWidth) return;
     e.preventDefault();
     scroller.scrollLeft += e.deltaY;
   };
   scroller.addEventListener('scroll', flash);
   host.addEventListener('pointerenter', sync);
-  if (x && o.wheel) scroller.addEventListener('wheel', onWheel, { passive: false });
+  if (o.wheel) scroller.addEventListener('wheel', onWheel, { passive: false });
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : null;
+  let observedChild: Element | null = null;
   ro?.observe(scroller);
-  if (scroller.firstElementChild) ro?.observe(scroller.firstElementChild);
 
+  const dragEvents = new AbortController();
   thumb.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     try { thumb.setPointerCapture(e.pointerId); } catch { /* не страшно */ }
     host.classList.add('dragging');
@@ -141,23 +149,28 @@ export function attachOverlayScroll(scroller: HTMLElement, o: OverlayScrollOptio
       thumb.removeEventListener('pointermove', move);
       thumb.removeEventListener('pointerup', up);
       thumb.removeEventListener('pointercancel', up);
+      thumb.removeEventListener('lostpointercapture', up);
     };
-    thumb.addEventListener('pointermove', move);
-    thumb.addEventListener('pointerup', up);
-    thumb.addEventListener('pointercancel', up);
-  });
+    thumb.addEventListener('pointermove', move, { signal: dragEvents.signal });
+    thumb.addEventListener('pointerup', up, { signal: dragEvents.signal });
+    thumb.addEventListener('pointercancel', up, { signal: dragEvents.signal });
+    thumb.addEventListener('lostpointercapture', up, { signal: dragEvents.signal });
+  }, { signal: dragEvents.signal });
 
   return {
     thumb,
     sync,
     destroy() {
+      dragEvents.abort();
       ro?.disconnect();
       window.clearTimeout(hideTimer);
       scroller.removeEventListener('scroll', flash);
       scroller.removeEventListener('wheel', onWheel);
       host.removeEventListener('pointerenter', sync);
-      host.classList.remove('oscroll-more-start', 'oscroll-more-end');
-      scroller.classList.remove('oscroll-fade-x', 'oscroll-fade-y');
+      host.classList.remove('oscroll-host', 'scrolling', 'dragging', 'oscroll-more-start', 'oscroll-more-end');
+      scroller.classList.remove('oscroll', 'oscroll-x', 'oscroll-y', 'oscroll-fade-x', 'oscroll-fade-y');
+      scroller.style.removeProperty('--oscroll-fs');
+      scroller.style.removeProperty('--oscroll-fe');
       thumb.remove();
       for (const e of shades) e.remove();
     },

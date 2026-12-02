@@ -3,6 +3,7 @@
 // отдельным куском при первом открытии окна.
 
 import { claimMenu, closeMenu, menuMotion, openMenu, releaseMenu, settleMenu } from './menu-motion';
+import { attachOverlayScroll } from './overlay-scroll';
 import { CATEGORY_ICONS, UPLOAD_ICON } from './icons';
 
 /** Категория → [эмодзи, «название и теги» в нижнем регистре]. */
@@ -179,6 +180,7 @@ export function openIconPicker(anchor: HTMLElement, current: string | null, onPi
     el.setAttribute('aria-modal', 'true');
   }
   document.body.appendChild(el);
+  const scroll = attachOverlayScroll(body, { axis: 'y', host: el });
   claimMenu('icon', () => closeIconPicker());
   if (!mobile) openMenu(el, { from: anchor, place: () => place(el, anchor), remove: true, items: () => (withUpload ? [head, tabs, body, foot] : [head, tabs, body]) });
 
@@ -255,6 +257,7 @@ export function openIconPicker(anchor: HTMLElement, current: string | null, onPi
       for (const item of view.items.slice(start, end)) fragment.appendChild(emojiButton(item));
       grid.replaceChildren(fragment);
     }
+    scroll.sync();
   };
   const registerGrid = (grid: HTMLElement, items: [string, string][]) => {
     grids.set(grid, { items, start: -1, end: -1, columns: 0 });
@@ -383,6 +386,7 @@ export function openIconPicker(anchor: HTMLElement, current: string | null, onPi
   open = {
     el, anchor, mobile, backdrop,
     off: () => {
+      scroll.destroy();
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
       window.removeEventListener('resize', onResize);
