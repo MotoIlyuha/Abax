@@ -6,8 +6,7 @@
 // язычок 18×34, прикреплённый к левому краю панели снаружи (без зазора и правого скругления). Правая сторона шапки (.topbar-left) и #bottombar уезжают влево
 // (--side-panel-shift); в режиме ЧУ кнопка ЧУ «влилась» в кнопку закрытия: её место в шапке — ровно под
 // кнопкой закрытия (--side-panel-tuck), сама она скрыта. В других режимах ЧУ видна слева от кнопки закрытия:
-// [аватары][Поделиться][ЧУ][✕]|панель|. Узкий экран (< 760 px): панель — лист под шапкой, кнопка закрытия —
-// в шапке панели справа, шапка доски не сдвигается, кнопка ЧУ остаётся на месте (она и переключает лист).
+// На узком экране панель выезжает с соответствующего края поверх доски.
 //
 // Три режима анимаций (SPEC_CHAT §0):
 // - «Улучшенные» — пружины общего цикла src/motion.ts: кнопка закрытия выходит из кнопки ЧУ и перелетает
@@ -19,12 +18,13 @@
 // - «Выкл» и «уменьшить движение» — всё сразу.
 // Текст — только textContent; через innerHTML вставляются лишь SVG-константы каталога иконок.
 
+import { openDrawer, type Drawer } from './drawer';
 import { featureLocked, requestUpgrade } from './pro-badge';
 import { S, clamp, register, snap, step, tune, wake, type Spring } from './motion';
 import { claimMenu, menuMotion, releaseMenu, type MenuMotion } from './menu-motion';
 import { createSpringSelect, type SelectOption, type SpringSelect } from './spring-select';
 import { formatUnread, onNotices, unreadCount } from './notify-center';
-import { NOTIFY_ICON, PANEL_COLLAPSE_ICON } from './icons';
+import { CLOSE_ICON, NOTIFY_ICON, PANEL_COLLAPSE_ICON } from './icons';
 import { refitTopbar, setTopbarReserve } from './topbar-fit';
 import type { PanelMode, PanelModeDef, PanelView } from './panel-types';
 
@@ -32,7 +32,7 @@ export type { PanelMode, PanelModeDef, PanelView } from './panel-types';
 
 /** Ключ localStorage: последний режим (и другие настройки панели, например вкладка ЧУ). */
 export const SIDE_PANEL_KEY = 'doska.sidePanel';
-/** Уже этой ширины окно — панель листом. */
+/** На меньшей ширине панель становится Drawer. */
 export const SIDE_PANEL_NARROW = 760;
 /** Ширина панели (как --side-panel-w в style.css). */
 export const SIDE_PANEL_W = 360;
@@ -78,6 +78,8 @@ interface Ui {
   events: AbortController;
 }
 let ui: Ui | null = null;
+let drawer: Drawer | null = null;
+let opener: HTMLElement | null = null;
 
 // ----- Настройки в localStorage -----
 
@@ -210,7 +212,7 @@ function build(): Ui {
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
-      if (leftPanel()) return;
+      if (drawer || leftPanel()) return;
       // открытый выпадающий список закрывается первым (spring-select сам гасит событие)
       if (e.defaultPrevented || select.open) return;
       e.preventDefault();
@@ -218,15 +220,15 @@ function build(): Ui {
       closeSidePanel();
       return;
     }
-    // клавиши без модификаторов в панели — её, а не доски (инструменты, стрелки, Delete); F1 и сочетания — дальше
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) e.stopPropagation();
+    // В мобильном Drawer пропускаем только F1. На широком экране сочетания доступны доске.
+    if (drawer ? e.code !== 'F1' : !e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.key)) e.stopPropagation();
   };
   panel.addEventListener('keydown', onKey);
   close.addEventListener('keydown', onKey);
   const events = new AbortController();
   const eventOptions = { capture: true, signal: events.signal };
   document.addEventListener('keydown', e => {
-    if (!isOpen || !leftPanel() || e.key !== 'Escape' || e.defaultPrevented || e.cancelBubble) return;
+    if (drawer || !isOpen || !leftPanel() || e.key !== 'Escape' || e.defaultPrevented || e.cancelBubble) return;
     if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
     if (e.target instanceof Element && e.target.closest('.sp-actions .ss-trigger[aria-expanded="true"]')) return;
     e.preventDefault();
@@ -234,21 +236,9 @@ function build(): Ui {
     closeSidePanel();
     dedicatedTrigger()?.focus({ preventScroll: true });
   }, eventOptions);
-  const backdrop = document.createElement('div');
-  backdrop.className = 'sp-backdrop';
-  backdrop.setAttribute('aria-hidden', 'true');
-  document.addEventListener('pointerdown', e => {
-    if (!isOpen || !leftPanel() || !narrow()) return;
-    // Сенсорный браузер может выбрать ближайший элемент панели вместо точки касания на подложке.
-    if (e.target !== backdrop && (e.pointerType !== 'touch' || document.elementFromPoint(e.clientX, e.clientY) !== backdrop)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    closeSidePanel();
-  }, eventOptions);
-  document.body.append(panel, close, backdrop);
+  document.body.append(panel, close);
   onNotices(() => syncPanelSelect());
   window.addEventListener('resize', onResize);
-  events.signal.addEventListener('abort', () => backdrop.remove(), { once: true });
   return { panel, inner, head, actions, body, close, cloud, cross, select, events };
 }
 
@@ -509,19 +499,61 @@ function applyStatic(): void {
   if (!u) return;
   u.panel.classList.toggle('sp-open', isOpen);
   u.close.classList.toggle('on', isOpen);
-  if (isOpen) { u.panel.hidden = false; u.close.hidden = leftSide; }
-  else if (!cssTimer) { u.panel.hidden = true; u.close.hidden = true; }
+  if (isOpen) { u.panel.hidden = false; u.close.hidden = leftSide && !drawer; }
+  else if (!drawer && !cssTimer) { u.panel.hidden = true; u.close.hidden = true; }
 }
 
 function syncReserve(): void {
   setTopbarReserve(isOpen && !narrow() ? targetShift() - targetTuck() : 0);
 }
 
+function mountDrawer(u: Ui): void {
+  u.head.append(u.close);
+  u.close.hidden = false;
+  u.cross.innerHTML = CLOSE_ICON;
+  u.close.title = 'Закрыть панель';
+  u.close.setAttribute('aria-label', u.close.title);
+  drawer = openDrawer(u.panel, {
+    side: leftPanel() ? 'left' : 'right',
+    label: u.panel.getAttribute('aria-label')!,
+    returnFocus: opener ?? undefined,
+    background: [...document.querySelectorAll<HTMLElement>('#topbar, #bottombar, #main, #btn-tasks')],
+    onDismiss: closeSidePanel,
+    onClosed: () => {
+      drawer = null;
+      if (!isOpen) {
+        hideView(current);
+        u.panel.hidden = true;
+      }
+      document.body.append(u.close);
+      u.close.hidden = !isOpen || leftPanel();
+      u.cross.innerHTML = PANEL_COLLAPSE_ICON;
+      u.close.title = 'Свернуть панель';
+      u.close.setAttribute('aria-label', u.close.title);
+    },
+  });
+}
+
 function onResize(): void {
-  if (!ui) return;
-  // переход «широкий ↔ узкий» — сразу
-  if (animating) settle();
-  else applyStatic();
+  const u = ui;
+  if (!u) return;
+  const mobile = narrow();
+  const switching = mobile !== Boolean(drawer);
+  if (switching) {
+    const active = document.activeElement;
+    if (drawer) drawer.close(true, false);
+    if (mobile && isOpen) {
+      animateTo('off', false, false);
+      mountDrawer(u);
+    }
+    if (isOpen && active instanceof HTMLElement && (u.panel.contains(active) || active === u.close)) {
+      (active.closest('[hidden]') ? u.panel : active).focus({ preventScroll: true });
+    }
+  }
+  if (!drawer) {
+    if (animating) settle();
+    else applyStatic();
+  }
   syncReserve();
 }
 
@@ -630,7 +662,7 @@ export function onSidePanel(fn: (s: SidePanelState) => void): () => void {
 }
 
 /** Открыть панель (в режиме mode, без него — в последнем; уже открытая — переключается). */
-export function openSidePanel(mode?: PanelMode, opts: { focus?: boolean } = {}): void {
+export function openSidePanel(mode?: PanelMode, opts: { focus?: boolean; returnFocus?: HTMLElement } = {}): void {
   let next = mode && modes.has(mode) ? mode : (isOpen ? current : savedMode() ?? (modes.has('notify') ? 'notify' : [...modes.keys()][0]));
   if (!next) return;
   // режим по подписке закрыт тарифом: выбрали его сами — окно подписки (переключатель остаётся на прежнем),
@@ -649,11 +681,12 @@ export function openSidePanel(mode?: PanelMode, opts: { focus?: boolean } = {}):
     if (isOpen) closeSidePanel(true);
     else if (animating) settle();
   }
+  if (!isOpen) drawer?.close(true);
   const u = ensureUi();
   const anim = menuMotion();
   const opening = !isOpen;
   if (!opening && next === current) {
-    if (opts.focus !== false) focusInto(current);
+    if (!drawer && opts.focus !== false) focusInto(current);
     return;
   }
   // открытое всплывающее меню шапки закрывается (сама панель меню не «занимает»)
@@ -670,16 +703,24 @@ export function openSidePanel(mode?: PanelMode, opts: { focus?: boolean } = {}):
   }
   if (!left) setSidePanelPref({ mode: next });
   if (!left && u.select.value !== optionValue(next)) u.select.setValue(optionValue(next), opening);
-  showView(next, opening ? 'off' : anim);
-  animateTo(anim, opening, false);
+  if (opening) opener = opts.returnFocus ?? dedicatedTrigger() ?? notifyBtn();
+  showView(next, opening || narrow() ? 'off' : anim);
+  if (narrow()) {
+    if (opening) {
+      animateTo('off', true, false);
+      mountDrawer(u);
+    } else if (!u.panel.contains(document.activeElement)) {
+      u.panel.focus({ preventScroll: true });
+    }
+  } else animateTo(anim, opening, false);
   syncReserve();
   emit();
-  if (opts.focus !== false) focusInto(next);
+  if (!drawer && opts.focus !== false) focusInto(next);
 }
 
 /** Закрыть панель; instant — без анимации (уход на домашнюю страницу). */
 export function closeSidePanel(instant = false): void {
-  if (!isOpen) return;
+  if (!isOpen) { if (instant) drawer?.close(true); return; }
   const u = ensureUi();
   const hadFocus = u.panel.contains(document.activeElement) || u.close.contains(document.activeElement);
   // открытое меню (например «Поделиться», открытое при панели) закрывается вместе с ней: его место
@@ -688,17 +729,22 @@ export function closeSidePanel(instant = false): void {
   releaseMenu('side-panel');
   u.select.close(true);
   isOpen = false;
-  hideView(current);
-  animateTo(instant ? 'off' : menuMotion(), false, true);
+  if (drawer) {
+    applyStatic();
+    drawer.close(instant);
+  } else {
+    hideView(current);
+    animateTo(instant ? 'off' : menuMotion(), false, true);
+  }
   syncReserve();
   emit();
-  if (hadFocus) (dedicatedTrigger() ?? notifyBtn())?.focus({ preventScroll: true });
+  if (!narrow() && hadFocus) (dedicatedTrigger() ?? notifyBtn())?.focus({ preventScroll: true });
 }
 
 /** Открыть в режиме mode или закрыть, если панель уже открыта в нём. */
-export function toggleSidePanel(mode: PanelMode): void {
+export function toggleSidePanel(mode: PanelMode, returnFocus?: HTMLElement): void {
   if (isOpen && current === mode) closeSidePanel();
-  else openSidePanel(mode);
+  else openSidePanel(mode, { returnFocus });
 }
 
 /** Элементы панели (для тестов и интегратора). */
@@ -713,6 +759,8 @@ export function resetSidePanelForTests(): void {
   clearTimeout(cssTimer);
   cssTimer = 0;
   isOpen = false;
+  drawer?.close(true, false);
+  opener = null;
   current = 'notify';
   modes.clear();
   entries.clear();

@@ -46,39 +46,37 @@ for (const plan of ['free', 'pro'] as const) {
   });
 }
 
-for (const width of [390, 935]) {
-  test(`панель сворачивается под кнопку заданий на экране ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    const button = page.locator('#btn-tasks');
-    const panel = page.locator('#side-panel');
-    const target = (await button.boundingBox())!;
-    await button.click();
-    await expect.poll(() => panel.evaluate(el => (el as HTMLElement).style.clipPath)).toBe('');
-    const frames = await button.evaluate(async el => {
-      const panel = document.getElementById('side-panel')!;
-      const frames: { top: number; bottom: number; above: boolean }[] = [];
-      (el as HTMLButtonElement).click();
-      while (!panel.hidden) {
-        const bounds = panel.getBoundingClientRect();
-        const insets = panel.style.clipPath.match(/^inset\(([^)]+) round/);
-        if (insets) {
-          const [top, , bottom] = insets[1].split(' ').map(parseFloat);
-          frames.push({
-            top: bounds.top + top,
-            bottom: bounds.bottom - bottom,
-            above: Number(getComputedStyle(el).zIndex) > Number(getComputedStyle(panel).zIndex),
-          });
-        }
-        await new Promise(requestAnimationFrame);
+test('на широком экране панель сворачивается под кнопку заданий', async ({ page }) => {
+  await page.setViewportSize({ width: 935, height: 844 });
+  const button = page.locator('#btn-tasks');
+  const panel = page.locator('#side-panel');
+  const target = (await button.boundingBox())!;
+  await button.click();
+  await expect.poll(() => panel.evaluate(el => (el as HTMLElement).style.clipPath)).toBe('');
+  const frames = await button.evaluate(async el => {
+    const panel = document.getElementById('side-panel')!;
+    const frames: { top: number; bottom: number; behind: boolean }[] = [];
+    (el as HTMLButtonElement).click();
+    while (!panel.hidden) {
+      const bounds = panel.getBoundingClientRect();
+      const insets = panel.style.clipPath.match(/^inset\(([^)]+) round/);
+      if (insets) {
+        const [top, , bottom] = insets[1].split(' ').map(parseFloat);
+        frames.push({
+          top: bounds.top + top,
+          bottom: bounds.bottom - bottom,
+          behind: Number(getComputedStyle(el).zIndex) < Number(getComputedStyle(panel).zIndex),
+        });
       }
-      return frames;
-    });
-    expect(frames.length).toBeGreaterThan(0);
-    expect(frames.every(frame => frame.above)).toBe(true);
-    expect(Math.abs(frames.at(-1)!.top - target.y)).toBeLessThan(2);
-    expect(Math.abs(frames.at(-1)!.bottom - target.y - target.height)).toBeLessThan(2);
+      await new Promise(requestAnimationFrame);
+    }
+    return frames;
   });
-}
+  expect(frames.length).toBeGreaterThan(0);
+  expect(frames.every(frame => frame.behind)).toBe(true);
+  expect(Math.abs(frames.at(-1)!.top - target.y)).toBeLessThan(2);
+  expect(Math.abs(frames.at(-1)!.bottom - target.y - target.height)).toBeLessThan(2);
+});
 
 test('кнопка под меню и взаимоисключение панелей', async ({ board, page }) => {
   const button = page.locator('#btn-tasks');
@@ -114,15 +112,47 @@ test('кнопка под меню и взаимоисключение пане�
   void board;
 });
 
-test.describe('узкий экран 390 × 844', () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+test.describe('левый Drawer на узком экране', () => {
+  test.use({ viewport: { width: 375, height: 844 }, hasTouch: true });
 
-  test('панель закрывается касанием вне неё', async ({ page }) => {
+  test('панель заданий закрывается касанием вне неё и крестиком', async ({ page }) => {
     const button = page.locator('#btn-tasks');
+    const panel = page.getByRole('dialog', { name: 'Задания' });
     await button.tap();
-    await expect(page.locator('#tasks-panel-body')).toBeVisible();
-    await page.touchscreen.tap(10, 500);
-    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(panel).toHaveClass(/drawer-left/);
+    await expect.poll(async () => {
+      const box = (await panel.boundingBox())!;
+      return [box.x, box.y, box.width, box.height];
+    }).toEqual([0, 0, 343, 844]);
+    await page.touchscreen.tap(365, 500);
+    await expect(panel).toBeHidden();
+    await expect(button).toBeFocused();
+
+    await button.tap();
+    await panel.getByRole('button', { name: 'Закрыть панель' }).tap();
+    await expect(panel).toBeHidden();
+    await expect(button).toBeFocused();
+  });
+
+  test('добавление задания закрывает Drawer', async ({ board, page }) => {
+    await page.locator('#btn-tasks').tap();
+    const panel = page.getByRole('dialog', { name: 'Задания' });
+    await panel.getByRole('searchbox', { name: 'Поиск заданий' }).fill('#45B944');
+    await panel.getByRole('button', { name: 'На доску', exact: true }).tap();
+    await expect(panel).toBeHidden();
+    await expect.poll(async () => (await board.elements()).find(el => el.type === 'task')).toMatchObject({
+      type: 'task', title: 'ОГЭ № 19 · ФИПИ #45B944',
+    });
+  });
+
+  test('Инструменты открывают тот же левый Drawer', async ({ page }) => {
+    const more = page.locator('#btn-more-tools');
+    await more.tap();
+    const panel = page.getByRole('dialog', { name: 'Инструменты' });
+    await expect(panel).toHaveClass(/drawer-left/);
+    await panel.getByRole('button', { name: 'Закрыть панель' }).tap();
+    await expect(panel).toBeHidden();
+    await expect(more).toBeFocused();
   });
 });
 

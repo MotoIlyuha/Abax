@@ -2575,7 +2575,7 @@ body.tbe-grabbing, body.tbe-grabbing * { cursor: grabbing !important; }
 .ip-upload svg { width: 16px; height: 16px; }
 
 /* Нижняя панель (src/drawer.ts). */
-.drawer-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .4); }
+.drawer-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0, 0, 0, .4); touch-action: none; }
 .drawer {
   position: fixed;
   inset: auto 0 0;
@@ -2606,10 +2606,30 @@ body.tbe-grabbing, body.tbe-grabbing * { cursor: grabbing !important; }
 }
 .drawer > :not(.drawer-scroll) { flex-shrink: 0; }
 .drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-body.no-motion .drawer, body.no-ui-anim .drawer { animation: none; }
+body.no-motion .drawer:not(.drawer-left, .drawer-right), body.no-ui-anim .drawer { animation: none; }
 @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
 @keyframes drawer-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
 @keyframes drawer-out { from { transform: translateY(var(--drawer-close-start, 0px)); } to { transform: translateY(100%); } }
+
+/* Мобильный Drawer занимает высоту окна и оставляет доступную область подложки. */
+.drawer:is(.drawer-left, .drawer-right) {
+  z-index: 1001; top: 0; bottom: auto; height: 100dvh; max-height: none;
+  width: min(var(--drawer-width, 360px), calc(100% - 32px)); box-sizing: border-box;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  animation-name: drawer-side-in;
+}
+.drawer.drawer-left {
+  left: 0; right: auto; border-radius: 0 16px 16px 0;
+  padding-left: env(safe-area-inset-left); --drawer-offset: -100%;
+}
+.drawer.drawer-right {
+  right: 0; left: auto; border-radius: 16px 0 0 16px;
+  padding-right: env(safe-area-inset-right); --drawer-offset: 100%;
+}
+.drawer:is(.drawer-left, .drawer-right).drawer-closing { animation-name: drawer-side-out; }
+.drawer:is(.drawer-left, .drawer-right)::before { display: none; }
+@keyframes drawer-side-in { from { transform: translateX(var(--drawer-offset)); } }
+@keyframes drawer-side-out { to { transform: translateX(var(--drawer-offset)); } }
 
 
 /* ----- Редактор текста на месте ----- */
@@ -5591,24 +5611,11 @@ body:not(.hide-tasks-button, .collab-guest, .link-view) #toolbar[data-pos="left"
   #main-menu .main-submenu { max-width: none; }
 }
 .sp-heading { display: none; align-items: center; gap: 8px; padding: 0 8px; font-size: 14px; }
-#side-panel.sp-left { left: 12px; right: auto; }
+#side-panel.sp-left:not(.drawer) { left: 12px; right: auto; }
 #side-panel.sp-left .sp-heading { display: flex; }
 #side-panel.sp-left .sp-mode { display: none; }
 #side-panel.sp-left.sp-css:not(.sp-open) { transform: translateX(-24px); }
 body:has(#side-panel.sp-left:not([hidden])) .tasks-button { z-index: 59; }
-.sp-backdrop { display: none; }
-@media (max-width: 759.98px) {
-  #side-panel.sp-left { right: 12px; }
-  body:not(.collab-guest, .link-view).side-panel-open #side-panel .sp-head { padding-left: 60px; }
-  body.side-panel-open .tasks-button { z-index: 62; }
-  body.side-panel-left #topbar { z-index: 61; }
-  body.side-panel-left #toolbar { z-index: 62; pointer-events: none; }
-  body.side-panel-left #toolbar > :not(.toolbar-more) { visibility: hidden; }
-  body.side-panel-left #toolbar .toolbar-more { pointer-events: auto; }
-  body.side-panel-left .sp-backdrop {
-    display: block; position: fixed; z-index: 59; inset: 0; touch-action: none; cursor: pointer;
-  }
-}
 #bottombar { translate: calc(-1 * var(--side-panel-shift-b)) 0; }
 body.no-motion #topbar { transition: padding-right .3s cubic-bezier(.23, 1, .32, 1); }
 body.no-motion #bottombar { transition: translate .3s cubic-bezier(.23, 1, .32, 1), transform .38s cubic-bezier(.22, .8, .24, 1); }
@@ -5618,10 +5625,14 @@ body.no-motion .notify-btn { transition: background-color .15s ease, color .15s 
 body.no-motion .notify-btn.sp-merged { transition: background-color .15s ease, color .15s ease, opacity .2s ease, visibility 0s linear .2s; }
 .notify-btn.sp-merged :is(.nb-badge, .nb-moon) { visibility: hidden !important; }
 
-#side-panel {
+#side-panel:not(.drawer) {
   position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: var(--side-panel-w);
+  border-radius: 16px;
+}
+#side-panel {
+  --drawer-width: var(--side-panel-w);
   display: flex; flex-direction: column; overflow: hidden;
-  border: 1px solid var(--border); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow-card);
+  border: 1px solid var(--border); background: var(--panel); box-shadow: var(--shadow-card);
 }
 #side-panel[hidden] { display: none; }
 .sp-inner { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -5689,13 +5700,18 @@ body.no-ui-anim .ss-badge.on { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(#side-panel, .sp-close, #topbar, #bottombar, .notify-btn, .sp-view, .ss-badge) { transition: none !important; animation: none !important; }
 }
-/* узкий экран: лист под шапкой, кнопка закрытия — в шапке панели справа, шапка доски на месте */
-@media (max-width: 759.98px) {
-  #side-panel { top: 68px; left: 12px; right: 12px; bottom: 12px; width: auto; }
-  .sp-head { padding-right: 52px; }
-  .sp-close { z-index: 61; top: 76px; right: 20px; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 10px; box-shadow: none; clip-path: none; background: transparent; }
-  .sp-close:hover { background: var(--hover); translate: none; }
+.sp-head > .sp-close {
+  position: relative; inset: auto; flex: 0 0 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 10px; box-shadow: none; clip-path: none; background: transparent;
 }
+.sp-head > .sp-close:hover { background: var(--hover); translate: none; }
+.sp-head > .sp-close .spc-cross svg { width: 20px; height: 20px; }
+#side-panel.drawer .sp-head .ss-trigger { min-width: 0; }
+#side-panel.drawer .sp-mode { flex: 0 1 auto; }
+#side-panel.drawer .sp-mode :is(.roll, .roll-line) { min-width: 0; }
+#side-panel.drawer .sp-mode .roll-text { overflow: hidden; text-overflow: ellipsis; }
+#side-panel.drawer .sp-actions { flex: none; }
+#side-panel.drawer .sp-view { overscroll-behavior: contain; }
 /* ----- Режим «Чат и уведомления» боковой панели (src/notify-panel.ts, SPEC_CHAT §6) ----- */
 .np { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .np-tabs-row { flex: none; padding: 4px 12px 8px; }
@@ -6704,9 +6720,6 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 .task-bank-filters { flex: none; display: grid; min-width: 0; gap: 8px; }
 .task-bank-filters[hidden], .task-bank-subject[hidden] { display: none; }
 .task-bank-image { display: block; max-width: 100%; height: auto; max-height: 320px; object-fit: contain; margin: 8px auto; }
-@media (max-width: 759.98px) {
-  #side-panel.sp-left .sp-head { padding-right: 8px; }
-}
 .task-bank-subject.ss-trigger { flex: none; height: 32px; font-size: 13px; }
 .ss-opt[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .ss-opt[aria-disabled="true"] .ss-opt-badge { background: var(--surface-muted); color: var(--fg-secondary); }

@@ -1,9 +1,15 @@
 // Правая боковая панель (SPEC_CHAT §5): кнопка ЧУ «вливается» в кнопку закрытия, переключатель режимов,
-// F1 — «Справка», закрытие кнопкой и Esc, лист на узком окне.
+// F1 — «Справка», закрытие кнопкой и Esc, Drawer на узком экране.
 import { expect, test } from './fixtures';
 
 test.describe('боковая панель', () => {
   test('ЧУ открывает панель, переключатель режимов, F1, закрытие кнопкой и Esc', async ({ board, page }) => {
+    await page.evaluate(() => {
+      localStorage.setItem('doska.devMode', '1');
+      localStorage.setItem('doska.plan', 'pro');
+    });
+    await page.reload();
+    await board.ready();
     const panel = page.locator('#side-panel');
     const close = page.locator('#side-panel-close');
     const notify = page.locator('#btn-notify');
@@ -69,26 +75,74 @@ test.describe('боковая панель', () => {
     void board;
   });
 
-  test('узкое окно: панель - лист под шапкой, кнопка закрытия в шапке панели, шапка доски на месте', async ({ board, page }) => {
-    await page.setViewportSize({ width: 700, height: 800 });
-    const share0 = (await page.locator('#btn-share').boundingBox())!;
-    await page.keyboard.press('F1');
+  for (const width of [320, 375, 700]) {
+    test.describe(`правый Drawer на ширине ${width} px`, () => {
+      test.use({ viewport: { width, height: 800 }, hasTouch: true });
+
+      test('закрывается крестиком и касанием подложки без события на холсте', async ({ board, page }) => {
+        const help = page.locator('#btn-help');
+        const panel = page.getByRole('dialog', { name: 'Боковая панель' });
+        const close = panel.getByRole('button', { name: 'Закрыть панель' });
+        await page.locator('#board').evaluate(el => {
+          el.dataset.pointerdowns = '0';
+          el.addEventListener('pointerdown', () => { el.dataset.pointerdowns = '1'; });
+        });
+        await help.tap();
+        await expect(panel).toHaveClass(/drawer-right/);
+        await expect.poll(async () => {
+          const box = (await panel.boundingBox())!;
+          return [Math.round(box.x + box.width), box.y, box.width, box.height];
+        }).toEqual([width, 0, Math.min(360, width - 32), 800]);
+        await expect(close).toBeVisible();
+        await close.tap();
+        await expect(panel).toBeHidden();
+        await expect(help).toBeFocused();
+
+        await help.tap();
+        await page.touchscreen.tap(12, 400);
+        await expect(panel).toBeHidden();
+        await expect(page.locator('.drawer-backdrop')).toHaveCount(0);
+        await expect(page.locator('#board')).toHaveAttribute('data-pointerdowns', '0');
+        await expect(help).toBeFocused();
+        void board;
+      });
+    });
+  }
+
+  test('переключает режимы и сохраняет содержимое при изменении ширины', async ({ board, page }) => {
+    await page.setViewportSize({ width: 759, height: 800 });
+    await page.locator('#btn-notify').click();
     const panel = page.locator('#side-panel');
+    const mode = panel.locator('.sp-mode');
+    await mode.click();
+    await expect(mode).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(mode).toHaveAttribute('aria-expanded', 'false');
     await expect(panel).toBeVisible();
-    await expect.poll(async () => {
-      const p = (await panel.boundingBox())!;
-      return [Math.round(p.x), Math.round(p.y), Math.round(p.width), Math.round(p.height)];
-    }).toEqual([12, 68, 676, 720]);
-    const p = (await panel.boundingBox())!;
-    const c = (await page.locator('#side-panel-close').boundingBox())!;
-    expect(c.x).toBeGreaterThan(p.x);
-    expect(c.x + c.width).toBeLessThan(p.x + p.width);
-    expect(c.y).toBeGreaterThan(p.y);
-    expect(c.y + c.height).toBeLessThan(p.y + 60);
-    const share1 = (await page.locator('#btn-share').boundingBox())!;
-    expect(Math.round(share1.x)).toBe(Math.round(share0.x));
-    await page.locator('#side-panel-close').click();
+
+    await mode.click();
+    await panel.locator('.ss-menu [data-value="help"]').click();
+    const search = panel.getByRole('searchbox', { name: 'Поиск по справке' });
+    await search.fill('масштаб');
+    for (const width of [760, 375]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(panel).toHaveAttribute('role', width < 760 ? 'dialog' : 'complementary');
+      await expect(search).toHaveValue('масштаб');
+      await expect(search).toBeFocused();
+      await expect(page.locator('.drawer-backdrop')).toHaveCount(width < 760 ? 1 : 0);
+    }
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(panel).toBeVisible();
+
+    await panel.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(panel.getByRole('link', { name: 'Сообщить о проблеме' })).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(mode).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
+    await expect(page.locator('#btn-notify')).toBeFocused();
     void board;
   });
 });

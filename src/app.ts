@@ -3001,12 +3001,12 @@ function wireHelpButton(): void {
   const sync = () => button.setAttribute('aria-expanded', sidePanelOpen() && sidePanelMode() === 'help' ? 'true' : 'false');
   onSidePanel(sync);
   sync();
-  button.addEventListener('click', () => toggleSidePanel('help'));
+  button.addEventListener('click', () => toggleSidePanel('help', button));
   document.addEventListener('keydown', e => {
     // F1 — и на доске, и в полях ввода; браузер свою справку не открывает
     if (e.code === 'F1' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && state.view === 'board' && !settingsDialogOpen()) {
       e.preventDefault();
-      if (!e.repeat) toggleSidePanel('help');
+      if (!e.repeat) toggleSidePanel('help', button);
     }
   });
 }
