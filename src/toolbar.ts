@@ -194,9 +194,9 @@ export function defaultToolbar(): ToolbarConfig {
   const items: ToolbarItem[] = [
     tool('select'),
     { type: 'group', id: 'draw', name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] },
+    { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },
     tool('text'), tool('stikyNote'), tool('spread'), tool('table'),
     { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
-    { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },
     { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
     tool('handwrittenMath'), tool('comment'), tool('reactionStamp'),
   ];

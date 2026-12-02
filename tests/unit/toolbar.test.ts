@@ -27,7 +27,7 @@ describe('настройка по умолчанию', () => {
   it('все инструменты ровно один раз, группы как раньше', () => {
     const cfg = defaultToolbar();
     expect(allTools(cfg).sort()).toEqual(TOOL_DEFS.map(t => t.id).sort());
-    expect(cfg.items.filter(it => it.type === 'group').map(g => g.id)).toEqual(['draw', 'shapes', 'pointer', 'solids']);
+    expect(cfg.items.filter(it => it.type === 'group').map(g => g.id)).toEqual(['draw', 'pointer', 'shapes', 'solids']);
     // перо, маркер и оба ластика — в одной группе «Рисование»
     expect(cfg.items.find(it => it.type === 'group' && it.id === 'draw')).toMatchObject({ name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] });
     expect(cfg.hidden.map(it => it.type === 'tool' ? it.id : it.id)).toEqual(['pan']);
