@@ -47,6 +47,40 @@ const me = (page: Page) => page.evaluate(async api => {
 }, base);
 
 test.describe('вход через облако (dev-провайдеры)', () => {
+  test('состав профессионального островка синхронизируется между двумя устройствами', async ({ browser }) => {
+    const first = await device(browser);
+    await first.locator('.ob-step1 [data-provider="google"]').click();
+    await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
+    await first.locator('.ob-continue').click();
+    await first.getByRole('switch', { name: 'Математика' }).check();
+    await first.locator('.ob-subject-continue').click();
+    await first.locator('.ob-create').click();
+    await expect.poll(async () => (await me(first)).professionalTools).toEqual({ subjects: ['math'], tools: ['solids', 'formulas'] });
+    const token = await first.evaluate(() => localStorage.getItem('doska.session')!);
+
+    const second = await browser.newContext();
+    try {
+      await second.addInitScript(({ url, session }) => {
+        localStorage.setItem('doska.apiUrl', url);
+        localStorage.setItem('doska.session', session);
+        localStorage.setItem('doska.profile', JSON.stringify({ onboarded: true }));
+        localStorage.setItem('doska.professional-tools.', JSON.stringify({ preferences: { subjects: [], tools: [] }, pending: false }));
+      }, { url: base, session: token });
+      const page = await second.newPage();
+      await page.goto(base);
+      await expect(page.locator('#btn-professional-solids')).toBeVisible();
+      await expect(page.locator('#toolbar [data-tool="handwrittenMath"]')).toHaveCount(1);
+      await page.locator('#btn-more-tools').click();
+      await page.getByRole('switch', { name: 'Формулы' }).uncheck();
+      await expect.poll(async () => (await me(page)).professionalTools).toEqual({ subjects: ['math'], tools: ['solids'] });
+      await first.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(first.locator('#toolbar [data-tool="handwrittenMath"]')).toHaveCount(0);
+    } finally {
+      await second.close();
+      await first.context().close();
+    }
+  });
+
   for (const how of ['ПКМ', 'Ctrl+V'] as const) {
     test(`код из буфера обмена (${how}): из текста письма остаются только 6 цифр`, async ({ browser }) => {
       const page = await device(browser);

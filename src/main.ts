@@ -22,6 +22,7 @@ import { myCursorId, profileName } from './profile';
 import { account, onAccountChange, startProfileSync, syncAccount } from './profile-sync';
 import { completePendingAuth, type AuthOutcome } from './auth';
 import { needsOnboarding, openOnboarding } from './onboarding';
+import { refreshProfessionalPreferences } from './pro-tools-preferences';
 import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openProfileAfterAuth, replaceStarterWithCloud } from './app';
 import { STARTER_PROJECT_NAME, markStarter } from './sync-state';
 import { roomFullInfo, showRoomFullModal } from './room-full';
@@ -224,6 +225,8 @@ async function boot(): Promise<void> {
   // тариф с сервера и начальная синхронизация проектов (без настроенного облака — ничего не делают)
   // тариф и профиль аккаунта (SPEC_NIGHT4 §8), затем фоновая синхронизация проектов
   void syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
+  window.addEventListener('focus', refreshProfessionalPreferences);
+  window.addEventListener('online', refreshProfessionalPreferences);
   // вошли или вышли без перезагрузки (почта, выход) — проекты аккаунта появляются в списке
   document.addEventListener('doska:account-changed', () => { startBackgroundSync(); void refreshIncomingInvites(true); });
   // автор подключается к облачной комнате своего проекта, пока у проекта есть приглашение

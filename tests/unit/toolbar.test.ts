@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ToolId } from '../../src/types';
+import { saveProfessionalPreferences } from '../../src/pro-tools-preferences';
 import {
   type ToolbarConfig, TOOL_DEFS, addGroup, combineTools, defaultToolbar, keyLabel, keyProblem, moveEntry,
-  nextGroupName, renameGroup, sanitizeToolbar, setEntryHidden, setToolKey, toolbarRows, toolUsesColor, ungroup,
+  nextGroupName, renameGroup, sanitizeToolbar, setEntryHidden, setToolKey, toolbarRows, toolUsesColor, ungroup, visibleToolbar,
 } from '../../src/toolbar';
 
 type ToolbarModule = typeof import('../../src/toolbar');
@@ -24,6 +25,30 @@ function allTools(cfg: ToolbarConfig): ToolId[] {
 beforeEach(() => localStorage.clear());
 
 describe('настройка по умолчанию', () => {
+  it('профессиональный островок сохраняет обычные инструменты и показывает каждую кнопку один раз', () => {
+    const config: ToolbarConfig = {
+      items: [
+        { type: 'tool', id: 'select' },
+        { type: 'group', name: 'Своя группа', id: 'custom', tools: ['cube', 'text', 'handwrittenMath', 'pen'], separators: [2, 3] },
+        { type: 'tool', id: 'comment' },
+      ],
+      dividers: [{ type: 'separator', before: 1 }, { type: 'island', before: 2 }],
+      hidden: [],
+      keys: { cube: 'KeyJ' },
+    };
+    expect(visibleToolbar(config)).toBe(config);
+    saveProfessionalPreferences({ subjects: ['math'], tools: ['solids', 'formulas', 'formulas'] });
+    const visible = visibleToolbar(config);
+    expect(visible.items[1]).toMatchObject({ id: 'custom', tools: ['text', 'pen'], separators: [1] });
+    expect(layout(visible)).toEqual([
+      'select', 'custom[text,pen]', 'comment',
+      'professional-solids[cube,box,prism,pyramid,truncPyramid,cylinder,cone,truncCone,sphere]',
+      'handwrittenMath',
+    ]);
+    expect(visible.dividers).toEqual([...config.dividers!, { type: 'island', before: 3 }]);
+    expect(visible.keys).toBe(config.keys);
+  });
+
   it('все инструменты ровно один раз, группы как раньше', () => {
     const cfg = defaultToolbar();
     expect(allTools(cfg).sort()).toEqual(TOOL_DEFS.map(t => t.id).sort());

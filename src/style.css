@@ -3487,7 +3487,7 @@ body.no-ui-anim .grid-switch :is(.switch-track, .switch-knob) { transition: none
 .ob-viewport { overflow: hidden; overflow: clip; transition: height 0.3s cubic-bezier(0.22, 0.8, 0.24, 1); }
 .ob-track {
   display: flex;
-  width: 300%;
+  width: 400%;
   align-items: flex-start;
   transition: transform 0.3s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
@@ -3495,7 +3495,17 @@ body.no-ui-anim .grid-switch :is(.switch-track, .switch-knob) { transition: none
 #onboarding.ob-no-anim .ob-track, #onboarding.ob-no-anim .ob-viewport { transition: none; }
 #onboarding.ob-instant, #onboarding.ob-instant .ob-window,
 #onboarding.ob-no-entry, #onboarding.ob-no-entry .ob-window { animation: none; }
-.ob-step { width: calc(100% / 3); flex: none; padding: 28px 28px 24px; box-sizing: border-box; }
+.ob-step { width: 25%; flex: none; padding: 28px 28px 24px; box-sizing: border-box; }
+.ob-progress { margin: 0 0 16px; color: var(--fg-secondary); font-size: 13px; text-align: center; }
+.ob-subject.grid-switch { min-height: 44px; margin: 0; border: 1px solid var(--border-input); border-radius: 12px; }
+.ob-subject:has(.switch-input:checked) { border-color: var(--accent); }
+.ob-subject-description { margin: 6px 10px 0; }
+.ob-subject-note { margin: 16px 0; }
+.ob-subject-continue, .ob-subject-skip { width: 100%; }
+.ob-subject-skip { margin-top: 8px; padding-block: 8px; }
+.professional-tools { padding: 12px; }
+.professional-tools p { margin: 4px 10px 12px; color: var(--fg-secondary); font-size: 13px; }
+.professional-tools .grid-switch { min-height: 44px; }
 .ob-logo { display: block; width: 56px; height: 56px; margin: 0 auto 12px; }
 .ob-title { margin: 0 0 6px; font-size: 22px; font-weight: 700; text-align: center; color: var(--fg); }
 .ob-head { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; gap: 8px; margin-bottom: 6px; }
@@ -6249,10 +6259,10 @@ body.no-ui-anim.toolbar-detachable #toolbar .tb-grip { transition: none; }
 }
 .pd-pages-mark { flex: none; display: grid; width: 20px; height: 20px; color: var(--accent); }
 .pd-pages-mark svg { width: 20px; height: 20px; }
-.ob-step3 .ob-title { font-size: 20px; }
+.ob-step3 .ob-title, .ob-step4 .ob-title { font-size: 20px; }
 .pd-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .pd-actions .ob-btn { min-width: 110px; }
-.ob-step3 .ob-create { width: 100%; margin-top: 18px; }
+.ob-step4 .ob-create { width: 100%; margin-top: 18px; }
 @media (max-width: 480px) {
   .pd-actions .ob-btn { flex: 1; min-width: 0; }
 }

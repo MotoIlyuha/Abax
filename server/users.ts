@@ -5,6 +5,7 @@ import { DEFAULT_CURSOR_ID, isCursorId } from '../src/cursors';
 import { cleanAvatar } from '../src/avatar-value';
 import { DAY_MS, extendPlan, type PaidPlan } from '../src/billing';
 import type { Db, UserRow } from './db';
+import { cleanProfessionalPreferences } from '../shared/pro-tools';
 
 export const sha256Hex = (s: string): string => createHash('sha256').update(s).digest('hex');
 
@@ -43,6 +44,7 @@ export function userInfo(user: UserRow, now: number) {
     plan: effectivePlan(user, now),
     cursorId: isCursorId(user.cursor_id) ? user.cursor_id : DEFAULT_CURSOR_ID,
     avatar: cleanAvatar(user.avatar ?? null) ?? null,
+    professionalTools: user.professional_tools ? cleanProfessionalPreferences(JSON.parse(user.professional_tools)) : null,
     nameCustom: user.name_custom === 1,
     email: user.email,
     telegram: user.tg_id !== null,

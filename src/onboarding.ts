@@ -1,8 +1,9 @@
-// Окно первого входа (SPEC_NIGHT4 §9): два шага в одной ленте со «слайдом».
+// Окно первого входа: шаги в одной ленте со «слайдом».
 // Шаг 1 — способ входа (Почта, Telegram, Google) или «Продолжить без входа».
 // Шаг 2 — аватар (буквы, смайл или фото), имя (подсказка-placeholder из смешных имён), курсор с превью и,
 // если вошли, привязка других способов.
-// Шаг 3 — «Создайте свой первый проект!»: то же, что окно «Создать проект» (src/project-dialog.ts), с плашкой
+// Шаг 3 — выбор предметных областей для профессиональных инструментов.
+// Шаг 4 — «Создайте свой первый проект!»: то же, что окно «Создать проект» (src/project-dialog.ts), с плашкой
 // о страницах; проект не создаётся — переименовывается стартовый (шаг есть, только пока он открыт).
 // Весь текст пользователя — через textContent; иконки — константы.
 
@@ -27,6 +28,10 @@ import { introEnabled, playIntro } from './onboarding-intro';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, resolveName, tabFill, type CursorChoice } from './onboarding-logic';
 import { cursorEntitled, getProfile, setProfile } from './profile';
 import { account, pushProfile, signedIn } from './profile-sync';
+import { preferencesForSubjects, SUBJECTS } from '../shared/pro-tools';
+import { onboardingDraftKey, readOnboardingDraft, writeOnboardingDraft, type OnboardingStep } from './onboarding-draft';
+import { professionalPreferences, saveProfessionalPreferences } from './pro-tools-preferences';
+import { createToggleSwitch, setToggleChecked } from './toggle-switch';
 
 export const NO_LOGIN_NOTE = 'Без входа доски хранятся только в этом браузере. Вход нужен для синхронизации между устройствами и Pro';
 
@@ -42,13 +47,13 @@ export interface OnboardingOptions {
   resume?: AuthResume | null;
   /** Ошибка входа после возврата — показывается на шаге 1. */
   error?: string | null;
-  /** Шаг «Создайте свой первый проект!»: спрашивается при «Продолжить» на шаге 2; null — шага нет. */
+  /** Шаг «Создайте свой первый проект!»: null — шага нет. */
   project?(): FirstProjectStep | null;
   /** Окно закрыто (имя и курсор сохранены). */
   onDone?(): void;
 }
 
-type Step = 1 | 2 | 3;
+type Step = OnboardingStep;
 interface Open { root: HTMLElement; close(): void; step(): Step; go(step: Step): void }
 let current: Open | null = null;
 
@@ -222,16 +227,19 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   if (current) return;
   const resume = opts.resume ?? null;
   const subscriptionLogin = opts.subscriptionLogin ?? resume?.subscriptionLogin ?? false;
-  const placeholder = resume?.placeholder || randomFunnyName();
+  const firstDraftKey = onboardingDraftKey();
+  const draft = subscriptionLogin ? null : readOnboardingDraft(firstDraftKey);
+  const placeholder = resume?.placeholder || draft?.placeholder || randomFunnyName();
   const entitled = cursorEntitled();
-  let choice: CursorChoice = initialChoice(resume?.cursorId ?? getProfile().cursorId ?? DEFAULT_CURSOR_ID, entitled);
-  let avatarValue: string | null = resume && resume.avatar !== undefined ? cleanAvatar(resume.avatar) ?? null : getProfile().avatar;
+  let choice: CursorChoice = initialChoice(resume?.cursorId ?? draft?.cursorId ?? getProfile().cursorId ?? DEFAULT_CURSOR_ID, entitled);
+  let avatarValue: string | null = resume?.avatar !== undefined ? cleanAvatar(resume.avatar) ?? null : draft ? draft.avatar : getProfile().avatar;
+  const subjects = new Set((resume?.subjects ?? draft?.subjects ?? []).filter(id => SUBJECTS.some(subject => subject.id === id)));
   let avatarChanged = false;
   let avatarLoading = false;
   let finished = false;
   let finishIntro: (() => void) | undefined;
   /** Что запомнить перед переходом к провайдеру входа. */
-  const resumeNow = (): AuthResume => ({ where: 'onboarding', subscriptionLogin, name: nameInput.value, cursorId: choice.saved, placeholder, avatar: avatarValue });
+  const resumeNow = (): AuthResume => ({ where: 'onboarding', subscriptionLogin, name: nameInput.value, cursorId: choice.saved, placeholder, avatar: avatarValue, subjects: [...subjects] });
   let step: Step = 1;
 
   const root = el('div');
@@ -250,8 +258,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   closeBtn.innerHTML = CLOSE_ICON;
   const viewport = el('div', 'ob-viewport');
   const track = el('div', 'ob-track');
+  const progress = el('p', 'ob-progress');
+  progress.hidden = subscriptionLogin;
   viewport.appendChild(track);
-  win.append(closeBtn, viewport);
+  win.append(closeBtn, viewport, progress);
   root.appendChild(win);
 
   // ----- шаг 1 -----
@@ -323,7 +333,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   nameInput.setAttribute('autocomplete', 'nickname');
   nameInput.placeholder = placeholder;
   const nameField = createLetterLimit({ input: nameInput, limit: NAME_LIMIT, near: NAME_NEAR, pileHost: () => root, floorEl: () => win });
-  nameField.set(resume?.name ?? (subscriptionLogin ? getProfile().name : ''), false);
+  nameField.set(resume?.name ?? draft?.name ?? (subscriptionLogin ? getProfile().name : ''), false);
   nameLabel.append(nameCaption, nameRowWithDice(nameInput, nameField.el), nameHint);
   // аватар слева от имени: по умолчанию буквы, смайл — кнопкой в углу круга, фото — «Установить фото»
   const avatarEditor = createAvatarEditor({
@@ -331,14 +341,14 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     name: resolveName(nameInput.value, placeholder),
     cursorId: choice.preview,
     overDialog: true,
-    onChange: v => { avatarChanged = true; avatarValue = v; picker.setAvatar(v); },
+    onChange: v => { avatarChanged = true; avatarValue = v; picker.setAvatar(v); saveDraft(); },
   });
   const identity = el('div', 'ob-identity');
   identity.append(avatarEditor.el, nameLabel);
   const cursorCaption = el('div', 'ob-caption', 'Выберите свой курсор');
   const picker: CursorPicker = createCursorPicker({
     choice, entitled, name: resolveName(nameInput.value, placeholder), avatar: avatarValue,
-    onChange: c => { choice = c; avatarEditor.setCursor(c.preview); fitHeight(); },
+    onChange: c => { choice = c; avatarEditor.setCursor(c.preview); fitHeight(); saveDraft(); },
   });
   const link = el('div', 'ob-link');
   const msg2 = el('div', 'ob-msg');
@@ -349,20 +359,86 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   done.addEventListener('click', next2);
   s2.append(head, identity, cursorCaption, picker.el, link, msg2, done);
 
-  // ----- шаг 3 (заполняется при переходе: стартовый проект мог смениться) -----
+  // ----- шаг 3 -----
   const s3 = el('section', 'ob-step ob-step3');
   s3.dataset.step = '3';
+  const subjectHeading = el('h2', 'ob-title', 'В каких предметных областях вы планируете использовать Abax?');
+  subjectHeading.tabIndex = -1;
+  s3.append(
+    stepHeading(2, subjectHeading),
+    el('p', 'ob-sub', 'Мы подберём дополнительные инструменты для ваших задач'),
+  );
+  const subjectRows = SUBJECTS.map(subject => {
+    const row = createToggleSwitch({
+      className: 'grid-switch ob-subject',
+      label: subject.label,
+      icon: ICONS.toolbar,
+      checked: subjects.has(subject.id),
+      onChange: checked => {
+        if (checked) subjects.add(subject.id);
+        else subjects.delete(subject.id);
+        syncSubjectActions();
+        saveDraft();
+      },
+    });
+    const description = el('p', 'ob-hint ob-subject-description', subject.description);
+    description.id = 'ob-subject-' + subject.id;
+    const input = row.querySelector('input')!;
+    input.setAttribute('aria-describedby', description.id);
+    s3.append(row, description);
+    return input;
+  });
+  const keepTools = button('ob-btn ob-primary ob-subject-continue', 'Продолжить');
+  keepTools.addEventListener('click', next3);
+  const basicTools = button('ob-btn ob-subject-skip', 'Пока достаточно основных инструментов');
+  basicTools.addEventListener('click', () => {
+    subjects.clear();
+    for (const input of subjectRows) setToggleChecked(input, false);
+    syncSubjectActions();
+    next3();
+  });
+  s3.append(el('p', 'ob-hint ob-subject-note', 'Инструменты можно изменить позже в боковой панели «Инструменты».'),
+    keepTools, basicTools);
+  syncSubjectActions();
+
+  function syncSubjectActions(): void {
+    keepTools.disabled = subjects.size === 0;
+  }
+
+  // ----- шаг 4 (заполняется при переходе: стартовый проект мог смениться) -----
+  const s4 = el('section', 'ob-step ob-step4');
+  s4.dataset.step = '4';
   let projectStep: FirstProjectStep | null = null;
   let projectForm: ProjectForm | null = null;
+  const steps = [s1, s2, s3, s4];
+  track.append(...steps);
 
-  track.append(s1, s2, s3);
+  function stepHeading(previous: Step, heading: HTMLElement): HTMLElement {
+    const back = button('ob-back', '', BACK_CHEVRON_ICON);
+    back.title = 'Назад';
+    back.setAttribute('aria-label', 'Назад');
+    back.addEventListener('click', () => go(previous));
+    const sectionHead = el('div', 'ob-head');
+    sectionHead.append(back, heading);
+    return sectionHead;
+  }
+
+  function saveDraft(): void {
+    if (subscriptionLogin) return;
+    const key = onboardingDraftKey();
+    if (key !== firstDraftKey) writeOnboardingDraft(firstDraftKey, null);
+    writeOnboardingDraft(key, {
+      step, name: nameInput.value, placeholder, cursorId: choice.saved, avatar: avatarValue,
+      subjects: [...subjects], project: projectForm?.draftValues() ?? draft?.project,
+    });
+  }
 
   const showName = () => {
     const n = resolveName(nameInput.value, placeholder);
     picker.setName(n);
     avatarEditor.setName(n);
   };
-  nameInput.addEventListener('input', showName);
+  nameInput.addEventListener('input', () => { showName(); saveDraft(); });
   nameInput.addEventListener('keydown', e => {
     if (e.key === 'Tab') {
       const fill = tabFill(nameInput.value, nameInput.placeholder, e.shiftKey);
@@ -371,6 +447,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
         nameField.set(fill);
         nameInput.setSelectionRange(fill.length, fill.length);
         showName();
+        saveDraft();
       }
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -432,6 +509,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
         avatarValue = photo;
         avatarEditor.setValue(photo);
         picker.setAvatar(photo);
+        saveDraft();
       });
     }
     h2.textContent = signedIn() ? 'Вы вошли. Как вас называть?' : 'Как вас зовут?';
@@ -453,33 +531,32 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     fitHeight();
   }
 
-  /** «Продолжить» на шаге 2: к проекту, если шаг есть, иначе — готово. */
+  /** Настройка предметов нужна при первом выборе. */
   function next2(): void {
-    projectStep = subscriptionLogin ? null : opts.project?.() ?? null;
-    if (projectStep) go(3);
-    else finish();
+    if (subscriptionLogin) finish();
+    else if (professionalPreferences()) next3();
+    else go(3);
   }
 
-  /** Шаг 3 собирается заново при каждом входе: подсказки — из текущего стартового проекта. */
-  function buildStep3(p: FirstProjectStep): void {
+  function next3(): void {
+    go(4);
+  }
+
+  /** Подсказки берутся из текущего стартового проекта, введённые данные сохраняются. */
+  function buildProjectStep(p: FirstProjectStep): void {
+    const previous = projectForm?.draftValues() ?? draft?.project;
     projectForm?.destroy();
-    s3.textContent = '';
-    const back = el('button', 'ob-back');
-    back.type = 'button';
-    back.title = 'Назад';
-    back.setAttribute('aria-label', 'Назад');
-    back.innerHTML = BACK_CHEVRON_ICON;
-    back.addEventListener('click', () => go(2));
-    const head3 = el('div', 'ob-head');
-    head3.append(back, el('h2', 'ob-title', 'Создайте свой первый проект!'));
+    s4.textContent = '';
+    const head4 = stepHeading(professionalPreferences() ? 2 : 3, el('h2', 'ob-title', 'Создайте свой первый проект!'));
     projectForm = createProjectForm({
-      namePlaceholder: p.namePlaceholder, pagePlaceholder: p.pagePlaceholder, icon: p.icon,
+      namePlaceholder: p.namePlaceholder, pagePlaceholder: p.pagePlaceholder,
+      name: previous?.name, page: previous?.page, icon: previous ? previous.icon : p.icon,
       planNote: p.planNote, pagesNote: true,
-      pileHost: () => root, floorEl: () => win, onEnter: createProject,
+      pileHost: () => root, floorEl: () => win, onEnter: createProject, onChange: saveDraft,
     });
     const create = button('ob-btn ob-primary ob-create', 'Создать');
     create.addEventListener('click', createProject);
-    s3.append(head3, projectForm.el, create);
+    s4.append(head4, projectForm.el, create);
   }
 
   function createProject(): void {
@@ -488,7 +565,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     finish();
   }
 
-  const stepEl = (n: Step): HTMLElement => (n === 1 ? s1 : n === 2 ? s2 : s3);
+  const stepEl = (n: Step): HTMLElement => steps[n - 1];
 
   let fitTimer = 0;
   /** Высота окна по активному шагу; now — высота меняется покадрово, ставим её без CSS-перехода. */
@@ -507,29 +584,46 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     fitHeight();
   }
 
+  function updateProgress(): void {
+    if (subscriptionLogin) return;
+    const hasSubjectStep = step === 3 || !professionalPreferences();
+    const hasProjectStep = step === 4 || !!opts.project?.();
+    const total = 2 + Number(hasSubjectStep) + Number(hasProjectStep);
+    progress.textContent = `Шаг ${step === 4 && !hasSubjectStep ? 3 : step} из ${total}`;
+  }
+
   function go(next: Step): void {
-    if (next === 2 && step !== 3) enterStep2();
-    if (next === 3) {
+    if (next === 2 && step === 1) enterStep2();
+    if (next === 4) {
+      projectStep = opts.project?.() ?? null;
       if (!projectStep) { finish(); return; }
-      buildStep3(projectStep);
+      buildProjectStep(projectStep);
     }
     step = next;
     root.dataset.step = String(next);
-    track.style.transform = next === 1 ? 'translateX(0)' : `translateX(calc(-100% * ${next - 1} / 3))`;
-    for (const n of [1, 2, 3] as const) {
+    updateProgress();
+    track.style.transform = next === 1 ? 'translateX(0)' : `translateX(-${100 * (next - 1) / steps.length}%)`;
+    for (const n of [1, 2, 3, 4] as const) {
       stepEl(n).toggleAttribute('inert', next !== n);
       stepEl(n).setAttribute('aria-hidden', next !== n ? 'true' : 'false');
     }
     fitHeight();
-    if (next === 3) projectForm?.focus();
+    if (next === 4) projectForm?.focus();
+    else if (next === 3) subjectHeading.focus({ preventScroll: true });
     else if (next === 2) nameInput.focus({ preventScroll: true });
     else focusStep1();
+    saveDraft();
   }
 
   function finish(): void {
     if (subscriptionLogin && step === 1) { close(); return; }
     finished = true;
     const name = resolveName(nameInput.value, placeholder);
+    if (!subscriptionLogin) {
+      if (!professionalPreferences()) saveProfessionalPreferences(preferencesForSubjects([...subjects]));
+      writeOnboardingDraft(firstDraftKey, null);
+      writeOnboardingDraft(onboardingDraftKey(), null);
+    }
     setProfile({ name, cursorId: choice.saved, avatar: avatarValue, onboarded: true });
     if (getApi()) void pushProfile();
     close();
@@ -554,7 +648,13 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     if (e.target instanceof Element && e.target.closest('[data-own-keys]')) return;
     e.stopPropagation();
     if (e.key === 'Escape') { e.preventDefault(); finish(); return; }
-    if (e.key === 'Tab') { e.preventDefault(); if (step === 3) projectForm?.focus(); else if (step === 2) nameInput.focus(); else focusStep1(); }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      if (step === 4) projectForm?.focus();
+      else if (step === 3) subjectHeading.focus();
+      else if (step === 2) nameInput.focus();
+      else focusStep1();
+    }
   }
 
   function trapFocus(e: KeyboardEvent): void {
@@ -593,15 +693,18 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   current = { root, close, step: () => step, go };
   // первый шаг всегда — способы входа; после возврата от провайдера — сразу второй
   root.dataset.step = '1';
-  for (const sx of [s2, s3]) {
+  updateProgress();
+  for (const sx of [s2, s3, s4]) {
     sx.setAttribute('inert', '');
     sx.setAttribute('aria-hidden', 'true');
   }
   if (opts.error) say1(authErrorText(opts.error), 'error');
-  if (opts.step === 2) {
+  const initialStep = opts.step ?? draft?.step ?? 1;
+  if (initialStep > 1) {
     // без анимации: окно только что появилось
     root.classList.add('ob-no-anim');
-    go(2);
+    if (initialStep > 2) enterStep2();
+    go(initialStep);
     requestAnimationFrame(() => root.classList.remove('ob-no-anim'));
   } else {
     fitHeight();
@@ -609,7 +712,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     const focusWin = () => win.focus({ preventScroll: true });
     if (!subscriptionLogin && introEnabled() && win.scrollHeight <= win.clientHeight) {
       // Заставка рассчитана на окно без прокрутки. В низком окне сразу показываем форму.
-      const rest = [closeBtn, sub, providers, msg1, or, skipRow, note];
+      const rest = [closeBtn, sub, providers, msg1, or, skipRow, note, progress];
       for (const e of rest) e.classList.add('ob-rest');
       finishIntro = playIntro({ root, win, logo, title: h1, rest, onReveal: () => {
         finishIntro = undefined;

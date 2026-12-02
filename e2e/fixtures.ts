@@ -254,10 +254,12 @@ export class Board {
 const GRID_LABELS: Record<string, string> = { none: 'Без фона', dots: 'Точки', square: 'Клетка', coord: 'Координатная плоскость' };
 
 /** Кнопка по подсказке: title переносится в data-tip при первом наведении. */
-/** «Продолжить» на шаге 2 окна первого входа и, если открылся шаг «Создайте свой первый проект!», — «Создать». */
+/** Завершить знакомство со стандартным набором инструментов. */
 export async function continueOnboarding(page: Page): Promise<void> {
   await page.locator('.ob-continue').click();
-  const create = page.locator('.ob-step3 .ob-create');
+  const skip = page.locator('#onboarding[data-step="3"] .ob-subject-skip');
+  if (await skip.count()) await skip.click();
+  const create = page.locator('.ob-step4 .ob-create');
   if (await create.count()) await create.click();
 }
 

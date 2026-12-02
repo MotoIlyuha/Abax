@@ -69,7 +69,7 @@ test.describe('окно первого входа', () => {
     await page.locator('.ob-skip').click();
     await expect(step(page)).toHaveAttribute('data-step', '2');
     await expect(track).toHaveCSS('transform', /matrix\(1, 0, 0, 1, -\d+/);
-    await page.locator('.ob-back').click();
+    await page.locator('.ob-step2 .ob-back').click();
     await expect(step(page)).toHaveAttribute('data-step', '1');
     await expect(track).toHaveCSS('transform', /matrix\(1, 0, 0, 1, 0, 0\)|none/);
     await page.locator('.ob-skip').click();
@@ -88,16 +88,17 @@ test.describe('окно первого входа', () => {
 
     await page.locator('.ob-step2 [data-cursor="mint"]').click();
     await page.locator('.ob-continue').click();
-    // шаг 3: «Создайте свой первый проект!» — стартовый проект переименовывается, новый не создаётся
-    await expect(step(page)).toHaveAttribute('data-step', '3');
-    await expect(page.locator('.ob-step3 .ob-title')).toHaveText('Создайте свой первый проект!');
-    await expect(page.locator('.ob-step3 .pd-pages-note')).toBeVisible();
-    const projectName = page.locator('.ob-step3 .pd-name');
+    await page.locator('.ob-subject-skip').click();
+    // Стартовый проект переименовывается.
+    await expect(step(page)).toHaveAttribute('data-step', '4');
+    await expect(page.locator('.ob-step4 .ob-title')).toHaveText('Создайте свой первый проект!');
+    await expect(page.locator('.ob-step4 .pd-pages-note')).toBeVisible();
+    const projectName = page.locator('.ob-step4 .pd-name');
     await expect(projectName).toBeFocused();
     await expect(projectName).toHaveAttribute('placeholder', 'Проект 1');
     await projectName.fill('Геометрия и алгебра, 8 класс');
-    await page.locator('.ob-step3 .pd-page').fill('Дроби');
-    await page.locator('.ob-step3 .ob-create').click();
+    await page.locator('.ob-step4 .pd-page').fill('Дроби');
+    await page.locator('.ob-step4 .ob-create').click();
     await expect(step(page)).toHaveCount(0);
     await expect(page.locator('#project-name')).toHaveValue('Геометрия и алгебр...');
     await expect(page.locator('#page-name')).toHaveValue('Дроби');

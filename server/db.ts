@@ -30,6 +30,7 @@ export interface UserRow {
   google_email: string | null;
   /** Свой аватар (миграция V6): смайл или фото data:image (src/avatar-value.ts); null — буквы. */
   avatar: string | null;
+  professional_tools: string | null;
   /** Действующий тариф — пробный период (миграция V8). */
   plan_trial: number;
   /** Когда взят пробный период; null — ещё не брали (один раз на аккаунт). */
@@ -408,7 +409,8 @@ CREATE INDEX idx_admin_audit_admin ON admin_audit(admin_id, id);
 `;
 
 const MIGRATIONS: (string | ((db: Db) => void))[] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, tutorSchema,
-  'ALTER TABLE tutor_lessons ADD COLUMN removed_at INTEGER', migrateTaskCatalog, migrateCatalogTaskSubjects, migrateCatalogKes];
+  'ALTER TABLE tutor_lessons ADD COLUMN removed_at INTEGER', migrateTaskCatalog, migrateCatalogTaskSubjects, migrateCatalogKes,
+  'ALTER TABLE users ADD COLUMN professional_tools TEXT'];
 
 /** target — до какой версии (по умолчанию — до последней; меньше — только в тестах миграций). */
 export function migrate(db: Db, target = MIGRATIONS.length): void {

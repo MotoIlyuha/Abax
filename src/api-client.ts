@@ -1,4 +1,5 @@
 import type { PlanTier } from './types';
+import type { ProfessionalPreferences } from '../shared/pro-tools';
 import { applyServerPlan, clearServerPlan } from './plan';
 
 // Клиент облачного сервера Abax. Адрес сервера — из сборки (apiUrl в package.json, DOSKA_API_URL) или
@@ -34,6 +35,7 @@ export interface MeUser {
   cursorId?: string; nameCustom?: boolean; email?: string | null; telegram?: boolean; google?: boolean;
   /** Свой аватар: смайл или фото data:image; null — буквы. Старый сервер поле не присылает. */
   avatar?: string | null;
+  professionalTools?: ProfessionalPreferences | null;
 }
 
 export interface MeResponse {

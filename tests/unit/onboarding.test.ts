@@ -7,6 +7,7 @@ import { NO_LOGIN_NOTE, accountName, closeOnboardingForTests, needsOnboarding, o
 import { clearServerPlan } from '../../src/plan';
 import { getProfile, resetProfileForTests } from '../../src/profile';
 import { account, resetProfileSyncForTests } from '../../src/profile-sync';
+import { professionalPreferences } from '../../src/pro-tools-preferences';
 import { closeApps, makeApp } from '../server/helpers';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -90,7 +91,7 @@ describe('окно первого входа', () => {
     openOnboarding();
     $('.ob-skip').click();
     expect(step()).toBe('2');
-    expect($('.ob-track').style.transform).toBe('translateX(calc(-100% * 1 / 3))');
+    expect($('.ob-track').style.transform).toBe('translateX(-25%)');
     expect($('.ob-step1').hasAttribute('inert')).toBe(true);
     const name = $<HTMLInputElement>('.ob-name');
     expect(name.value).toBe('');
@@ -125,10 +126,12 @@ describe('окно первого входа', () => {
     const placeholder = $<HTMLInputElement>('.ob-name').placeholder;
     $('[data-cursor="coral"]').click();
     $('.ob-continue').click();
+    $('.ob-subject-skip').click();
     expect(getProfile()).toMatchObject({ name: placeholder, cursorId: 'coral', onboarded: true });
     expect(onboardingOpen()).toBe(false);
     expect(document.getElementById('onboarding')).toBeNull();
     expect(done).toHaveBeenCalledOnce();
+    expect(professionalPreferences()).toEqual({ subjects: [], tools: [] });
   });
 
   it('вход из тарифов пропускает заставку и создание проекта, в том числе после возврата провайдера', () => {
@@ -153,7 +156,7 @@ describe('окно первого входа', () => {
     expect(getProfile()).toEqual(before);
   });
 
-  it('шаг 3 «Создайте свой первый проект!»: плашка о страницах, «Создать» отдаёт введённое, пустые поля - подсказки', () => {
+  it('шаг 4: плашка о страницах, возврат к предметам и сохранение математики при создании проекта', () => {
     const apply = vi.fn();
     const done = vi.fn();
     openOnboarding({
@@ -163,34 +166,42 @@ describe('окно первого входа', () => {
     $('.ob-skip').click();
     $('.ob-continue').click();
     expect(step()).toBe('3');
+    $<HTMLInputElement>('.ob-subject input').click();
+    $('.ob-subject-continue').click();
+    expect(step()).toBe('4');
     expect(onboardingOpen()).toBe(true);
-    expect($('.ob-step3 .ob-title').textContent).toBe('Создайте свой первый проект!');
-    expect($('.ob-step3 .pd-pages-note').textContent).toContain('страниц');
-    expect($('.ob-step3 .pd-plan').textContent).toBe('На бесплатном тарифе…');
-    const name = $<HTMLInputElement>('.ob-step3 .pd-name');
+    expect($('.ob-step4 .ob-title').textContent).toBe('Создайте свой первый проект!');
+    expect($('.ob-step4 .pd-pages-note').textContent).toContain('страниц');
+    expect($('.ob-step4 .pd-plan').textContent).toBe('На бесплатном тарифе…');
+    const name = $<HTMLInputElement>('.ob-step4 .pd-name');
     expect(name.placeholder).toBe('Проект 1');
     expect(document.activeElement).toBe(name);
-    // «Назад» — к имени, и снова вперёд
+    $('.ob-step4 .ob-back').click();
+    expect(step()).toBe('3');
     $('.ob-step3 .ob-back').click();
     expect(step()).toBe('2');
     $('.ob-continue').click();
-    type($<HTMLInputElement>('.ob-step3 .pd-name'), '  Алгебра 7Б  ');
+    expect($<HTMLInputElement>('.ob-subject input').checked).toBe(true);
+    $('.ob-subject-continue').click();
+    type($<HTMLInputElement>('.ob-step4 .pd-name'), '  Алгебра 7Б  ');
     $('.ob-create').click();
     expect(apply).toHaveBeenCalledWith({ name: 'Алгебра 7Б', page: 'Страница 1', icon: null });
     expect(getProfile().onboarded).toBe(true);
     expect(onboardingOpen()).toBe(false);
     expect(done).toHaveBeenCalledOnce();
+    expect(professionalPreferences()).toEqual({ subjects: ['math'], tools: ['solids', 'formulas'] });
   });
 
-  it('шаг 3: Enter в поле - «Создать»; Esc - закрыть без переименования; нет стартового проекта - шага нет', () => {
+  it('шаг 4: Enter создаёт проект, Esc закрывает; если стартового проекта нет, окно завершает выбор предметов', () => {
     const apply = vi.fn();
     const project = () => ({ namePlaceholder: 'Проект 1', pagePlaceholder: 'Страница 1', icon: null, planNote: null, apply });
     openOnboarding({ project });
     $('.ob-skip').click();
     key($('.ob-name'), 'Enter');
-    expect(step()).toBe('3');
-    expect(document.querySelector('.ob-step3 .pd-plan')).toBeNull();
-    key($('.ob-step3 .pd-page'), 'Enter');
+    $('.ob-subject-skip').click();
+    expect(step()).toBe('4');
+    expect(document.querySelector('.ob-step4 .pd-plan')).toBeNull();
+    key($('.ob-step4 .pd-page'), 'Enter');
     expect(apply).toHaveBeenCalledWith({ name: 'Проект 1', page: 'Страница 1', icon: null });
     expect(onboardingOpen()).toBe(false);
 
@@ -199,7 +210,7 @@ describe('окно первого входа', () => {
     openOnboarding({ project });
     $('.ob-skip').click();
     $('.ob-continue').click();
-    key($('.ob-step3 .pd-name'), 'Escape');
+    key($('.ob-step4 .pd-name'), 'Escape');
     expect(apply).not.toHaveBeenCalled();
     expect(getProfile().onboarded).toBe(true);
     expect(onboardingOpen()).toBe(false);
@@ -230,6 +241,7 @@ describe('окно первого входа', () => {
     }
     expect(seen.size).toBeGreaterThan(1);
     $('.ob-continue').click();
+    $('.ob-subject-skip').click();
     expect(getProfile().name).toBe(prev);
   });
 
@@ -243,6 +255,7 @@ describe('окно первого входа', () => {
     key(name, 'v');
     expect(board).not.toHaveBeenCalled();
     key(name, 'Enter');
+    $('.ob-subject-skip').click();
     expect(getProfile().name).toBe('Аня');
     window.removeEventListener('keydown', board);
   });
@@ -269,6 +282,7 @@ describe('окно первого входа', () => {
     expect($('[data-cursor="mint"]').classList.contains('active')).toBe(true);
     $('[data-cursor="gold"]').click();
     $('.ob-continue').click();
+    $('.ob-subject-skip').click();
     expect(getProfile().cursorId).toBe('mint');
   });
 

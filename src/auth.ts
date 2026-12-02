@@ -26,6 +26,7 @@ export interface AuthResume {
   placeholder?: string;
   /** Выбранный до перехода аватар (смайл или фото; null — буквы). */
   avatar?: string | null;
+  subjects?: string[];
 }
 
 export const PENDING_KEY = 'doska.authPending';

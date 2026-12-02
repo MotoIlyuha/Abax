@@ -8,6 +8,7 @@ import { applyServerPlan } from './plan';
 import { getProfile, notifyProfileChanged, onProfileChange, setProfile } from './profile';
 import { isCursorId } from './cursors';
 import { cleanAvatar } from './avatar-value';
+import { applyProfessionalAccount } from './pro-tools-preferences';
 
 let current: MeResponse | null = null;
 const listeners = new Set<(me: MeResponse | null) => void>();
@@ -32,6 +33,7 @@ export function onAccountChange(fn: (me: MeResponse | null) => void): () => void
 /** Запомнить ответ сервера: тариф, аккаунт; профиль — по правилу §8.1. */
 export function setAccount(me: MeResponse | null, api: ApiClient | null = getApi()): void {
   current = me;
+  applyProfessionalAccount(me, api);
   if (me) {
     applyServerPlan({ plan: me.plan, limitsEnforced: me.limitsEnforced });
     if (!me.user.isAnonymous && me.user.nameCustom) {
@@ -103,6 +105,7 @@ export function startProfileSync(delayMs = 400, includeNotOnboarded = false): vo
 /** Для тестов. */
 export function resetProfileSyncForTests(): void {
   current = null;
+  applyProfessionalAccount(null, null);
   listeners.clear();
   stopWatch?.();
   stopWatch = null;

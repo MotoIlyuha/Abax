@@ -34,12 +34,14 @@ export interface ProjectFormOptions {
   floorEl(): HTMLElement;
   /** Enter в поле — как кнопка «Создать». */
   onEnter(): void;
+  onChange?(): void;
 }
 
 export interface ProjectForm {
   el: HTMLElement;
   /** Что ввели: пустые поля — подсказки. */
   values(): ProjectFormValues;
+  draftValues(): ProjectFormValues;
   focus(): void;
   destroy(): void;
 }
@@ -89,7 +91,7 @@ export function createProjectForm(o: ProjectFormOptions): ProjectForm {
     value: icon,
     title: v => (v ? 'Сменить иконку проекта' : 'Выбрать смайл проекта'),
     picker: { overDialog: true, label: 'Иконка проекта' },
-    onPick: v => { icon = v; },
+    onPick: v => { icon = v; o.onChange?.(); },
   });
   iconBtn.el.setAttribute('aria-label', 'Иконка проекта');
   const fields = el('div', 'pd-fields');
@@ -97,6 +99,7 @@ export function createProjectForm(o: ProjectFormOptions): ProjectForm {
   const page = limitedField('Название страницы', 'pd-page', o.pagePlaceholder, PAGE_NAME_MAX, o);
   name.limit.set(o.name ?? '', false);
   page.limit.set(o.page ?? '', false);
+  if (o.onChange) root.addEventListener('input', o.onChange);
   fields.append(name.label, page.label);
   root.appendChild(fields);
   if (o.pagesNote) {
@@ -115,6 +118,7 @@ export function createProjectForm(o: ProjectFormOptions): ProjectForm {
       page: cleanName(page.input.value, PAGE_NAME_MAX, o.pagePlaceholder),
       icon,
     }),
+    draftValues: () => ({ name: name.input.value, page: page.input.value, icon }),
     focus: () => name.input.focus({ preventScroll: true }),
     destroy: () => { name.limit.destroy(); page.limit.destroy(); },
   };

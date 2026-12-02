@@ -41,7 +41,9 @@ import { renderProfileSettings } from './profile-settings';
 import { cursorSvg } from './cursors';
 import { authErrorText, type AuthOutcome } from './auth';
 import { myCursorId, onProfileChange, profileName } from './profile';
-import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, toolbarConfig } from './toolbar';
+import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, visibleToolbar } from './toolbar';
+import { mountProfessionalTools } from './pro-tools-panel';
+import { onProfessionalPreferencesChange } from './pro-tools-preferences';
 import { canDropTool, toolDropElement } from './tool-drop';
 import { addSettingsSection, closeSettingsDialog, mobileSettingsLayout, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection } from './settings-dialog';
 import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperimentsShown, setRecursionDiscovered } from './experimental';
@@ -107,7 +109,7 @@ const lastGroupTool: Record<string, ToolId> = {};
 
 /** Группа, кнопка которой сейчас на панели инструментов. */
 function toolbarGroup(id: string): ToolbarGroup | undefined {
-  return toolbarConfig().items.find((it): it is ToolbarGroup => it.type === 'group' && it.id === id && it.tools.length > 0);
+  return visibleToolbar().items.find((it): it is ToolbarGroup => it.type === 'group' && it.id === id && it.tools.length > 0);
 }
 
 let canvas: HTMLCanvasElement;
@@ -2252,7 +2254,7 @@ function toolbarMoreButton(): HTMLButtonElement {
   button.setAttribute('aria-controls', 'side-panel');
   registerPanelMode({
     id: 'moreTools', label: 'Инструменты', icon: ICONS.plus, side: 'left', trigger: button,
-    mount() { return {}; },
+    mount: mountProfessionalTools,
   });
   const sync = () => {
     const active = sidePanelOpen() && sidePanelMode() === 'moreTools';
@@ -2297,7 +2299,7 @@ function buildToolbar(): void {
   for (const stop of stopToolbarScroll) stop();
   stopToolbarScroll = [];
   tb.textContent = '';
-  const config = toolbarConfig();
+  const config = visibleToolbar();
   const islands = toolbarIslands(config);
   if (!islands.length) islands.push([]);
   const wrappers = islands.map(() => createToolbarIsland());
@@ -2932,7 +2934,7 @@ function tipContext(input: TipInput): TipContext {
     content: board && state.board.elements.length > 0,
     draft: board && canEditPages() && (input.touch || input.keyboard),
     severalPages: board && state.project.pages.length > 1,
-    toolGroup: edit && toolbarConfig().items.some(item => item.type === 'group'),
+    toolGroup: edit && visibleToolbar().items.some(item => item.type === 'group'),
     snapping: state.settings.snapToGrid || state.settings.alignGuides,
     coordinates: board && state.board.grid === 'coord',
     mainMenu: state.linkMode === null,
@@ -3488,7 +3490,7 @@ function refresh(): void {
     if (b.dataset.tool === 'comment') b.disabled = !canAnnotate();
     b.classList.toggle('active', b.dataset.tool === state.tool);
   }
-  for (const group of toolbarConfig().items) {
+  for (const group of visibleToolbar().items) {
     if (group.type !== 'group' || group.tools.length === 0) continue;
     const active = group.tools.includes(state.tool);
     if (active) lastGroupTool[group.id] = state.tool;
@@ -3655,7 +3657,7 @@ export function initApp(c: HTMLCanvasElement): void {
   onChange(tips.refresh);
   const showSeriesTip = tips.showSeriesTip;
   onToolPick(tool => {
-    if (supportsSeries(tool) && toolbarConfig().items.some(item => item.type === 'group' && item.tools.includes(tool))) {
+    if (supportsSeries(tool) && visibleToolbar().items.some(item => item.type === 'group' && item.tools.includes(tool))) {
       showSeriesTip();
     }
   });
@@ -3668,12 +3670,14 @@ export function initApp(c: HTMLCanvasElement): void {
   selectionMenus.wireEditorFocus();
   document.addEventListener('focusout', () => queueMicrotask(syncShapeCaret));
   try { refresh(); } catch (err) { console.error('[doska] refresh failed:', err); }
-  onToolbarChange(() => {
+  const refreshToolbar = () => {
     buildToolbar();
     syncGroupPanels();
     refresh();
     positionCtxPanels(true);
-  });
+  };
+  onToolbarChange(refreshToolbar);
+  onProfessionalPreferencesChange(refreshToolbar);
   // кнопка «Выделение» показывает персональный курсор: сменился курсор (или право на него) — перестроить панель
   // кнопка профиля на домашнем экране показывает имя и курсор
   onProfileChange(() => { if (state.view === 'home') renderHome(); });

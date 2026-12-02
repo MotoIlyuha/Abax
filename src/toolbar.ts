@@ -6,6 +6,8 @@ import type { ToolId } from './types';
 import { cursorSvg } from './cursors';
 import { myCursorId } from './profile';
 import { TOOL_ICONS } from './icons';
+import { PROFESSIONAL_TOOLS } from '../shared/pro-tools';
+import { professionalPreferences } from './pro-tools-preferences';
 
 export interface ToolDef {
   id: ToolId; title: string; icon: string;
@@ -197,7 +199,7 @@ export function defaultToolbar(): ToolbarConfig {
     { type: 'group', id: 'pointer', name: 'Указка', tools: ['laser', 'fadePen', 'flash'] },
     tool('text'), tool('stikyNote'), tool('spread'), tool('table'),
     { type: 'group', id: 'shapes', name: 'Фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] },
-    { type: 'group', id: 'solids', name: 'Стереометрия', tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'] },
+    { type: 'group', id: 'solids', name: PROFESSIONAL_TOOLS.solids.label, tools: [...PROFESSIONAL_TOOLS.solids.tools] },
     tool('handwrittenMath'), tool('comment'), tool('reactionStamp'),
   ];
   return {
@@ -506,6 +508,50 @@ const listeners = new Set<() => void>();
 
 export function toolbarConfig(): ToolbarConfig {
   return current;
+}
+
+const professionalIds: ReadonlySet<ToolId> = new Set(Object.values(PROFESSIONAL_TOOLS).flatMap(({ tools }): readonly ToolId[] => tools));
+
+/** Видимые профессиональные наборы в сохранённой раскладке до персонализации. */
+export function legacyProfessionalTools(config = current): string[] {
+  const visible = new Set(config.items.flatMap(item => item.type === 'group' ? item.tools : [item.id]));
+  return Object.entries(PROFESSIONAL_TOOLS)
+    .filter(([, def]) => def.tools.some(tool => visible.has(tool)))
+    .map(([id]) => id);
+}
+
+/** Персональный островок добавляется к раскладке устройства только для показа на доске. */
+export function visibleToolbar(config = current): ToolbarConfig {
+  const prefs = professionalPreferences();
+  if (!prefs) return config;
+  const items: ToolbarItem[] = [];
+  const dividers: ToolbarDivider[] = [];
+  let divider: ToolbarDivider['type'] | undefined;
+  for (const row of toolbarRows(config, 'items')) {
+    if (row.type !== 'tool' && row.type !== 'group') {
+      if (divider !== 'island') divider = row.type;
+      continue;
+    }
+    let item: ToolbarItem = row;
+    if (row.type === 'tool') {
+      if (professionalIds.has(row.id)) continue;
+    } else {
+      const tools = row.tools.filter(tool => !professionalIds.has(tool));
+      if (!tools.length) continue;
+      const separators = row.separators?.map(index => row.tools.slice(0, index).filter(tool => !professionalIds.has(tool)).length);
+      item = { ...row, tools, separators: [...new Set(separators)].filter(index => index > 0 && index < tools.length) };
+    }
+    if (divider && items.length) dividers.push({ type: divider, before: items.length });
+    items.push(item);
+    divider = undefined;
+  }
+  const enabled = Object.entries(PROFESSIONAL_TOOLS).filter(([id]) => prefs.tools.includes(id));
+  if (enabled.length && items.length) dividers.push({ type: 'island', before: items.length });
+  for (const [id, def] of enabled) {
+    if (def.tools.length === 1) items.push({ type: 'tool', id: def.tools[0] });
+    else items.push({ type: 'group', id: 'professional-' + id, name: def.label, tools: [...def.tools] });
+  }
+  return { ...config, items, dividers };
 }
 
 export function restoreToolbar(): void {
