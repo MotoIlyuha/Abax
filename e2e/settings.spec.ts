@@ -306,10 +306,79 @@ test.describe('сенсорное устройство', () => {
 
   test('настройка колёсика скрыта', async ({ page }) => {
     await page.keyboard.press('Control+Comma');
+    await dialog(page).getByRole('button', { name: 'Доска', exact: true }).tap();
     const general = dialog(page).locator('.sd-general');
     await expect(general).toBeVisible();
     await expect(general.getByText('Колёсико мыши', { exact: true })).toBeHidden();
     await expect(general.getByRole('group', { name: 'Анимация перехода на другую страницу' })).toBeVisible();
+  });
+
+  test('список и раздел занимают весь экран, кнопка «Назад» возвращает к списку', async ({ page }) => {
+    const settings = dialog(page);
+    await page.getByRole('button', { name: 'Меню', exact: true }).tap();
+    await page.locator('#main-menu').getByRole('button', { name: 'Настройки', exact: true }).tap();
+    expect(await settings.locator('.sd-window').boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 });
+    await expect(settings.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible();
+    const nav = settings.getByRole('navigation', { name: 'Разделы настроек' });
+    await expect(nav.getByRole('button', { name: 'Советы' })).toBeVisible();
+    await expect(settings.locator('.sd-content')).toHaveCount(0);
+
+    await nav.getByRole('button', { name: 'Дополнительные' }).tap();
+    await expect(settings.getByRole('heading', { name: 'Дополнительные' })).toBeVisible();
+    await expect(nav).toHaveCount(0);
+    const back = settings.getByRole('button', { name: 'Назад к разделам' });
+    await expect(back).toBeFocused();
+    await back.tap();
+    await expect(nav.getByRole('button', { name: 'Дополнительные' })).toBeFocused();
+    await expect(settings.locator('.sd-content')).toHaveCount(0);
+
+    await nav.getByRole('button', { name: 'Профиль', exact: true }).tap();
+    await settings.getByRole('button', { name: 'Закрыть настройки' }).tap();
+    await page.keyboard.press('Control+Comma');
+    await expect(settings.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible();
+  });
+
+  test('свайп вправо возвращает к разделам, вертикальный жест прокручивает текущий экран', async ({ page, context }) => {
+    const settings = dialog(page);
+    await page.keyboard.press('Control+Comma');
+    await settings.getByRole('button', { name: 'Доска', exact: true }).tap();
+    const content = settings.locator('.sd-content');
+    expect(await content.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+    await settings.locator('.sd-main').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+
+    const cdp = await context.newCDPSession(page);
+    async function swipe(x: number, y: number, dx: number, dy: number): Promise<void> {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 6; i++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: 'touchMove', touchPoints: [{ x: x + dx * i / 6, y: y + dy * i / 6 }],
+        });
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+
+    await swipe(25, 620, 0, -320);
+    await expect.poll(() => content.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(settings.getByRole('heading', { name: 'Доска', exact: true })).toBeVisible();
+
+    await swipe(25, 125, 245, 0);
+    await expect(settings.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible();
+    await expect(settings.getByRole('button', { name: 'Доска', exact: true })).toBeFocused();
+    await expect(content).toHaveCount(0);
+  });
+
+  test('при смене ширины остаётся открытым текущий раздел', async ({ page }) => {
+    const settings = dialog(page);
+    await page.keyboard.press('Control+Comma');
+    await settings.getByRole('button', { name: 'Дополнительные' }).tap();
+    await page.setViewportSize({ width: 1100, height: 844 });
+    await expect(settings.getByRole('navigation', { name: 'Разделы настроек' })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Дополнительные' })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(settings.getByRole('button', { name: 'Назад к разделам' })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Дополнительные' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(settings.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible();
   });
 });
 

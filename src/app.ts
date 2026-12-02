@@ -41,7 +41,7 @@ import { authErrorText, type AuthOutcome } from './auth';
 import { myCursorId, onProfileChange, profileName } from './profile';
 import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, toolbarConfig } from './toolbar';
 import { canDropTool, toolDropElement } from './tool-drop';
-import { addSettingsSection, closeSettingsDialog, lastSettingsSection, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection } from './settings-dialog';
+import { addSettingsSection, closeSettingsDialog, mobileSettingsLayout, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection } from './settings-dialog';
 import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperimentsShown, setRecursionDiscovered } from './experimental';
 import { createToolbarIsland, enableIslandScroll, toolbarIslands } from './toolbar-layout';
 import { renderToolbarEditor } from './toolbar-editor';
@@ -323,6 +323,7 @@ function closeSettings(): void {
 }
 
 function openSettings(): void {
+  if (mobileSettingsLayout()) { openAllSettings(); return; }
   const pop = settingsPopover();
   document.body.classList.add('settings-popover-open');
   pop.hidden = false;
@@ -394,7 +395,7 @@ export function openProfileAfterAuth(outcome: AuthOutcome): void {
 let promoFocusNext = false;
 let tips: ReturnType<typeof initTips> | undefined;
 
-/** Окно «Все настройки»; section — раздел, с которого открыть (по умолчанию — последний открытый). */
+/** Окно «Все настройки»; section открывает конкретный раздел. */
 export function openAllSettings(section?: string): void {
   closeSettings();
   openSettingsDialog([
@@ -462,8 +463,7 @@ export function openAllSettings(section?: string): void {
     }] : []),
     { id: 'about', title: 'О проекте', icon: ICONS.info, render: host => renderAbout(host, showExperiments) },
     ...(devModeEnabled() || experimentsShown() ? [EXPERIMENTAL] : []),
-    // «Профиль» — первым в списке, но окно без явного раздела по-прежнему открывается на «Доске» (или на последнем)
-  ], section ?? (lastSettingsSection() || 'general'));
+  ], section);
 }
 
 function toolbarDetachSetting(): HTMLElement {

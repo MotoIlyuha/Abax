@@ -1,9 +1,17 @@
-// Окно «Все настройки»: модальное, слева разделы, справа содержимое выбранного.
+// Окно «Все настройки»: на узком экране список и раздел открываются по очереди.
 // Пока окно открыто, клавиатура доске не достаётся: горячие клавиши инструментов,
 // Delete и т.п. не должны срабатывать за спиной у диалога.
 
-import { CLOSE_ICON } from './icons';
+import { BACK_CHEVRON_ICON, CLOSE_ICON, ICONS } from './icons';
 import { attachOverlayScroll, type OverlayScroll } from './overlay-scroll';
+import { createStackPanel } from './stack-panel';
+
+const MOBILE_SETTINGS = '(max-width: 640px), (max-width: 950px) and (pointer: coarse) and (any-hover: none)';
+const SETTINGS_TITLE = 'Настройки';
+
+export function mobileSettingsLayout(): boolean {
+  return matchMedia(MOBILE_SETTINGS).matches;
+}
 
 /** Что раздел отдаёт окну: свою обработку клавиш и уборку при уходе из раздела. */
 export interface SectionView {
@@ -26,9 +34,21 @@ interface Dialog {
   el: HTMLElement;
   win: HTMLElement;
   nav: HTMLElement;
-  heading: HTMLElement;
+  main: HTMLElement;
+  head: HTMLElement;
+  title: HTMLElement;
+  headIcon: HTMLElement;
+  back: HTMLButtonElement;
+  close: HTMLButtonElement;
+  viewport: HTMLElement;
   content: HTMLElement;
   scroll: OverlayScroll;
+  navScroll: OverlayScroll | null;
+  navScrollTop: number;
+  stack: ReturnType<typeof createStackPanel> | null;
+  activeSection: SettingsSection | null;
+  layout: MediaQueryList;
+  events: AbortController;
   sections: SettingsSection[];
   view: SectionView | null;
   /** Фокус до открытия — вернём его при закрытии. */
@@ -39,22 +59,17 @@ let dialog: Dialog | null = null;
 /** Раздел, открытый последним: окно открывается на нём же. */
 let lastSection = '';
 
-/** Раздел, открытый последним ('' — окно ещё не открывали). */
-export function lastSettingsSection(): string {
-  return lastSection;
-}
-
 export function settingsDialogOpen(): boolean {
   return !!dialog;
 }
 
 export function openSettingsDialog(sections: SettingsSection[], section?: string): void {
   if (dialog) {
-    showSection(section ?? lastSection);
-    dialog.nav.querySelector<HTMLElement>('.sd-nav-item.active')?.focus();
+    if (section || !dialog.stack) showSection(dialog, section ?? desktopSection());
+    if (!dialog.stack) activeNavItem(dialog)?.focus();
     return;
   }
-  closeSettingsDialog();
+  const prevFocus = document.activeElement;
   const el = document.createElement('div');
   el.id = 'settings-dialog';
   const win = document.createElement('div');
@@ -65,9 +80,10 @@ export function openSettingsDialog(sections: SettingsSection[], section?: string
 
   const nav = document.createElement('nav');
   nav.className = 'sd-nav';
+  nav.setAttribute('aria-label', 'Разделы настроек');
   const navTitle = document.createElement('div');
   navTitle.className = 'sd-nav-title';
-  navTitle.textContent = 'Настройки';
+  navTitle.textContent = SETTINGS_TITLE;
   nav.appendChild(navTitle);
   for (const s of sections) nav.appendChild(navItem(s));
   nav.appendChild(versionButton());
@@ -78,12 +94,27 @@ export function openSettingsDialog(sections: SettingsSection[], section?: string
   head.className = 'sd-head';
   const heading = document.createElement('h2');
   heading.id = 'sd-title';
+  const headIcon = document.createElement('span');
+  headIcon.className = 'sd-head-icon';
+  headIcon.hidden = true;
+  const title = document.createElement('span');
+  title.className = 'sd-title-text';
+  title.textContent = SETTINGS_TITLE;
+  heading.append(headIcon, title);
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'sd-back';
+  back.setAttribute('aria-label', 'Назад к разделам');
+  back.innerHTML = BACK_CHEVRON_ICON;
+  back.hidden = true;
   const close = document.createElement('button');
+  close.type = 'button';
   close.className = 'sd-close';
+  close.setAttribute('aria-label', 'Закрыть настройки');
   close.title = 'Закрыть (Esc)';
   close.innerHTML = CLOSE_ICON;
   close.addEventListener('click', closeSettingsDialog);
-  head.append(heading, close);
+  head.append(back, heading, close);
   const content = document.createElement('div');
   content.className = 'sd-content';
   content.tabIndex = 0;
@@ -91,6 +122,8 @@ export function openSettingsDialog(sections: SettingsSection[], section?: string
   content.setAttribute('aria-labelledby', heading.id);
   main.append(head, content);
 
+  const viewport = document.createElement('div');
+  viewport.className = 'sd-stack';
   win.append(nav, main);
   el.appendChild(win);
   document.body.appendChild(el);
@@ -99,10 +132,65 @@ export function openSettingsDialog(sections: SettingsSection[], section?: string
   window.addEventListener('keydown', onKey, true);
 
   const scroll = attachOverlayScroll(content, { axis: 'y', host: main });
-  dialog = { el, win, nav, heading, content, scroll, sections, view: null, prevFocus: document.activeElement };
-  const first = sections.find(s => s.id === section) ?? sections.find(s => s.id === lastSection) ?? sections[0];
-  showSection(first.id);
-  nav.querySelector<HTMLElement>('.sd-nav-item.active')?.focus();
+  const layout = matchMedia(MOBILE_SETTINGS);
+  const events = new AbortController();
+  const d: Dialog = {
+    el, win, nav, main, head, title, headIcon, back, close, viewport, content, scroll, sections,
+    stack: null, navScroll: null, navScrollTop: 0, activeSection: null, layout, events, view: null, prevFocus,
+  };
+  dialog = d;
+  if (layout.matches) {
+    useMobileLayout(d);
+    if (section) showSection(d, section);
+    else close.focus({ preventScroll: true });
+  } else {
+    showSection(d, section ?? desktopSection());
+    activeNavItem(d)?.focus();
+  }
+  layout.addEventListener('change', () => syncLayout(d), { signal: events.signal });
+}
+
+const desktopSection = (): string => lastSection || 'general';
+const activeNavItem = (d: Dialog): HTMLElement | null => d.nav.querySelector('.sd-nav-item.active');
+
+function useMobileLayout(d: Dialog): void {
+  d.el.classList.add('sd-mobile');
+  d.win.replaceChildren(d.head, d.viewport);
+  d.title.textContent = SETTINGS_TITLE;
+  const navPage = document.createElement('div');
+  navPage.className = 'sd-nav-page';
+  navPage.append(d.nav);
+  d.stack = createStackPanel(d.viewport, navPage, d.title, d.back, () => backToSections(d), {
+    labelSelector: '.sd-nav-label',
+    swipeIgnore: 'input, select, textarea, [contenteditable], .tbe-grip, .tbe-add-divider, .oscroll-thumb',
+  });
+  d.navScroll = attachOverlayScroll(d.nav, { axis: 'y', host: navPage });
+}
+
+function syncLayout(d: Dialog): void {
+  const focused = document.activeElement;
+  if (d.layout.matches) {
+    useMobileLayout(d);
+    if (d.activeSection) {
+      d.stack?.push(d.main, d.activeSection.title, activeNavItem(d), false);
+    }
+  } else {
+    d.navScroll?.destroy();
+    d.navScroll = null;
+    d.stack?.destroy();
+    d.stack = null;
+    d.el.classList.remove('sd-mobile');
+    d.back.hidden = true;
+    d.main.prepend(d.head);
+    d.win.replaceChildren(d.nav, d.main);
+    if (!d.activeSection) showSection(d, desktopSection());
+  }
+  d.scroll.sync();
+  if (focused instanceof HTMLElement && d.win.contains(focused) && !focused.hidden && !focused.closest('[inert]')) {
+    focused.focus({ preventScroll: true });
+  } else if (!d.stack) {
+    activeNavItem(d)?.focus();
+  }
 }
 
 /** Текущая версия в левом нижнем углу; клик копирует её в буфер обмена. */
@@ -125,13 +213,17 @@ function versionButton(): HTMLButtonElement {
 
 function navItem(s: SettingsSection): HTMLButtonElement {
   const b = document.createElement('button');
+  b.type = 'button';
   b.className = 'sd-nav-item';
   b.dataset.section = s.id;
   b.innerHTML = s.icon;
   const label = document.createElement('span');
+  label.className = 'sd-nav-label';
   label.textContent = s.title;
-  b.appendChild(label);
-  b.addEventListener('click', () => showSection(s.id));
+  b.append(label);
+  b.insertAdjacentHTML('beforeend', ICONS.chevron);
+  b.lastElementChild?.classList.add('sd-nav-chevron');
+  b.addEventListener('click', () => { if (dialog) showSection(dialog, s.id, true); });
   return b;
 }
 
@@ -153,15 +245,17 @@ export function removeSettingsSection(id: string): void {
   d.sections = d.sections.filter(x => x.id !== id);
   d.nav.querySelector(`.sd-nav-item[data-section="${id}"]`)?.remove();
   // открытый раздел пропал — «Доска» (основной раздел), а если её нет — первый
-  if (lastSection === id) showSection((d.sections.find(x => x.id === 'general') ?? d.sections[0]).id);
+  if (d.activeSection?.id === id) {
+    if (d.stack) backToSections(d);
+    else showSection(d, 'general');
+  }
 }
 
-function showSection(id: string): void {
-  const d = dialog;
-  if (!d) return;
-  const s = d.sections.find(x => x.id === id) ?? d.sections[0];
-  d.view?.dispose?.();
-  d.view = null;
+function showSection(d: Dialog, id: string, fromNav = false): void {
+  const s = d.sections.find(x => x.id === id) ?? d.sections.find(x => x.id === 'general') ?? d.sections[0];
+  if (!s) return;
+  const previous = d.activeSection;
+  d.activeSection = s;
   lastSection = s.id;
   for (const b of d.nav.querySelectorAll<HTMLElement>('.sd-nav-item')) {
     const on = b.dataset.section === s.id;
@@ -169,26 +263,57 @@ function showSection(id: string): void {
     if (on) b.setAttribute('aria-current', 'page');
     else b.removeAttribute('aria-current');
   }
-  d.heading.textContent = '';
-  if (s.headIcon) {
-    const icon = document.createElement('span');
-    icon.className = 'sd-head-icon';
-    icon.innerHTML = s.headIcon();
-    d.heading.appendChild(icon);
+  d.headIcon.innerHTML = s.headIcon?.() ?? '';
+  d.headIcon.hidden = !s.headIcon;
+  if (previous !== s) {
+    if (d.stack) {
+      if (!previous) d.navScrollTop = d.nav.scrollTop;
+      d.stack.push(d.main, s.title, activeNavItem(d), fromNav && !previous);
+    }
+    else d.title.textContent = s.title;
   }
-  d.heading.append(s.title);
+  if (d.stack && previous !== s) d.content.scrollTop = 0;
+  renderSection(d, s);
+}
+
+function renderSection(d: Dialog, s: SettingsSection): void {
+  d.view?.dispose?.();
+  d.view = null;
   d.content.textContent = '';
   d.content.dataset.section = s.id;
-  d.view = s.render(d.content, () => showSection(s.id)) || null;
+  d.view = s.render(d.content, () => {
+    if (dialog === d && d.activeSection === s) renderSection(d, s);
+  }) || null;
   d.scroll.sync();
+}
+
+function backToSections(d: Dialog): void {
+  if (!d.stack || !d.activeSection) return;
+  d.activeSection = null;
+  d.view?.dispose?.();
+  d.view = null;
+  d.headIcon.hidden = true;
+  const opener = activeNavItem(d);
+  opener?.classList.remove('active');
+  opener?.removeAttribute('aria-current');
+  d.stack.pop(() => {
+    d.content.replaceChildren();
+    delete d.content.dataset.section;
+  });
+  d.nav.scrollTop = d.navScrollTop;
+  d.navScroll?.sync();
+  if (!opener) d.close.focus({ preventScroll: true });
 }
 
 export function closeSettingsDialog(): void {
   const d = dialog;
   if (!d) return;
   dialog = null;
+  d.events.abort();
   d.view?.dispose?.();
   d.scroll.destroy();
+  d.navScroll?.destroy();
+  d.stack?.destroy();
   window.removeEventListener('keydown', onKey, true);
   d.el.remove();
   if (d.prevFocus instanceof HTMLElement && d.prevFocus.isConnected) d.prevFocus.focus();
@@ -199,7 +324,7 @@ export function closeSettingsDialog(): void {
 /** Tab не выпускает фокус из окна. */
 function trapFocus(e: KeyboardEvent, win: HTMLElement): void {
   const items = [...win.querySelectorAll<HTMLElement>('button, a[href], input, select, [tabindex]:not([tabindex="-1"])')]
-    .filter(x => !(x as HTMLButtonElement).disabled && x.offsetParent !== null);
+    .filter(x => !(x as HTMLButtonElement).disabled && x.offsetParent !== null && !x.closest('[inert]'));
   if (items.length === 0) return;
   const first = items[0];
   const last = items[items.length - 1];
@@ -223,7 +348,8 @@ function onKey(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopPropagation();
-    closeSettingsDialog();
+    if (d.stack && d.activeSection) backToSections(d);
+    else closeSettingsDialog();
     return;
   }
   if (e.key === 'Tab') trapFocus(e, d.win);
