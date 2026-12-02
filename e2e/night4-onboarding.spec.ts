@@ -88,7 +88,7 @@ test.describe('окно первого входа', () => {
 
     await page.locator('.ob-step2 [data-cursor="mint"]').click();
     await page.locator('.ob-continue').click();
-    await page.locator('.ob-subject-skip').click();
+    await page.locator('.ob-subject-continue').click();
     // Стартовый проект переименовывается.
     await expect(step(page)).toHaveAttribute('data-step', '4');
     await expect(page.locator('.ob-step4 .ob-title')).toHaveText('Создайте свой первый проект!');

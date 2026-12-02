@@ -52,7 +52,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     await first.locator('.ob-step1 [data-provider="google"]').click();
     await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
     await first.locator('.ob-continue').click();
-    await first.getByRole('switch', { name: 'Математика' }).check();
+    await first.getByRole('checkbox', { name: 'Математика' }).check();
     await first.locator('.ob-subject-continue').click();
     await first.locator('.ob-create').click();
     await expect.poll(async () => (await me(first)).professionalTools).toEqual({ subjects: ['math'], tools: ['solids', 'formulas'] });
