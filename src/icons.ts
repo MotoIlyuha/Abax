@@ -97,7 +97,7 @@ export const COMMENT_TOOL_PATHS = '<path d="M4 20v-4a2 2 0 0 1-1-1.7V6a2 2 0 0 1
 /** Иконки инструментов панели (кроме «select»: там курсор пользователя). */
 export const TOOL_ICONS = {
   comment: svg(COMMENT_TOOL_PATHS),
-  reactionStamp: svg(reactionStamps.heart.path),
+  reactionStamp: svg(`<path d="${reactionStamps.heart.path}"/>`),
   pan: svg('<path d="M12 3v18M3 12h18"/><path d="M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"/>'),
   pen: svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>'),
   highlighter: svg('<path d="M9 11l-6 6v3h3l6-6"/><path d="M17.5 2.5l4 4L11 17l-4-4z"/>'),
