@@ -2851,7 +2851,9 @@ body.no-ui-anim :is(.ctx-panel, #settings-popover, #grid-menu, #settings-dialog,
 .topbar-logo svg { width: 22px; height: 22px; }
 body.hide-import-buttons .import-group { display: none; }
 body.main-menu-open #toolbar[data-pos="left"] { transform: translateX(calc(-100% - 20px)); pointer-events: none; }
+body.main-menu-open #btn-tasks { transform: translateX(calc(-100% - 20px)); pointer-events: none; }
 #toolbar[data-pos="left"] { transition: transform .2s ease; }
+.tasks-button { transition: transform .2s ease; }
 #main-menu {
   position: fixed; left: 12px; top: calc(60px + var(--menu-gap)); z-index: 80;
   width: 260px; max-height: calc(100vh - 80px); overflow: visible;
