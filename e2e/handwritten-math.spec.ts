@@ -4,9 +4,9 @@ import pack from '../src/math/model-pack.json';
 
 type Answer = { latex: string | null; delay?: number; error?: boolean };
 
-async function mockModel(page: Page, answers: Answer[]) {
+async function mockModel(page: Page, answers: Answer[], installedInitially = true) {
   await page.evaluate(
-    ({ files, answers: script }) => {
+    ({ files, answers: script, installedInitially }) => {
       const state = { copied: [] as string[], inks: [] as number[], png: '' };
       Object.assign(window, { mathTest: state });
       const WorkerImpl = window.Worker;
@@ -35,14 +35,18 @@ async function mockModel(page: Page, answers: Answer[]) {
       window.Worker = function (source: string | URL, options?: WorkerOptions) {
         return options?.name === 'abax-math-recognition' ? new fakeWorker() : new WorkerImpl(source, options);
       } as unknown as typeof Worker;
-      let installed = true;
+      let installed = installedInitially;
       Object.assign(window, {
         doskaAPI: {
           mathModelStatus: async () => installed,
           mathModelRemove: async () => {
             installed = false;
           },
-          mathModelFile: async (index: number) => new ArrayBuffer(files[index].size),
+          mathModelFile: async (index: number, download: boolean) => {
+            if (!installed && !download) throw new Error('Файл модели недоступен');
+            if (download && index === files.length - 1) installed = true;
+            return new ArrayBuffer(files[index].size);
+          },
           mathModelWasm: async () => new ArrayBuffer(1),
           copyText: async (value: string) => {
             state.copied.push(value);
@@ -53,7 +57,7 @@ async function mockModel(page: Page, answers: Answer[]) {
         },
       });
     },
-    { files: pack.files, answers },
+    { files: pack.files, answers, installedInitially },
   );
 }
 
@@ -65,6 +69,59 @@ async function activate(page: Page) {
   await expect(page.getByText('Запуск модели…')).toBeHidden();
 }
 const controls = (page: Page) => page.locator('.math-input-panel');
+
+test('рукописная формула строит график, а ПП принимает и исправляет распознанное выражение', async ({ page }, info) => {
+  const board = new Board(page);
+  await page.addInitScript(() => {
+    localStorage.setItem('abax.tips-disabled', '1');
+    localStorage.setItem('doska.settings', JSON.stringify({ animationMode: 'off' }));
+  });
+  await board.open('/', 'select');
+  await mockModel(page, [{ latex: 'y=x^2' }, { latex: 'x+1' }, { latex: String.raw`\frac{1}{x}` }], false);
+  await page.locator('.tool[data-tool="handwrittenMath"]').click();
+  await page.getByRole('button', { name: /Рукописный ввод/ }).click();
+  await page.locator('.math-model-popup').getByRole('button', { name: 'Скачать' }).click();
+  await expect(page.locator('.math-model-popup')).toBeHidden();
+  await board.drag([{ x: 290, y: 380 }, { x: 322, y: 354 }, { x: 350, y: 388 }]);
+  await controls(page).getByRole('button', { name: 'Преобразовать' }).click();
+  const [source] = await board.elements();
+  expect(source).toMatchObject({ type: 'math', source: 'handwritten', latex: 'y=x^2' });
+  await board.quickMenu.getByRole('button', { name: 'Построить график' }).click();
+  await expect.poll(() => board.count('coordinatePlane')).toBe(1);
+  await page.getByRole('button', { name: 'Графики', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Графики', exact: true });
+  await panel.getByRole('button', { name: 'Добавить график' }).click();
+  await panel.getByRole('tab', { name: 'От руки' }).click();
+  const pad = panel.getByLabel('Поле для рукописной формулы');
+  const field = panel.locator('math-field');
+  const save = panel.getByRole('button', { name: 'Сохранить' });
+  async function write() {
+    await expect(pad).toBeVisible();
+    const box = (await pad.boundingBox())!;
+    await page.mouse.move(box.x + 30, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 70, box.y + 20, { steps: 8 });
+    await page.mouse.move(box.x + 110, box.y + 44, { steps: 8 });
+    await page.mouse.up();
+    await expect(save).toBeEnabled();
+  }
+  await write();
+  await expect(field).toBeVisible();
+  await panel.getByRole('button', { name: 'Очистить' }).click();
+  await expect(field).toBeHidden();
+  await expect(save).toBeDisabled();
+  await write();
+  expect(await field.evaluate((el) => (el as HTMLElement & { value: string }).value)).toContain('frac');
+  expect(await board.count('math')).toBe(1);
+  await page.screenshot({ path: info.outputPath('handwritten-graph.png'), animations: 'disabled' });
+  await field.press('Control+a');
+  await page.keyboard.type('x+3');
+  await save.click();
+  await expect(field).toHaveCount(0);
+  const [unchanged, plane] = await board.elements();
+  expect(unchanged).toEqual(source);
+  expect(plane.graphs).toMatchObject([{ latex: 'y=x^2' }, { latex: 'x+3' }]);
+});
 
 test('предлагает скачать модель рядом с инструментом и ждёт подтверждения', async ({ page }) => {
   let downloads = 0;

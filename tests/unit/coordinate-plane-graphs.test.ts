@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createCoordinatePlane } from '../../src/coordinate-plane';
+import { createCoordinatePlane, mathToLocal, readPlaneSettings } from '../../src/coordinate-plane';
+import { planeForFunction, planePlacement } from '../../src/coordinate-plane-formula-layout';
 import { samplePlaneGraph } from '../../src/coordinate-plane-graph-render';
+import { canonicalMathLatex } from '../../src/math/expression';
 import { analyzeGraphExpression, type GraphFunction } from '../../src/math/graph-expression';
+import { addElement, blankProject, insertCopies, openProject, replaceElements, state, undo } from '../../src/state';
+import type { CoordinatePlaneEl, MathEl } from '../../src/types';
 
 async function fn(latex: string): Promise<GraphFunction> {
   const result = await analyzeGraphExpression(latex);
@@ -109,4 +113,78 @@ describe('выборка графика', () => {
     expect(evaluations).toBeGreaterThan(190);
     expect(evaluations).toBeLessThanOrEqual(1536 + 193);
   });
+});
+
+describe('новая КП из формулы', () => {
+  const frame = { x: 0, y: 0, w: 360, h: 280 };
+
+  it('нормализует LaTeX для новых графиков, сохраняя значение выражения', async () => {
+    const latex = canonicalMathLatex('  y=sin(x)+\\frac { 1 } { 2 }  ');
+    expect(latex).toBe('y=\\sin(x)+\\frac { 1 } { 2 }');
+    expect((await fn(latex)).evaluate(Math.PI / 2)).toBeCloseTo(1.5);
+  });
+
+  it.each([
+    ['x^2', 2],
+    ['x^2+500', 0],
+    ['1/x', -1],
+    ['\\sqrt{x-100}', 110],
+  ])('подбирает вид с участком %s', async (latex, x) => {
+    const compiled = await fn(latex);
+    const plane = planeForFunction('p', frame, compiled)!;
+    expect(readPlaneSettings(plane.settings)).toEqual(plane.settings);
+    const point = mathToLocal(plane, { x, y: compiled.evaluate(x) });
+    expect(point.x).toBeGreaterThan(0);
+    expect(point.x).toBeLessThan(frame.w);
+    expect(point.y).toBeGreaterThan(0);
+    expect(point.y).toBeLessThan(frame.h);
+  });
+
+  it('не создаёт вид без действительного участка', async () => {
+    expect(planeForFunction('p', frame, await fn('\\sqrt{-x^2-1}'))).toBeNull();
+  });
+
+  it('обходит объекты справа от формулы в видимой области', () => {
+    const source: MathEl = {
+      id: 'm',
+      type: 'math',
+      source: 'keyboard',
+      x: 320,
+      y: 320,
+      w: 50,
+      h: 28,
+      latex: 'x',
+      math: 'x',
+      color: '#000000',
+    };
+    const obstacle = createCoordinatePlane('occupied', { x: 390, y: 25, w: 360, h: 610 });
+    const placed = planePlacement(source, [source, obstacle], { x: 0, y: 0, zoom: 1 }, 1100, 900)!;
+    const f = placed.frame;
+    expect(f.y >= obstacle.y + obstacle.h || f.x + f.w <= obstacle.x || f.x >= obstacle.x + obstacle.w).toBe(true);
+    expect(f.x).toBeGreaterThanOrEqual(placed.view.x0);
+    expect(f.x + f.w).toBeLessThanOrEqual(placed.view.x1);
+  });
+});
+
+it('редактор вставляет КП без графиков и не меняет чужие графики через замену и историю', () => {
+  openProject(blankProject('Графики'));
+  const plane: CoordinatePlaneEl = {
+    ...createCoordinatePlane('p', { x: 0, y: 0, w: 360, h: 280 }),
+    graphs: [{ id: 'g', latex: 'x', color: '#235ccc', width: 2, style: 'solid', visible: true }],
+  };
+  addElement(plane);
+  state.collabRole = 'guest';
+  try {
+    undo();
+    expect(state.board.elements).toEqual([plane]);
+    replaceElements([{ ...plane, graphs: [] }]);
+    expect(state.board.elements).toEqual([plane]);
+    addElement({ ...plane, id: 'new' });
+    expect(state.board.elements).toEqual([plane]);
+    const [copy] = insertCopies([plane], 24, 24);
+    expect(copy).toMatchObject({ type: 'coordinatePlane', x: 24, y: 24 });
+    expect(copy).not.toHaveProperty('graphs');
+  } finally {
+    state.collabRole = null;
+  }
 });

@@ -1,7 +1,7 @@
-import { storage } from './storage';
 import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
+import { initFormulaGraphs } from './coordinate-plane-formula';
 import { fromPlane, intoPlane, isPlaneContent, planeAt, planeById, planeContains, planeLayerOrder, withPlaneContents } from './coordinate-plane-content';
 import { visibleElementBox } from './geom';
 import { isElementLocked } from './element-lock';
@@ -19,14 +19,14 @@ import {
   addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly, DEFAULT_HANDWRITING_PRESET,
   bringForward, sendBackward, moveSelectionLayer, expandSelectionWithGroups, groupSelected, ungroupSelected, selectAll, selectInserted, opacityField,
   zoomAtPoint, ZOOM_MAX, ZOOM_MIN, insertCopies, isDraftId, touchProject, canCopyCurrentBoard, canTouchElement,
-  setFadeStrokeEnd, type LiveStroke,
+  setFadeStrokeEnd, canManagePlaneGraphs, type LiveStroke,
 } from './state';
 import { recognizeInkShape } from './ink-shape';
 import {
   type AABB, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles, elementAABB, elementHandles,
   applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox, scaleElement, shapeHoldsText, snapValue, translateElement,
 } from './geom';
-import { collabActive, netStorage, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
+import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
 import { myAvatar, myCursorId, onProfileChange } from './profile';
@@ -125,7 +125,8 @@ interface InkHold {
 }
 
 export function initController(canvas: HTMLCanvasElement): void {
-  initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && storage !== netStorage);
+  initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && canManagePlaneGraphs());
+  initFormulaGraphs(canvas, canEditBoard);
   initTableUI(canvas, {
     canEditBoard,
     insideTextMenus,

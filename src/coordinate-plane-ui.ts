@@ -12,7 +12,6 @@ type Settings = CoordinatePlaneSettings;
 type NumberField = 'scaleX' | 'scaleY' | 'gridStep' | 'labelStep' | 'axisWidth' | 'gridWidth' | 'gridOpacity';
 type Flag = 'linkedScales' | 'showGrid' | 'showAxes' | 'showLabels' | 'showArrows';
 type ColorField = 'axisColor' | 'gridColor' | 'backgroundColor';
-const GRAPH_ICON = svg('<path d="M4 4v16h16M7 15c2.5 0 3-7 6-7 2 0 2.5 4 5 4h2"/>');
 const CLOSED_LOCK = svg(
   '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
 );
@@ -374,7 +373,7 @@ export function initCoordinatePlaneUI(
             graph.setAttribute('aria-haspopup', 'dialog');
             graph.setAttribute('aria-controls', 'coordinate-plane-graphs');
             graph.setAttribute('aria-expanded', 'false');
-            graph.innerHTML = GRAPH_ICON;
+            graph.innerHTML = ICONS.graph;
             const button = graph;
             graph.addEventListener('click', () => graphPanel.open(button));
             graphTriggers.set(plane.id, graph);

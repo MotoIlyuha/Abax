@@ -16,6 +16,8 @@ import { hasUnresolvedComments, preserveLiveFields, syncCommentsWithMovedElement
 import { describeChange } from './history-diff';
 import { isElementLocked } from './element-lock';
 import { intoPlane, isPlaneContent, planeById, withPlaneContents } from './coordinate-plane-content';
+import { planeGraphs } from './coordinate-plane-graphs';
+import { same } from './delta';
 
 export interface LiveStroke {
   planeId?: string;
@@ -345,7 +347,7 @@ function restoreHistory(back: boolean): boolean {
   const snapshot = from.at(-1);
   if (!snapshot) return false;
   const before = state.board.elements;
-  const next = guardedSnapshot(snapshot, before);
+  const next = preserveOwnerGraphs(guardedSnapshot(snapshot, before), before);
   if (state.board.comments?.some(t => t.targetElementId && !t.resolved)) {
     const nextIds = new Set(next.map(el => el.id));
     const removed = before.filter(el => !nextIds.has(el.id));
@@ -407,8 +409,22 @@ export function jumpToHistory(index: number): void {
 
 // ----- Мутации сцены (элементы заменяются, никогда не правятся на месте) -----
 
+export function canManagePlaneGraphs(): boolean {
+  return state.collabRole !== 'guest' && state.linkMode === null;
+}
+
+function preserveOwnerGraphs(next: Element[], before: Element[]): Element[] {
+  if (canManagePlaneGraphs()) return next;
+  const known = new Map(before.filter(el => planeGraphs(el).length).map(el => [el.id, el]));
+  const incoming = new Map(next.filter(el => planeGraphs(el).length).map(el => [el.id, el]));
+  if (!known.size && !incoming.size) return next;
+  const allowed = (el: Element) => same(planeGraphs(known.get(el.id)), planeGraphs(incoming.get(el.id)));
+  return preserveForeign(next, before, allowed);
+}
+
 export function replaceElements(next: Element[], unlockingId?: string): void {
   const before = state.board.elements;
+  next = preserveOwnerGraphs(next, before);
   if (before.some(e => isElementLocked(e) && e.id !== unlockingId)) {
     next = preserveForeign(next, before, e => !isElementLocked(e) || e.id === unlockingId);
   }
@@ -423,6 +439,7 @@ export function replaceElements(next: Element[], unlockingId?: string): void {
 }
 
 export function addElement(el: Element): void {
+  if (planeGraphs(el).length && !canManagePlaneGraphs()) return;
   pushHistory(state.board.elements);
   replaceElements([...state.board.elements, attachNewElement(el, state.board.elements)]);
 }
@@ -435,7 +452,8 @@ export function confirmElementDeletion(ids: ReadonlySet<string>): boolean {
 export function deleteSelected(): boolean {
   const ids = withPlaneContents(state.selection, state.board.elements);
   if (state.selection.size === 0 || selectedElements().some(isElementLocked) ||
-      state.board.elements.some(el => ids.has(el.id) && !canTouchElement(el)) || !confirmElementDeletion(ids)) return false;
+      state.board.elements.some(el => ids.has(el.id) && (!canTouchElement(el) ||
+        (!canManagePlaneGraphs() && planeGraphs(el).length))) || !confirmElementDeletion(ids)) return false;
   pushHistory(state.board.elements);
   replaceElements(state.board.elements.filter(e => !ids.has(e.id)));
   state.selection = new Set();
@@ -451,7 +469,8 @@ export function selectedElements(): Element[] {
 export function cloneBoardElement(el: Element, id: string): Element {
   const copy = { ...structuredClone(el), id };
   if (copy.type === 'coordinatePlane' && copy.graphs) {
-    copy.graphs = copy.graphs.map(graph => ({ ...graph, id: uid() }));
+    if (canManagePlaneGraphs()) copy.graphs = copy.graphs.map(graph => ({ ...graph, id: uid() }));
+    else delete copy.graphs;
   }
   return copy;
 }

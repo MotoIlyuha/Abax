@@ -25,6 +25,16 @@ type ParsedLatex =
 
 let parser: Promise<{ parse(latex: string): MathJsonExpression | null }> | undefined;
 
+export function canonicalMathLatex(latex: string): string {
+  // MathLive может вернуть имя, введённое с физической клавиатуры, обычными буквами.
+  return latex
+    .trim()
+    .replace(
+      /(^|[^a-zA-Z\\])(sin|cos|tan|ln|log|exp)(?=\s*(?:\(|\\left\s*\(|\\mleft\s*\())/g,
+      (_, prefix: string, name: string) => prefix + '\\' + name,
+    );
+}
+
 /** MathLive и UniMERNet используют один формат. Исходная строка нужна для хранения и диагностики. */
 export async function parseMathLatex(latex: string, maxLength: number): Promise<ParsedLatex> {
   if (!latex.trim()) return { latex, code: 'empty' };
@@ -43,12 +53,7 @@ export async function parseMathLatex(latex: string, maxLength: number): Promise<
     return { latex, code: 'unavailable' };
   }
   try {
-    // MathLive может вернуть введённое с физической клавиатуры имя обычными буквами.
-    const normalized = latex.replace(
-      /(^|[^a-zA-Z\\])(sin|cos|tan|ln|log|exp)(?=\s*(?:\(|\\left\s*\(|\\mleft\s*\())/g,
-      (_, prefix: string, name: string) => prefix + '\\' + name,
-    );
-    const tree = syntax.parse(normalized);
+    const tree = syntax.parse(canonicalMathLatex(latex));
     return tree === null ? { latex, code: 'syntax' } : { latex, tree };
   } catch {
     return { latex, code: 'syntax' };

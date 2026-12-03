@@ -80,3 +80,39 @@ test('автор меняет график заблокированной КП, 
   await expect.poll(() => host.board.count('stroke')).toBe(1);
   expect((await host.board.elements())[1]?.planeId).toBe((await host.board.elements())[0]?.id);
 });
+
+test('редактор видит график из формулы автора, а вставка КП оставляет графики у оригинала', async ({ host, join }) => {
+  const guest = await join(await host.share(), 'Редактор формул');
+  await host.setRight('Редактор формул', 0, 'edit');
+  await expect(guest.page.locator('body')).not.toHaveClass(/readonly-mode/);
+  const tool = host.page.locator('#toolbar [data-tool="handwrittenMath"]');
+  if (!(await tool.isVisible())) {
+    await host.page.locator('#btn-more-tools').click();
+    await host.page.getByRole('switch', { name: 'Формулы' }).check();
+    await host.page.locator('#btn-more-tools').click();
+  }
+  await tool.click();
+  await host.page.getByRole('button', { name: /Клавиатурный ввод/ }).click();
+  await host.board.click({ x: 310, y: 380 });
+  const editor = host.page.getByRole('region', { name: 'Редактор формулы' });
+  await editor.locator('math-field').press('x');
+  await editor.getByRole('button', { name: 'Вставить' }).click();
+  await host.board.quickMenu.getByRole('button', { name: 'Построить график' }).click();
+  await expect.poll(() => guest.board.count()).toBe(2);
+  const [formula, plane] = await guest.board.elements();
+  expect(plane.graphs).toMatchObject([{ latex: 'x' }]);
+
+  await guest.board.tool('v');
+  await guest.board.click({ x: formula.x + formula.w / 2, y: formula.y + formula.h / 2 });
+  await expect.poll(async () => (await guest.board.state()).selection).toEqual([formula.id]);
+  await expect(guest.board.quickMenu.getByRole('button', { name: 'Построить график' })).toHaveCount(0);
+  await guest.page.evaluate((source) => {
+    const data = new DataTransfer();
+    data.setData('application/x-doska-elements', JSON.stringify({ elements: [source] }));
+    document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+  }, plane);
+  await expect.poll(() => host.board.count('coordinatePlane')).toBe(2);
+  const copies = (await host.board.elements()).filter((el) => el.type === 'coordinatePlane');
+  expect(copies[0].graphs).toEqual(plane.graphs);
+  expect(copies[1]).not.toHaveProperty('graphs');
+});

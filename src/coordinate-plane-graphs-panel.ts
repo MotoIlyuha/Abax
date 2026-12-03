@@ -1,21 +1,27 @@
-import { GRAPH_LIMITS, planeGraphs } from './coordinate-plane-graphs';
+import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs } from './coordinate-plane-graphs';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
 import { ICONS } from './icons';
 import { configureMathfield } from './math/field';
+import { canonicalMathLatex } from './math/expression';
+import { createHandwritingPad } from './math/handwriting-pad';
 import type { MathfieldElement } from './math/mathlive';
 import { claimMenu, closeMenu, openMenu, releaseMenu } from './menu-motion';
 import { mathPicture, setPlaneGraphPreview } from './renderer';
 import { pushHistory, replaceElements, state, uid } from './state';
+import { createTabPill } from './tab-pill';
 import type { CoordinatePlaneEl, CoordinatePlaneGraph } from './types';
 
 const MENU = 'coordinatePlaneGraphs';
-const PALETTE = ['#235ccc', '#b33468', '#147959', '#a65308', '#7047a8', '#087681'];
 type Graph = CoordinatePlaneGraph;
 interface Draft {
   original?: Graph;
   graph: Graph;
   field?: MathfieldElement;
   initialValue?: string;
+  keyboardValue?: string;
+  handwriting?: ReturnType<typeof createHandwritingPad>;
+  recognizedLatex?: string;
+  recognizedFieldValue?: string;
   revision: number;
 }
 
@@ -38,12 +44,6 @@ function button(label: string, action: () => void, icon?: string): HTMLButtonEle
   return element;
 }
 
-function withGraphs(plane: CoordinatePlaneEl, graphs: Graph[]): CoordinatePlaneEl {
-  if (graphs.length) return { ...plane, graphs };
-  const { graphs: _graphs, ...rest } = plane;
-  return rest;
-}
-
 export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean) {
   const panel = node('section', 'popup-menu coordinate-plane-menu plane-graphs-panel');
   panel.id = 'coordinate-plane-graphs';
@@ -63,6 +63,17 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
   const list = node('div', 'plane-graph-list');
   const editor = node('div', 'plane-graph-editor');
   const fieldSlot = node('div', 'plane-graph-field');
+  const inkSlot = node('div', 'plane-graph-ink');
+  inkSlot.hidden = true;
+  const modes = createTabPill({
+    tabs: [
+      { value: 'keyboard', label: 'Клавиатура' },
+      { value: 'handwriting', label: 'От руки' },
+    ],
+    value: 'keyboard',
+    label: 'Способ ввода графика',
+    onChange: changeMode,
+  });
   const status = node('p', 'plane-graph-status');
   status.setAttribute('aria-live', 'polite');
   const heading = node('h2', '', 'Графики');
@@ -138,7 +149,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
   actions.append(remove, cancel, save);
   const entry = node('div', 'plane-graph-entry');
   entry.append(fieldSlot, keyboard);
-  editor.append(entry, status, styles, actions);
+  editor.append(modes.el, inkSlot, entry, status, styles, actions);
   editor.hidden = true;
   list.append(editor);
   panel.append(title, empty, list);
@@ -164,7 +175,8 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     const below = buttonBounds.bottom - bounds.top + 6;
     const above = Math.min(buttonBounds.top - bounds.top - 6, available - margin);
     const spaceBelow = available - below - margin;
-    const useBelow = spaceBelow >= (draft ? 230 : 100) || spaceBelow >= above - margin;
+    const preferredHeight = draft?.handwriting ? 390 : draft ? 230 : 100;
+    const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
     const space = Math.max(0, useBelow ? spaceBelow : above - margin);
     panel.style.left = px(
       Math.max(
@@ -266,7 +278,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
   function commit(plane: CoordinatePlaneEl, graphs: Graph[]): void {
     pushHistory(state.board.elements);
     replaceElements(
-      state.board.elements.map((el) => (el === plane ? withGraphs(plane, graphs) : el)),
+      state.board.elements.map((el) => (el === plane ? withPlaneGraphs(plane, graphs) : el)),
       plane.id,
     );
   }
@@ -285,7 +297,9 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     clearTimeout(timer);
     save.disabled = true;
     const value = field.getValue('latex');
-    const latex = value === active.initialValue && active.original ? active.original.latex : value;
+    const unchanged = value === active.initialValue ? active.original : undefined;
+    const recognized = value === active.recognizedFieldValue ? active.recognizedLatex : undefined;
+    const latex = unchanged?.latex ?? canonicalMathLatex(recognized ?? value);
     if (!latex.trim() || field.errors.length || /\\placeholder\b/.test(latex)) {
       setPlaneGraphPreview();
       report(latex.trim() ? 'Проверьте запись формулы' : 'Введите выражение от x', !!latex.trim());
@@ -349,18 +363,78 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     report();
     save.disabled = false;
     const preview = original ? before.map((item) => (item === original ? { ...graph, visible: true } : item)) : next;
-    setPlaneGraphPreview(plane, withGraphs(plane, preview));
+    setPlaneGraphPreview(plane, withPlaneGraphs(plane, preview));
+  }
+
+  function changeMode(mode: string): void {
+    const active = draft;
+    if (!active?.field || active.original) return;
+    const field = active.field;
+    const handwriting = mode === 'handwriting';
+    if (handwriting === !!active.handwriting) return;
+    if (handwriting) {
+      active.keyboardValue = field.getValue('latex');
+      field.blur();
+      window.mathVirtualKeyboard.hide();
+      active.handwriting = createHandwritingPad({
+        onExpression(latex) {
+          if (draft !== active) return;
+          field.value = latex;
+          active.recognizedLatex = latex;
+          active.recognizedFieldValue = field.getValue('latex');
+          entry.hidden = styles.hidden = !latex;
+          if (latex) void validate(false);
+          else {
+            active.revision++;
+            clearTimeout(timer);
+            save.disabled = true;
+            setPlaneGraphPreview();
+            report();
+          }
+        },
+        onCancel() {
+          modes.setValue('keyboard');
+          changeMode('keyboard');
+        },
+        onLayout: position,
+      });
+      field.value = '';
+      inkSlot.replaceChildren(active.handwriting.el);
+      inkSlot.hidden = false;
+      entry.hidden = styles.hidden = true;
+      active.revision++;
+      clearTimeout(timer);
+      save.disabled = true;
+      setPlaneGraphPreview();
+      report();
+    } else {
+      active.handwriting?.dispose();
+      active.handwriting = undefined;
+      active.recognizedLatex = active.recognizedFieldValue = undefined;
+      inkSlot.hidden = true;
+      inkSlot.replaceChildren();
+      entry.hidden = styles.hidden = false;
+      field.value = active.keyboardValue ?? '';
+      void validate(false);
+      requestAnimationFrame(() => {
+        if (draft === active && !active.handwriting) field.focus();
+      });
+    }
+    position();
   }
 
   function finishDraft(): void {
     if (!draft) return;
     clearTimeout(timer);
+    draft.handwriting?.dispose();
     if (draft.field) {
       window.mathVirtualKeyboard.removeEventListener('geometrychange', position);
       window.mathVirtualKeyboard.hide();
     }
     draft = undefined;
     editor.hidden = true;
+    inkSlot.hidden = true;
+    inkSlot.replaceChildren();
     fieldSlot.replaceChildren();
     setPlaneGraphPreview();
     if (anchor) render();
@@ -370,16 +444,12 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     const plane = current();
     if (!plane) return;
     finishDraft();
-    const graph = original ?? {
-      id: uid(),
-      latex: '',
-      color: PALETTE[(plane.graphs?.length ?? 0) % PALETTE.length],
-      visible: true,
-      style: 'solid',
-      width: 2.4,
-    };
+    const graph = original ?? newPlaneGraph(uid(), planeGraphs(plane).length);
     const active: Draft = { original, graph, revision: 0 };
     draft = active;
+    modes.el.hidden = true;
+    modes.setValue('keyboard', { instant: true });
+    entry.hidden = styles.hidden = false;
     color.value = graph.color;
     width.value = String(graph.width);
     style.value = graph.style;
@@ -396,6 +466,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
       field.value = graph.latex;
       active.field = field;
       fieldSlot.append(field);
+      modes.el.hidden = !!original;
       active.initialValue = field.getValue('latex');
       field.addEventListener('input', () => {
         active.revision++;

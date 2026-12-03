@@ -1,7 +1,19 @@
 import limits from '../shared/coordinate-plane-graph-limits.json';
-import type { CoordinatePlaneGraph, Element } from './types';
+import type { CoordinatePlaneEl, CoordinatePlaneGraph, Element } from './types';
 
 export const GRAPH_LIMITS = limits;
+
+const PALETTE = ['#235ccc', '#b33468', '#147959', '#a65308', '#7047a8', '#087681'];
+
+export function newPlaneGraph(id: string, index: number, latex = ''): CoordinatePlaneGraph {
+  return { id, latex, color: PALETTE[index % PALETTE.length], width: 2.4, style: 'solid', visible: true };
+}
+
+export function withPlaneGraphs(plane: CoordinatePlaneEl, graphs: CoordinatePlaneGraph[]): CoordinatePlaneEl {
+  if (graphs.length) return { ...plane, graphs };
+  const { graphs: _graphs, ...rest } = plane;
+  return rest;
+}
 
 export function planeGraphs(el: Element | undefined): readonly CoordinatePlaneGraph[] {
   return el?.type === 'coordinatePlane' ? (el.graphs ?? []) : [];

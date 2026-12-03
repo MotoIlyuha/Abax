@@ -21,6 +21,7 @@ const graph: CoordinatePlaneGraph = {
 const plain = createCoordinatePlane('plane', { x: 0, y: 0, w: 360, h: 280 });
 const plane: CoordinatePlaneEl = { ...plain, locked: true, graphs: [graph] };
 const edited = { ...plane, graphs: [{ ...graph, latex: 'y=x^2', style: 'dashed' as const }] };
+const fromFormula = { ...plain, id: 'from-formula', graphs: [{ ...graph, latex: 'y=x+1' }] };
 const ink: StrokeEl = {
   id: 'ink',
   type: 'stroke',
@@ -80,13 +81,23 @@ it('REST защищает графики, разрешая правку влад
     { op: 'del', id: plane.id },
     { op: 'put', el: { ...plane, id: 'new' } },
   ] as const) {
-    const response = await call(app, 'POST', url + '/patch?invite=' + invite, patch([op, { op: 'put', el: ink }]), {
-      token: guest.token,
-    });
+    const response = await call(
+      app,
+      'POST',
+      url + '/patch?invite=' + invite,
+      { ...patch([op, { op: 'put', el: ink }]), ...caps },
+      { token: guest.token },
+    );
     expect(response.status).toBe(200);
     expect(response.body.refused).toEqual([op.op === 'del' ? op.id : op.el.id]);
   }
   expect((await get()).body.project.pages[0].elements).toMatchObject([edited, ink]);
+  expect((await call(app, 'PUT', url, { project, ...caps }, { token: guest.token })).status).toBe(409);
+  expect(
+    (await call(app, 'POST', url + '/patch', { ...patch([{ op: 'put', el: fromFormula }]), ...caps }, { token })).body
+      .refused,
+  ).toEqual([]);
+  expect((await get()).body.project.pages[0].elements).toContainEqual(fromFormula);
 });
 
 class Socket implements RoomSocket {
@@ -134,7 +145,23 @@ it.each([
   expect(guest.last('patch')?.ops).toContainEqual({ op: 'put', el: edited });
   expect(owner.last('patch')?.ops).toMatchObject([{ op: 'put', el: ink }]);
   const pages = [{ ...project.pages[0], elements: [ink] }, project.pages[1]];
-  guest.recv({ t: 'project', project: { ...project, pages } });
+  guest.recv(patch([{ op: 'put', el: fromFormula }]));
+  expect(guest.last('patch')?.by).toBe(-1);
+  guest.recv({
+    t: 'project',
+    project: {
+      ...project,
+      pages: [
+        { ...pages[0], elements: [ink, fromFormula] },
+        pages[1],
+        { ...pages[1], id: 'guest-new-page', elements: [fromFormula] },
+      ],
+    },
+  });
+  expect(guest.last('project')?.by).toBe(-1);
   expect(guest.last('project')?.project.pages[0].elements).toMatchObject([edited, ink]);
   expect(owner.last('project')?.project.pages[0].elements).toMatchObject([edited, ink]);
+  expect(owner.last('project')?.project.pages).toHaveLength(pages.length);
+  owner.recv(patch([{ op: 'put', el: fromFormula }]));
+  expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: fromFormula }]);
 });

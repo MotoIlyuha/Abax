@@ -18,6 +18,7 @@ import { MAX_MATH_POINTS, MAX_MATH_STROKES, inkBounds, mathInkPoint } from './da
 import { mathFrame, mathLayer } from './layer';
 import { createMathRecognition, type MathPreview } from './recognition';
 import type { ModelStatus } from './local-model';
+import { createMathModelPrompt } from './model-prompt';
 import type { MathPicture } from './typeset';
 
 interface InputOptions {
@@ -127,34 +128,20 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   drawingTools.append(pen, eraser);
   frameTools.append(historyTools, drawingTools);
   const wrap = canvas.parentElement!;
-  const setup = document.createElement('section');
-  setup.className = 'math-model-popup';
-  setup.setAttribute('role', 'dialog');
-  setup.setAttribute('aria-labelledby', 'math-model-title');
-  setup.setAttribute('aria-describedby', 'math-model-storage');
-  setup.hidden = true;
-  const title = document.createElement('h2');
-  title.id = 'math-model-title';
-  title.textContent = 'Рукописные формулы используют локальную модель для распознавания. Скачать модель?';
-  const storage = document.createElement('p');
-  storage.id = 'math-model-storage';
-  const desktop = !!(window as Window & { doskaAPI?: { mathModelStatus?: unknown } }).doskaAPI?.mathModelStatus;
-  storage.textContent =
-    'Модель будет скачана один раз и будет храниться ' +
-    (desktop ? 'в папке данных Abax (Doska/math-model).' : 'в локальном хранилище браузера (IndexedDB).');
-  const setupStatus = document.createElement('p');
-  setupStatus.setAttribute('role', 'status');
-  const setupActions = document.createElement('div');
-  setupActions.className = 'math-input-actions';
-  const download = button('Скачать', () => void startModel(true));
-  download.className = 'math-convert';
-  const setupCancel = button('Отмена', () => cancelTool());
-  const stop = button('Отменить загрузку', () => {
-    modelModule?.cancelModel();
-    cancelTool();
+  const modelPrompt = createMathModelPrompt({
+    download: () => void startModel(true),
+    close: () => cancelTool(),
+    stop: () => {
+      modelModule?.cancelModel();
+      cancelTool();
+    },
   });
-  setupActions.append(download, setupCancel, stop);
-  setup.append(title, storage, setupStatus, setupActions);
+  const { setup, title, storage } = modelPrompt;
+  title.id = 'math-model-title';
+  storage.id = 'math-model-storage';
+  setup.setAttribute('role', 'dialog');
+  setup.setAttribute('aria-labelledby', title.id);
+  setup.setAttribute('aria-describedby', storage.id);
   wrap.append(panel, frameTools, setup);
 
   const activeTool = () =>
@@ -216,25 +203,7 @@ function createMathInput(canvas: HTMLCanvasElement, options: InputOptions) {
   }
 
   function refreshSetup() {
-    const phase = model.phase;
-    const busy = phase === 'downloading' || phase === 'initializing';
-    setup.hidden = !activeTool() || (phase !== 'missing' && phase !== 'error' && !busy);
-    if (setup.hidden) return;
-    const text =
-      phase === 'downloading'
-        ? model.progress === undefined
-          ? 'Загрузка модели…'
-          : 'Загрузка модели: ' + Math.floor(model.progress * 100) + '%'
-        : phase === 'initializing'
-          ? 'Запуск модели…'
-          : phase === 'error'
-            ? (model.message ?? 'Не удалось подготовить модель распознавания.')
-            : '';
-    if (setupStatus.textContent !== text) setupStatus.textContent = text;
-    setupStatus.hidden = !text;
-    download.hidden = phase !== 'missing' && phase !== 'error';
-    setupCancel.hidden = busy;
-    stop.hidden = !busy;
+    modelPrompt.sync(model, activeTool());
     positionSetup();
   }
 

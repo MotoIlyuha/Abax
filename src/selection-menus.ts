@@ -1,4 +1,5 @@
 import { fromPlane } from './coordinate-plane-content';
+import { graphFromFormula } from './coordinate-plane-formula';
 import { loadCustomColors, saveCustomColors, persistStyle } from './board-preferences';
 import { BOARD_FONTS, fontFamily } from './text-layout-style';
 import { createSpringSelect, type SpringSelect } from './spring-select';
@@ -52,6 +53,7 @@ import {
   opacityField,
   OPACITY_MIN,
   canCopyCurrentBoard,
+  canManagePlaneGraphs,
 } from './state';
 import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { RichTextEditor } from './rich-text-editor';
@@ -2778,6 +2780,43 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     return menu;
   }
 
+  function mathGraphControl(el: MathEl, open: boolean): HTMLElement {
+    const control = document.createElement('div');
+    control.className = 'qm-math-graph';
+    const build = document.createElement('button');
+    build.type = 'button';
+    build.className = 'qm-btn';
+    build.title = 'Построить график';
+    build.setAttribute('aria-label', build.title);
+    build.innerHTML = ICONS.graph;
+    const menu = document.createElement('details');
+    menu.className = 'qm-math-copy';
+    menu.dataset.graphFor = el.id;
+    menu.open = open;
+    const label = document.createElement('summary');
+    label.className = 'qm-btn qm-math-graph-more';
+    label.title = 'Действия с графиком';
+    label.setAttribute('aria-label', label.title);
+    label.innerHTML = ICONS.chevronDown;
+    const list = document.createElement('div');
+    list.className = 'qm-math-formats';
+    const existing = document.createElement('button');
+    existing.type = 'button';
+    existing.textContent = 'Добавить на существующую координатную плоскость';
+    existing.addEventListener('click', () => {
+      menu.open = false;
+      graphFromFormula(el, 'existing');
+    });
+    build.addEventListener('click', () => {
+      menu.open = false;
+      graphFromFormula(el, 'new');
+    });
+    list.append(existing);
+    menu.append(label, list);
+    control.append(build, menu);
+    return control;
+  }
+
   function mathCopyMenu(el: MathEl): HTMLDetailsElement {
     const menu = document.createElement('details');
     menu.className = 'qm-math-copy';
@@ -2839,7 +2878,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       layerPanelSelection = selectionKey;
     }
     qm.hidden = false;
-    const previousCopyMenu = qm.querySelector<HTMLDetailsElement>('.qm-math-copy[open]');
+    const previousCopyMenu = qm.querySelector<HTMLDetailsElement>('.qm-math-copy[data-element-id][open]');
+    const previousGraphMenu = qm.querySelector<HTMLDetailsElement>('[data-graph-for][open]');
     qm.textContent = '';
     const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
     if (formula && canCopyCurrentBoard()) {
@@ -2929,6 +2969,9 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       if (canTouchElement(formula)) {
         qm.append(fontSizeControl(tp));
         qm.append(mathEditMenu(formula));
+      }
+      if (canManagePlaneGraphs() && canTouchElement(formula)) {
+        qm.append(mathGraphControl(formula, previousGraphMenu?.dataset.graphFor === formula.id));
       }
     } else if (tp && (textTargets().length > 0 || editingNewText() || editing?.target === 'stikyNote')) {
       if (editing?.target !== 'stikyNote' && !(selEls.length > 0 && selEls.every((e) => e.type === 'stikyNote')))
