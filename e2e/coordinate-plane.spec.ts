@@ -116,10 +116,9 @@ test('настройки, локальные жесты и экспорт пер
   await setNumber(menu, 'Толщина осей', '2');
   await setNumber(menu, 'Непрозрачность, %', '45');
   await menu.getByLabel('Цвет фона КП').fill('#192a3c');
-  await menu.getByRole('button', { name: 'Заблокировать', exact: true }).click();
-  await expect(menu.getByRole('button', { name: 'Сбросить' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+  await page.getByRole('button', { name: 'Заблокировать', exact: true }).click();
   const [locked] = await planes(board);
   expect(locked).toMatchObject({
     locked: true,
@@ -143,10 +142,7 @@ test('настройки, локальные жесты и экспорт пер
   ]);
   await page.keyboard.press('Delete');
   expect((await planes(board))[0]).toEqual(locked);
-  await controls(page).click();
-  await menu.getByRole('button', { name: 'Разблокировать' }).click();
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
+  await page.getByRole('button', { name: 'Разблокировать' }).click();
 
   await board.tool('p');
   const before = (await planes(board))[0];
@@ -187,6 +183,7 @@ test('настройки, локальные жесты и экспорт пер
   expect(await board.count('stroke')).toBe(1);
   const ink = (await board.elements()).find((el) => el.type === 'stroke');
   expect(ink?.baseId ?? null).toBeNull();
+  expect(ink?.planeId).toBe(panned.id);
 
   await page.locator('#btn-more-tools').click();
   await toggle.uncheck();
@@ -233,6 +230,7 @@ test('настройки, локальные жесты и экспорт пер
   expect((await planes(board))[0]).toEqual(panned);
   if (await page.locator('#side-panel').isVisible()) await page.locator('#side-panel-close').click();
 
+  await board.move({ x: panned.x + 120, y: panned.y + 90 });
   await controls(page).click();
   await settings(page).getByRole('button', { name: 'Сбросить', exact: true }).click();
   expect((await planes(board))[0].settings).toEqual(original.settings);
@@ -280,6 +278,110 @@ test('фон страницы, группировка, слои и копиро�
   expect(copied[0].groupId).toBe(copied[1].groupId);
   expect(copied[0].groupId).not.toBe(grouped[0].groupId);
   expect((await board.state()).project.pages.map((item) => item.count)).toEqual([2, 2]);
+});
+
+test('ЦТ меняет только рамку, а шестерёнка появляется при наведении', async ({ page }) => {
+  const board = await openBoard(page);
+  await tool(page).click();
+  await board.click({ x: 470, y: 440 });
+  const [plane] = await planes(board);
+  await board.quickMenu.locator('[data-ctx="style"]').click();
+  const style = page.locator('.ctx-panel[data-kind="style"]');
+  await style.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]').click();
+  const track = (await style.locator('.qs-track').boundingBox())!;
+  await page.mouse.click(track.x + track.width - 1, track.y + track.height / 2);
+  expect((await planes(board))[0]).toMatchObject({ color: '#ff6464', settings: plane.settings });
+  expect((await planes(board))[0].width).toBeGreaterThan(13);
+  await style.getByRole('button', { name: 'Убрать рамку' }).click();
+  expect((await planes(board))[0]).toEqual(plane);
+  await board.click({ x: 950, y: 660 });
+  await expect(controls(page)).toHaveCSS('pointer-events', 'none');
+  await board.move({ x: 470, y: 440 });
+  await expect(controls(page)).toHaveCSS('pointer-events', 'auto');
+  await controls(page).click();
+  const menu = settings(page);
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(async () => (await menu.boundingBox())!.x > (await controls(page).boundingBox())!.x + 32)
+    .toBe(true);
+});
+
+test('штрих и фигура сохраняют принадлежность, а рамка горит до конца рисования', async ({ page }) => {
+  const board = await openBoard(page);
+  await tool(page).click();
+  await board.click({ x: 560, y: 400 });
+  const [plane] = await planes(board);
+  await board.tool('p');
+  await page.evaluate(() => {
+    const canvas = document.getElementById('board') as HTMLCanvasElement;
+    const ctx = canvas.getContext('2d')!;
+    const original = ctx.strokeRect.bind(ctx);
+    ctx.strokeRect = (x, y, w, h) => {
+      if (ctx.strokeStyle === '#3273f5' && ctx.getLineDash().length === 0 && w === 360 && h === 280) {
+        canvas.dataset.planeOutline = String(Number(canvas.dataset.planeOutline ?? '0') + 1);
+      }
+      original(x, y, w, h);
+    };
+  });
+  await board.move({ x: 560, y: 400 });
+  await page.mouse.down();
+  await board.move({ x: 820, y: 400 }, 6);
+  await expect(board.canvas).toHaveAttribute('data-plane-outline', /[1-9]/);
+  await page.mouse.up();
+  await board.drag([
+    { x: 820, y: 450 },
+    { x: 575, y: 450 },
+  ]);
+  await board.tool('r');
+  await board.drag([
+    { x: 450, y: 320 },
+    { x: 520, y: 380 },
+  ]);
+  const initial = await board.elements();
+  expect(initial.map((el) => el.planeId ?? null)).toEqual([null, plane.id, null, plane.id]);
+  const pen = initial[1];
+  expect(pen.pts.at(-1).x).toBeGreaterThan(plane.w / 2 / plane.settings.scaleX);
+
+  const inkAt = (x: number, y: number) =>
+    board.canvas.evaluate(
+      (el: HTMLCanvasElement, point) => {
+        const data = el
+          .getContext('2d')!
+          .getImageData(point.x * devicePixelRatio, point.y * devicePixelRatio, 1, 1).data;
+        return data[0] < 80 && data[1] < 100 && data[2] < 120;
+      },
+      { x, y },
+    );
+  const outside = await board.screen({ x: 780, y: 400 });
+  expect(await inkAt(outside.x, outside.y)).toBe(false);
+  await board.click({ x: 670, y: 500 });
+  await board.drag([
+    { x: 740, y: 540 },
+    { x: 810, y: 540 },
+  ]);
+  await expect.poll(() => inkAt(outside.x, outside.y)).toBe(true);
+  expect((await board.elements())[1]).toEqual(pen);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => inkAt(outside.x, outside.y)).toBe(false);
+
+  await board.click({ x: 670, y: 500 });
+  await page.keyboard.press('Control+d');
+  const duplicated = await board.elements();
+  const copy = duplicated.find((el) => el.type === 'coordinatePlane' && el.id !== plane.id)!;
+  expect(duplicated.filter((el) => el.planeId === copy.id).map((el) => el.type)).toEqual(['stroke', 'shape']);
+  await page.keyboard.press('Delete');
+  expect((await board.elements()).filter((el) => el.planeId === copy.id)).toHaveLength(0);
+  await page.keyboard.press('Control+z');
+  expect(await board.elements()).toEqual(duplicated);
+
+  await board.tool('p');
+  await board.move({ x: 420, y: 465 });
+  await page.mouse.down();
+  await board.move({ x: 530, y: 500 }, 12);
+  await expect
+    .poll(async () => (await board.elements()).at(-1))
+    .toMatchObject({ type: 'shape', shape: 'line', planeId: copy.id });
+  await page.mouse.up();
 });
 
 test.describe('сенсорный экран', () => {

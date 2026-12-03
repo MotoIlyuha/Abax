@@ -10,6 +10,7 @@ type Frame = Pick<CoordinatePlaneEl, 'x' | 'y' | 'w' | 'h'>;
 type CoordinateTransform = Pick<CoordinatePlaneEl, 'x' | 'y' | 'settings'>;
 
 export const PLANE_CLICK_SIZE = { w: 360, h: 280 };
+export const PLANE_BACKGROUND = '#ffffff';
 export const PLANE_LIMITS = limits;
 
 function within(value: unknown, [min, max]: number[]): value is number {
@@ -63,7 +64,7 @@ export function defaultPlaneSettings({ w, h }: Pick<Frame, 'w' | 'h'>): Coordina
     gridColor: null,
     gridWidth: 0.8,
     gridOpacity: 0.6,
-    backgroundColor: null,
+    backgroundColor: PLANE_BACKGROUND,
   };
 }
 

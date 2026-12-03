@@ -7,18 +7,38 @@ test('гость видит КП и полученные настройки, а 
   await host.page.locator('#btn-more-tools').click();
   await tool.click();
   await host.board.click({ x: 620, y: 430 });
+  await host.board.tool('p');
+  await host.board.drag([
+    { x: 515, y: 385 },
+    { x: 550, y: 401 },
+  ]);
   const guest = await join(await host.share(), 'Редактор КП');
   await expect.poll(() => guest.board.count('coordinatePlane')).toBe(1);
+  await expect.poll(() => guest.board.count('stroke')).toBe(1);
   await expect(guest.page.locator('body')).toHaveClass(/readonly-mode/);
   await expect(guest.page.locator('.plane-trigger')).toHaveCount(0);
   await host.setRight('Редактор КП', 0, 'edit');
   await expect(guest.page.locator('body')).not.toHaveClass(/readonly-mode/);
+  await guest.board.move({ x: 620, y: 430 });
   await guest.page.locator('.plane-trigger').click();
   const menu = guest.page.getByRole('dialog', { name: 'Настройки координатной плоскости' });
   const scale = menu.getByRole('spinbutton', { name: 'Масштаб X' });
   await scale.fill('55');
   await scale.press('Enter');
   await expect.poll(async () => (await host.board.elements())[0]?.settings).toMatchObject({ scaleX: 55, scaleY: 55 });
+  expect((await guest.board.elements())[1]).toEqual((await host.board.elements())[1]);
+  await guest.page.keyboard.press('Escape');
+  await guest.board.move({ x: 585, y: 440 });
+  await guest.page.getByRole('button', { name: 'Заблокировать', exact: true }).click();
+  await expect.poll(async () => (await host.board.elements())[0].locked).toBe(true);
+  await guest.board.tool('p');
+  await guest.board.drag([
+    { x: 590, y: 440 },
+    { x: 640, y: 465 },
+  ]);
+  await expect.poll(() => host.board.count('stroke')).toBe(2);
+  const [plane, , guestStroke] = await host.board.elements();
+  expect(guestStroke.planeId).toBe(plane.id);
   await host.setRight('Редактор КП', 0, 'view');
   await expect(menu).toBeHidden();
   await expect(guest.page.locator('.plane-trigger')).toHaveCount(0);

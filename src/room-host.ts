@@ -159,6 +159,7 @@ interface Client {
   patches: boolean;
   mathElements?: boolean;
   coordinatePlanes?: boolean;
+  coordinatePlaneContent?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -803,6 +804,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
         info.patches = m.patches === true;
         info.mathElements = m.mathElements === true;
         info.coordinatePlanes = m.coordinatePlanes === true;
+        info.coordinatePlaneContent = m.coordinatePlaneContent === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -894,7 +896,8 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
 
   function acceptProject(info: Client, project: Project): void {
     if (room.project?.pages.some(page => page.elements.some(el =>
-      (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)))) {
+      (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
+      || ('planeId' in el && el.planeId && !info.coordinatePlaneContent)))) {
       sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
       return;
     }
@@ -1095,6 +1098,10 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     if (!project || !project.pages.some(p => p.id === patch.pageId)) return false;
     if (info && room.userPageRight(info.uid, patch.pageId) !== 'edit') return false;
     const page = project.pages.find(p => p.id === patch.pageId)!;
+    if (info && !info.coordinatePlaneContent && page.elements.some(el => 'planeId' in el && el.planeId)) {
+      sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
+      return false;
+    }
     const ops: ElementOp[] = [];
     for (const op of patch.ops) {
       if (op.op !== 'put') { ops.push(op); continue; }

@@ -69,7 +69,7 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
   table: { req: { x: isNum, y: isNum }, opt: { radius: v => isNum(v) && v >= 0, locked: isBool } },
   stroke: {
     req: { tool: v => v === 'pen' || v === 'highlighter', color: isStr, width: isNum },
-    opt: { opacity: isNum, baseId: baseIdCheck },
+    opt: { opacity: isNum, baseId: baseIdCheck, planeId: isStr },
   },
   shape: {
     req: { shape: v => SHAPES.includes(v as string), x: isNum, y: isNum, w: isNum, h: isNum, color: isStr, width: isNum },
@@ -175,8 +175,10 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     // У плоскости сохраняются параметры, из которых Canvas восстанавливает изображение.
     for (const key of Object.keys(out)) {
       if (!Object.hasOwn(frame, key) && !Object.hasOwn(COMMON_OPTIONAL, key)
-        && !['id', 'type', 'settings', 'locked', 'reactions'].includes(key)) delete out[key];
+        && !['id', 'type', 'settings', 'locked', 'reactions', 'color', 'width'].includes(key)) delete out[key];
     }
+    if ('color' in out && (!isStr(out.color) || !/^#[\da-f]{6}$/i.test(out.color))) delete out.color;
+    if ('width' in out && (!isNum(out.width) || out.width < 0.25 || out.width > 100)) delete out.width;
     out.settings = settings;
   }
   if (raw.type === 'table') {
@@ -218,6 +220,11 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     const reactions = sanitizeReactions(out.reactions);
     if (reactions) out.reactions = reactions;
     else delete out.reactions;
+  }
+  if ((raw.type === 'stroke' || raw.type === 'shape' || raw.type === 'poly') && 'planeId' in raw) {
+    if (!isStr(raw.planeId) || !raw.planeId || raw.planeId.length > 128 || raw.planeId === raw.id) return null;
+    if (raw.type === 'stroke') out.baseId = null;
+    if (raw.type === 'shape') delete out.rot;
   }
   return out as unknown as Element;
 }

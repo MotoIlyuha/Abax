@@ -6,6 +6,7 @@ const tasks = require('./room-tasks.cjs');
 
 const isTask = el => !!el && el.type === 'task';
 const isElementLocked = el => (el?.type === 'table' || el?.type === 'coordinatePlane') && el.locked === true;
+const planeId = el => (el.type === 'stroke' || el.type === 'shape' || el.type === 'poly') && el.planeId ? el.planeId : undefined;
 
 /** Структурное равенство (ключи со значением undefined — всё равно что отсутствующие), как same в src/delta.ts. */
 function same(a, b) {
@@ -33,6 +34,7 @@ const isForeign = (el, who) => !who.privileged && el.by !== (who.principal || un
 
 /** Элемент от участника поверх известного хабу; null — правка отклонена (зеркало guardElementPut). */
 function guardElementPut(known, incoming, who) {
+  if (known && planeId(known) !== planeId(incoming)) return null;
   if (isElementLocked(known)) {
     if (incoming.type !== known.type || !same({ ...known, locked: undefined }, { ...incoming, locked: undefined, by: known.by })) return null;
   }
@@ -80,7 +82,8 @@ function guardPatch(known, patch, who) {
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
-      if (k && (isElementLocked(k) || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
+      const protectedChildren = k?.type === 'coordinatePlane' && guarded && known.elements.some(el => planeId(el) === k.id && isForeign(el, who));
+      if (k && (isElementLocked(k) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;

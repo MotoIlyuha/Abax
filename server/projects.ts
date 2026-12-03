@@ -261,7 +261,7 @@ export function registerProjectRoutes(router: Router): void {
     const user = requireUser(ctx);
     const app = ctx.app;
     const id = ctx.params.id;
-    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown; coordinatePlanes?: unknown } | undefined;
+    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown; coordinatePlanes?: unknown; coordinatePlaneContent?: unknown } | undefined;
     const parsed = parseProject(body?.project);
     if (!parsed) throw new HttpError(400, 'bad-project');
     if (parsed.id !== id) throw new HttpError(400, 'id-mismatch');
@@ -277,6 +277,9 @@ export function registerProjectRoutes(router: Router): void {
       throw new HttpError(409, 'math-client-outdated');
     }
     if (body?.coordinatePlanes !== true && stored?.pages.some(page => page.elements.some(el => el.type === 'coordinatePlane'))) {
+      throw new HttpError(409, 'coordinate-plane-client-outdated');
+    }
+    if (body?.coordinatePlaneContent !== true && stored?.pages.some(page => page.elements.some(el => 'planeId' in el && el.planeId))) {
       throw new HttpError(409, 'coordinate-plane-client-outdated');
     }
     // настоящий офлайн-конфликт (SPEC_NIGHT5 §2.4): клиент правил старую версию, а содержимое автора на сервере

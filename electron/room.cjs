@@ -719,6 +719,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         info.patches = m.patches === true;
         info.mathElements = m.mathElements === true;
         info.coordinatePlanes = m.coordinatePlanes === true;
+        info.coordinatePlaneContent = m.coordinatePlaneContent === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -759,7 +760,8 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (m.t === 'follow-host') { acceptFollowHost(info, m); return; }
       if (m.t === 'project' && validProject(m.project)) {
         if (room.project?.pages.some(page => page.elements.some(el =>
-          (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)))) {
+          (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
+          || (el.planeId && !info.coordinatePlaneContent)))) {
           sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
           return;
         }
@@ -844,6 +846,10 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
     if (!project || !project.pages.some(p => p.id === patch.pageId)) return false;
     if (info && room.userPageRight(info.uid, patch.pageId) !== 'edit') return false;
     const page = project.pages.find(p => p.id === patch.pageId);
+    if (info && !info.coordinatePlaneContent && page.elements.some(el => el.planeId)) {
+      sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
+      return false;
+    }
     // задания, авторы элементов и (при защите) чужие элементы — решает хаб (зеркало acceptPatch)
     const { patch: allowed, refused } = guard.guardPatch(page, patch, whoOf(info));
     const anyRefused = refused.ids.length > 0 || refused.order || refused.page;

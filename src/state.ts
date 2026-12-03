@@ -15,8 +15,10 @@ import { limitsEnforced } from './plan';
 import { hasUnresolvedComments, preserveLiveFields, syncCommentsWithMovedElements } from './comments';
 import { describeChange } from './history-diff';
 import { isElementLocked } from './element-lock';
+import { intoPlane, isPlaneContent, planeById, withPlaneContents } from './coordinate-plane-content';
 
 export interface LiveStroke {
+  planeId?: string;
   tool: 'pen' | 'highlighter';
   color: string;
   width: number;
@@ -32,6 +34,7 @@ interface LiveBounds {
 }
 
 export interface LiveShape extends LiveBounds {
+  planeId?: string;
   shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
   color: string;
   width: number;
@@ -102,10 +105,11 @@ export interface AppState {
   /** Временный порядок слоёв только для отрисовки, без изменения проекта. */
   layerPreview: Element[] | null;
   liveStroke: LiveStroke | null;
+  drawingPlaneId: string | null;
   liveShape: LiveShape | null;
   liveSolid: LiveSolid | null;
   liveCoordinatePlane: LiveBounds | null;
-  livePoly: { pts: Pt[]; cursor: Pt | null } | null;
+  livePoly: { planeId?: string; pts: Pt[]; cursor: Pt | null } | null;
   liveStikyNote: LiveStikyNote | null;
   /** Текст, липкий стикер или надпись фигуры в процессе ввода (для окна демонстрации: в основном окне его показывает редактор). */
   liveText: TextEl | StikyNoteEl | ShapeEl | null;
@@ -195,6 +199,7 @@ export const state: AppState = {
   attachmentPreview: null,
   layerPreview: null,
   liveStroke: null,
+  drawingPlaneId: null,
   liveShape: null,
   liveSolid: null,
   liveCoordinatePlane: null,
@@ -428,10 +433,11 @@ export function confirmElementDeletion(ids: ReadonlySet<string>): boolean {
 }
 
 export function deleteSelected(): boolean {
+  const ids = withPlaneContents(state.selection, state.board.elements);
   if (state.selection.size === 0 || selectedElements().some(isElementLocked) ||
-      !confirmElementDeletion(state.selection)) return false;
+      state.board.elements.some(el => ids.has(el.id) && !canTouchElement(el)) || !confirmElementDeletion(ids)) return false;
   pushHistory(state.board.elements);
-  replaceElements(state.board.elements.filter(e => !state.selection.has(e.id)));
+  replaceElements(state.board.elements.filter(e => !ids.has(e.id)));
   state.selection = new Set();
   update();
   return true;
@@ -452,28 +458,36 @@ export function insertCopies(els: Element[], dx: number, dy: number): Element[] 
   const gids = new Map<string, string>();
   const ids = new Map(els.map(el => [el.id, uid()]));
   const copies = els.map(el => {
-    const copy = { ...translateElement(structuredClone(el), dx, dy), id: ids.get(el.id)! };
+    const copy = { ...structuredClone(el), id: ids.get(el.id)! };
+    let translated = copy;
+    if (isPlaneContent(copy)) {
+      const parent = ids.get(copy.planeId);
+      const plane = planeById(state.board.elements, copy.planeId);
+      if (parent) copy.planeId = parent;
+      else if (plane) translated = translateElement(copy, dx / plane.settings.scaleX, dy / plane.settings.scaleY);
+    } else translated = translateElement(copy, dx, dy);
     if (copy.groupId) {
       if (!gids.has(copy.groupId)) gids.set(copy.groupId, uid());
       copy.groupId = gids.get(copy.groupId)!;
     }
     // копия задания — новое задание: без попыток, ввода ученика и пометки «сложное»
     if (copy.type === 'task') {
-      const { attempts: _a, studentDraft: _d, markedHard: _h, ...fresh } = copy;
+      const { attempts: _a, studentDraft: _d, markedHard: _h, ...fresh } = translated as typeof copy;
       return rebindAttachment({ ...fresh, taskId: uid() } as Element, ids);
     }
-    return rebindAttachment(copy, ids);
+    return rebindAttachment(copy.groupId ? { ...translated, groupId: copy.groupId } : translated, ids);
   });
   pushHistory(state.board.elements);
   replaceElements([...state.board.elements, ...copies]);
-  setSelection(copies.map(c => c.id));
+  setSelection(copies.filter(c => !isPlaneContent(c) || !copies.some(parent => parent.id === c.planeId)).map(c => c.id));
   return copies;
 }
 
 /** Дублирует выделенное со сдвигом; выделение переходит на копии. false — копирование запрещено или нечего дублировать. */
 export function duplicateSelected(dx: number, dy: number): boolean {
   if (!canCopyCurrentBoard()) return false;
-  return insertCopies(selectedElements(), dx, dy).length > 0;
+  const ids = withPlaneContents(state.selection, state.board.elements);
+  return insertCopies(state.board.elements.filter(el => ids.has(el.id)), dx, dy).length > 0;
 }
 
 // ----- Защита от копирования и клонирования -----
@@ -581,8 +595,9 @@ export function setSelection(ids: string[]): void {
 
 /** Элементы с цветом: всё, кроме липких стикеров и картинок без рамки. */
 function inkOf(e: Element): { color: string; width?: number; opacity?: number } | null {
-  if (e.type === 'reactionStamp' || e.type === 'coordinatePlane') return null;
+  if (e.type === 'reactionStamp') return null;
   if (e.type === 'table' || e.type === 'stikyNote' || e.type === 'task') return null;
+  if (e.type === 'coordinatePlane') return imageFrame(e);
   if (e.type === 'image') return imageFrame(e) ? { color: e.color!, width: e.width, opacity: e.opacity } : null;
   return e;
 }
@@ -638,6 +653,7 @@ export function setTool(tool: ToolId): void {
   if (tool === 'pen' || tool === 'highlighter' || tool === 'handwrittenMath') state.selection = new Set();
   if (kindChanged) state.style = { ...activePreset() };
   state.liveStroke = null;
+  state.drawingPlaneId = null;
   state.liveShape = null;
   state.liveSolid = null;
   state.liveCoordinatePlane = null;
@@ -678,7 +694,13 @@ function applyTextLayout<T extends TextLayoutStyle>(el: T, patch: TextLayoutStyl
 
 /** Элемент с применённым стилем; тот же объект — если к нему ничего не относится. */
 function styledElement(el: Element, p: StylePatch): Element {
-  if (el.type === 'reactionStamp' || el.type === 'coordinatePlane') return el;
+  if (el.type === 'reactionStamp') return el;
+  if (el.type === 'coordinatePlane') {
+    if (el.locked || (p.width === undefined && p.color === undefined)) return el;
+    const color = p.color ?? el.color ?? state.style.color;
+    if (!/^#[\da-f]{6}$/i.test(color)) return el;
+    return { ...el, color, width: Math.min(100, Math.max(0.25, p.width ?? el.width ?? state.style.width)) };
+  }
   if (el.type === 'task') return el;
   if (el.type === 'stikyNote') {
     if (p.align === undefined && p.valign === undefined && !('font' in p || 'vertical' in p || 'list' in p)) return el;
@@ -777,15 +799,15 @@ export function colorElement(id: string, color: string, fill: boolean): void {
 
 /** Убирает рамку у выделенных картинок (запись в историю). */
 export function removeImageFrames(): void {
-  const framed = (e: Element) => state.selection.has(e.id) && e.type === 'image' && e.color !== undefined;
+  const framed = (e: Element) => state.selection.has(e.id) && (e.type === 'image' || (e.type === 'coordinatePlane' && !e.locked)) && e.color !== undefined;
   if (!state.board.elements.some(framed)) return;
   pushHistory(state.board.elements);
   replaceElements(state.board.elements.map(el => {
-    if (!framed(el) || el.type !== 'image') return el;
+    if (!framed(el) || (el.type !== 'image' && el.type !== 'coordinatePlane')) return el;
     const copy = { ...el };
     delete copy.color;
     delete copy.width;
-    delete copy.opacity;
+    if (copy.type === 'image') delete copy.opacity;
     return copy;
   }));
 }
@@ -848,8 +870,8 @@ export function setSettings(patch: Partial<BoardSettings>): void {
 
 // ----- Живой штрих -----
 
-export function beginStroke(tool: 'pen' | 'highlighter', pt: Pt): void {
-  state.liveStroke = { tool, color: state.style.color, width: state.style.width, ...opacityField(state.style.opacity), pts: [pt] };
+export function beginStroke(tool: 'pen' | 'highlighter', pt: Pt, planeId?: string): void {
+  state.liveStroke = { tool, planeId, color: state.style.color, width: state.style.width, ...opacityField(state.style.opacity), pts: [pt] };
   update();
 }
 
@@ -877,7 +899,9 @@ export function endStroke(): void {
   state.liveStroke = null;
   if (!ls || ls.pts.length === 0) { update(); return; }
   const base = ls.tool === 'highlighter' ? ls.width * 3.2 : ls.width;
-  addElement({ id: uid(), type: 'stroke', tool: ls.tool, color: ls.color, width: base, ...opacityField(ls.opacity), pts: ls.pts });
+  const plane = planeById(state.board.elements, ls.planeId);
+  if (ls.planeId && !plane) { update(); return; }
+  addElement(intoPlane({ id: uid(), type: 'stroke', tool: ls.tool, color: ls.color, width: base, ...opacityField(ls.opacity), pts: ls.pts }, plane));
 }
 
 /** Завершает построение ломаной (closed=true замыкает контур); готовая ломаная сразу выделена. */
@@ -891,7 +915,9 @@ export function commitPoly(closed: boolean): void {
   const min = closed ? 3 : 2;
   if (pts.length < min) { update(); return; }
   const el: Element = { id: uid(), type: 'poly', closed, color: state.style.color, width: state.style.width * 1.1, ...opacityField(state.style.opacity), pts };
-  addElement(el);
+  const plane = planeById(state.board.elements, lp.planeId);
+  if (lp.planeId && !plane) { update(); return; }
+  addElement(intoPlane(el, plane));
   if (stickyTool() === state.tool) { update(); return; } // массовое добавление: инструмент остаётся
   selectInserted(el.id);
 }

@@ -1,6 +1,7 @@
 import { applyTableEdit } from './tables/sync';
 import { sanitizeElement } from './file';
 import { isElementLocked } from './element-lock';
+import { isPlaneContent } from './coordinate-plane-content';
 import type { Element, Page, TaskEl } from './types';
 import { same, type BoardPatch, type ElementOp } from './delta';
 import { mergeGuestTask, mergeHostTask } from './task-element';
@@ -55,6 +56,7 @@ export function isForeign(el: Element, who: GuardWho): boolean {
  * чужой элемент не меняется; автор известного элемента не меняется никогда.
  */
 export function guardElementPut(known: Element | undefined, incoming: Element, who: GuardWho): Element | null {
+  if (known && (isPlaneContent(known) ? known.planeId : undefined) !== (isPlaneContent(incoming) ? incoming.planeId : undefined)) return null;
   if (isElementLocked(known)) {
     if (incoming.type !== known.type || !same({ ...known, locked: undefined }, { ...incoming, locked: undefined, by: known.by })) return null;
   }
@@ -110,7 +112,9 @@ export function guardPatch(known: Page, patch: BoardPatch, who: GuardWho): Guard
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
-      if (k && (isElementLocked(k) || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
+      const protectedChildren = k?.type === 'coordinatePlane' && guarded && known.elements.some(el =>
+        isPlaneContent(el) && el.planeId === k.id && isForeign(el, who));
+      if (k && (isElementLocked(k) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;

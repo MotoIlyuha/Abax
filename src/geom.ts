@@ -1,5 +1,6 @@
 import { fontFamily, listMarker } from './text-layout-style';
 import { fitPlaneFrame, mathToBoard, resizeCoordinatePlane } from './coordinate-plane';
+import { fromPlane, isPlaneContent, planeById } from './coordinate-plane-content';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
@@ -243,7 +244,7 @@ export function cornerRadius(el: ShapeEl | ImageEl): number {
 }
 
 /** У картинки есть рамка: задан цвет и ненулевая толщина. */
-export function imageFrame(el: ImageEl): { color: string; width: number } | null {
+export function imageFrame(el: ImageEl | Extract<Element, { type: 'coordinatePlane' }>): { color: string; width: number } | null {
   return el.color && (el.width ?? 0) > 0 ? { color: el.color, width: el.width! } : null;
 }
 
@@ -545,7 +546,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
         out.push({ h: { kind: 'resize', dx: dx as -1 | 0 | 1, dy: dy as -1 | 0 | 1 }, x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos });
       }
       const lx = -s.w / 2 - ROT_HANDLE_OFF_PX / zoom, ly = -s.h / 2 - ROT_HANDLE_OFF_PX / zoom;
-      out.push({ h: { kind: 'rotate' }, x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos });
+      if (!el.planeId) out.push({ h: { kind: 'rotate' }, x: cx + lx * cos - ly * sin, y: cy + lx * sin + ly * cos });
       return out;
     }
     case 'poly': {
@@ -928,6 +929,16 @@ export function aabbUnion(a: AABB, b: AABB): AABB {
 
 export function aabbIntersects(a: AABB, b: AABB): boolean {
   return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+}
+
+export function visibleElementBox(el: Element, elements: readonly Element[]): AABB | null {
+  if (!isPlaneContent(el)) return elementAABB(el);
+  const plane = planeById(elements, el.planeId);
+  if (!plane) return null;
+  const a = elementAABB(fromPlane(el, elements));
+  const b = elementAABB(plane);
+  if (!aabbIntersects(a, b)) return null;
+  return { x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) };
 }
 
 // ----- Направляющие выравнивания (как в Miro и Figma) -----

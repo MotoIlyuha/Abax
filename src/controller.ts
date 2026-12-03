@@ -1,6 +1,8 @@
 import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
+import { fromPlane, intoPlane, isPlaneContent, planeAt, planeById, planeContains, planeLayerOrder, withPlaneContents } from './coordinate-plane-content';
+import { visibleElementBox } from './geom';
 import { isElementLocked } from './element-lock';
 import { initMathKeyboard, mathEditorTarget } from './math/keyboard';
 import { createFormulaPicker } from './math/picker';
@@ -181,18 +183,23 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (!transfer && !inTray && !link) return false;
     if (!transfer) {
       const original = a.pre;
+      const roots = new Set(a.source.map(el => el.id));
+      if (a.source.some(el => isPlaneContent(el) && !roots.has(el.planeId))) return false;
+      const ids = withPlaneContents(roots, original);
+      const source = original.filter(el => ids.has(el.id));
+      if (!a.duplicate && source.some(el => !canTouchElement(el) || isElementLocked(el))) return false;
       state.board.elements = original;
       state.selection = new Set();
       state.guides = [];
-      const bounds = a.source.map(elementAABB).reduce(aabbUnion);
+      const bounds = a.source.filter(el => !isPlaneContent(el)).map(elementAABB).reduce(aabbUnion);
       const scale = Math.min(110 / Math.max(1,bounds.x1-bounds.x0), 80 / Math.max(1,bounds.y1-bounds.y0), state.camera.zoom * .4);
       const ghost = document.createElement('canvas');
       const w = Math.max(1,Math.ceil((bounds.x1-bounds.x0)*scale)), h = Math.max(1,Math.ceil((bounds.y1-bounds.y0)*scale));
       ghost.width=w; ghost.height=h;
       ghost.style.cssText='position:fixed;z-index:9999;pointer-events:none;opacity:.8;box-shadow:0 2px 8px #0003;border-radius:3px;';
-      renderScene(ghost.getContext('2d')!,a.source,{x:bounds.x0,y:bounds.y0,zoom:scale},w,h,1,'none');
+      renderScene(ghost.getContext('2d')!,source,{x:bounds.x0,y:bounds.y0,zoom:scale},w,h,1,'none');
       document.body.appendChild(ghost);
-      transfer={sourceId:state.pageId,sourcePage:state.board,source:a.source,original,copy:a.duplicate,ghost,hover:null,timer:null,transition:null};
+      transfer={sourceId:state.pageId,sourcePage:state.board,source,original,copy:a.duplicate,ghost,hover:null,timer:null,transition:null};
       update(true);
     }
     const tr=transfer;
@@ -247,6 +254,14 @@ export function initController(canvas: HTMLCanvasElement): void {
     p: 0.5,
   });
   const activeTool = (): ToolId => (spacePan ? 'pan' : state.tool);
+
+  const drawingPlaneAt = (x: number, y: number) => planeAt(state.board.elements, x, y, canTouchElement);
+
+  function editInBoard(el: Element, edit: (projected: Element) => Element): Element {
+    if (!isPlaneContent(el)) return edit(el);
+    const plane = planeById(state.board.elements, el.planeId);
+    return plane ? intoPlane(edit(fromPlane(el, state.board.elements)), plane) : el;
+  }
 
   function planeGestureAt(x: number, y: number): PlaneGesture | undefined {
     if (!canEditBoard()) return;
@@ -314,10 +329,15 @@ export function initController(canvas: HTMLCanvasElement): void {
   /** Верхний элемент под точкой; touchable — только те, что можно менять (защита чужих элементов, SPEC_NIGHT6 §4.6). */
   const topHit = (x: number, y: number, touchable = false): Element | null => {
     const tol = SELECT_TOL / state.camera.zoom;
-    const els = state.board.elements;
+    const els = planeLayerOrder(state.board.elements);
     for (let i = els.length - 1; i >= 0; i--) {
-      if (touchable && !canTouchElement(els[i])) continue;
-      if (hitTest(els[i], x, y, tol)) return els[i];
+      const el = els[i];
+      if (touchable && !canTouchElement(el)) continue;
+      if (isPlaneContent(el)) {
+        const plane = planeById(state.board.elements, el.planeId);
+        if (!plane || !planeContains(plane, x, y)) continue;
+      }
+      if (hitTest(fromPlane(el, state.board.elements), x, y, tol)) return el;
     }
     return null;
   };
@@ -375,8 +395,8 @@ export function initController(canvas: HTMLCanvasElement): void {
   function selectionFrame(): { box: AABB; handles: ReturnType<typeof boxHandles> } | null {
     const els = state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId && !isElementLocked(el));
     if (els.length === 0) return null;
-    if (els.length === 1 && elementHandles(els[0], state.camera.zoom).length > 0) return null;
-    const box = els.map(elementAABB).reduce(aabbUnion);
+    if (els.length === 1 && elementHandles(fromPlane(els[0], state.board.elements), state.camera.zoom).length > 0) return null;
+    const box = els.map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion);
     return { box, handles: boxHandles(box, state.camera.zoom) };
   }
 
@@ -387,9 +407,10 @@ export function initController(canvas: HTMLCanvasElement): void {
       const el = state.board.elements.find(x => x.id === id);
       if (el && (duplicate || !isElementLocked(el))) orig.set(id, el);
     }
+    for (const el of orig.values()) if (isPlaneContent(el) && orig.has(el.planeId)) orig.delete(el.id);
     if (orig.size === 0) { if (deselectOnUp) setSelection([]); return; }
     const others = guideTargets(new Set(orig.keys()));
-    const box = others && orig.size > 0 ? [...orig.values()].map(elementAABB).reduce(aabbUnion) : null;
+    const box = others && orig.size > 0 ? [...orig.values()].map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion) : null;
     action = {
       pid: e.pointerId, kind: 'move', pre: state.board.elements, start, orig, moved: false,
       deselectOnUp: editText ? false : deselectOnUp, box, others, link, editText, duplicate, source: [...orig.values()],
@@ -502,7 +523,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     const near = state.board.elements.filter(el => {
       if (el.type !== 'stroke' || a.skipped.has(el.id) || !canTouchElement(el)) return false; // чужие штрихи при защите не стираются
       const pad = r + ('width' in el ? el.width : 0); // у линии рамка без толщины
-      const b = elementAABB(el);
+      const b = elementAABB(fromPlane(el, state.board.elements));
       return aabbIntersects({ x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad }, path);
     });
     const removed = new Set<Element>();
@@ -510,7 +531,9 @@ export function initController(canvas: HTMLCanvasElement): void {
       const px = from.x + ((x - from.x) * i) / steps;
       const py = from.y + ((y - from.y) * i) / steps;
       for (const el of near) {
-        if (!removed.has(el) && hitTest(el, px, py, r)) removed.add(el);
+        const plane = isPlaneContent(el) ? planeById(state.board.elements, el.planeId) : undefined;
+        if (isPlaneContent(el) && (!plane || !planeContains(plane, px, py))) continue;
+        if (!removed.has(el) && hitTest(fromPlane(el, state.board.elements), px, py, r)) removed.add(el);
       }
     }
     if (removed.size === 0) return;
@@ -536,17 +559,19 @@ export function initController(canvas: HTMLCanvasElement): void {
       const out: Element[] = [];
       for (const el of next) {
         if (el.type !== 'stroke' || a.skipped.has(el.id) || !canTouchElement(el)) { out.push(el); continue; }
-        const stroke = el;
+        const plane = planeById(next, el.planeId);
+        if (el.planeId && (!plane || !planeContains(plane, px, py))) { out.push(el); continue; }
+        const stroke = fromPlane(el, next) as typeof el;
         const pieces = erasePart(stroke.pts, stroke.width, px, py, r);
-        if (!pieces) { out.push(stroke); continue; }
+        if (!pieces) { out.push(el); continue; }
         if (pieces.length === 0 && !confirmElementDeletion(new Set([stroke.id]))) {
           a.skipped.add(stroke.id);
-          out.push(stroke);
+          out.push(el);
           continue;
         }
         changed = true;
         // куски — на месте линии (порядок слоёв сохраняется); первый оставляет её id
-        pieces.forEach((pts, k) => out.push({ ...stroke, id: k === 0 ? stroke.id : uid(), pts }));
+        pieces.forEach((pts, k) => out.push(intoPlane({ ...stroke, id: k === 0 ? stroke.id : uid(), pts }, plane)));
       }
       next = out;
     }
@@ -564,7 +589,9 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (ls.shape !== 'line' && ls.shape !== 'arrow') {
       el = { ...el, x: Math.min(ls.x0, ls.x1), y: Math.min(ls.y0, ls.y1), w: Math.abs(w), h: Math.abs(h) };
     }
-    addElement(el);
+    const plane = planeById(state.board.elements, ls.planeId);
+    if (ls.planeId && !plane) { update(); return; }
+    addElement(intoPlane(el, plane));
     // в режиме «Рисовать серию»: инструмент остаётся, фигура не выделяется
     if (stickyTool() === state.tool) { update(); return; }
     // фигура сразу выделена: её двигают, а в прямоугольник, эллипс и треугольник сразу пишут текст
@@ -636,7 +663,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     return expandSelectionWithGroups(
       new Set(
         state.board.elements
-          .filter(el => aabbIntersects(elementAABB(el), rect))
+          .filter(el => { const box = visibleElementBox(el, state.board.elements); return box && aabbIntersects(box, rect); })
           .map(el => el.id),
       ),
     );
@@ -693,19 +720,23 @@ export function initController(canvas: HTMLCanvasElement): void {
           state.view !== 'board' || !canEditBoard()) return;
       const shape = recognizeInkShape(hold.points, state.camera.zoom);
       if (!shape) return;
+      if (hold.stroke.planeId && shape.type === 'shape' && shape.rot) return;
 
       const { color, width, opacity } = hold.stroke;
       clearInkHold(a);
       // Действие продолжается до отпускания, но живого штриха больше нет.
       state.liveStroke = null;
       const target = { ...shape, id: uid(), color, width, ...opacityField(opacity) };
-      addElement(target);
-      animateInkRecognition(hold.stroke.pts, target);
+      const plane = planeById(state.board.elements, hold.stroke.planeId);
+      if (hold.stroke.planeId && !plane) { update(); return; }
+      addElement(intoPlane(target, plane));
+      if (!plane) animateInkRecognition(hold.stroke.pts, target);
     }, INK_HOLD_MS);
   }
 
   function finishAction(): void {
     stopAutoPan();
+    state.drawingPlaneId = null;
     const a = action;
     action = null;
     if (!a) return;
@@ -718,6 +749,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'draw':
         clearInkHold(a);
         if (state.liveStroke) endStroke();
+        else update();
         break;
       case 'erase':
         if (a.removed.length) pushHistory(a.pre);
@@ -885,7 +917,9 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'pen':
       case 'highlighter': {
         const point = { x: s.x, y: s.y, p: pressureOf(e) };
-        beginStroke(tool, point);
+        const plane = tool === 'pen' ? drawingPlaneAt(s.x, s.y) : undefined;
+        state.drawingPlaneId = plane?.id ?? null;
+        beginStroke(tool, point, plane?.id);
         const stroke = state.liveStroke;
         const hold = tool === 'pen' && stroke ? { stroke, points: [point], anchor: lp } : undefined;
         action = { pid: e.pointerId, kind: 'draw', hold };
@@ -908,7 +942,9 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'triangle':
       case 'line':
       case 'arrow':
+        state.drawingPlaneId = drawingPlaneAt(s.x, s.y)?.id ?? null;
         state.liveShape = {
+          planeId: state.drawingPlaneId ?? undefined,
           shape: tool, ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y,
           color: state.style.color, width: state.style.width * 1.3, ...opacityField(state.style.opacity),
         };
@@ -945,6 +981,7 @@ export function initController(canvas: HTMLCanvasElement): void {
               const el = state.board.elements.find(x => x.id === id);
               if (el && !isElementLocked(el)) orig.set(id, el);
             }
+            for (const el of orig.values()) if (isPlaneContent(el) && orig.has(el.planeId)) orig.delete(el.id);
             action = {
               pid: e.pointerId, kind: 'scale', pre: state.board.elements, orig, box: frame.box, h: hp.h,
               changed: false, others: guideTargets(new Set(orig.keys())),
@@ -957,9 +994,13 @@ export function initController(canvas: HTMLCanvasElement): void {
         if (state.selection.size === 1) {
           const sel = state.board.elements.find(e => state.selection.has(e.id));
           if (sel) {
-            const hs = elementHandles(sel, state.camera.zoom);
+            const hs = elementHandles(fromPlane(sel, state.board.elements), state.camera.zoom);
             const r = HANDLE_HIT_PX / state.camera.zoom;
             for (const hp of hs) {
+              if (isPlaneContent(sel)) {
+                const plane = planeById(state.board.elements, sel.planeId);
+                if (!plane || !planeContains(plane, hp.x, hp.y) || !planeContains(plane, s.x, s.y)) continue;
+              }
               if (Math.hypot(hp.x - s.x, hp.y - s.y) <= r) {
                 state.liveEdit = true;
                 if (sel.type === 'poly' && hp.h.kind === 'insert') {
@@ -1046,7 +1087,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'poly': {
         // клик-клик: добавление вершин; клик по первой точке замыкает контур
         if (!state.livePoly) {
-          state.livePoly = { pts: [{ x: s.x, y: s.y, p: 0.5 }], cursor: { x: s.x, y: s.y, p: 0.5 } };
+          state.livePoly = { planeId: drawingPlaneAt(s.x, s.y)?.id, pts: [{ x: s.x, y: s.y, p: 0.5 }], cursor: { x: s.x, y: s.y, p: 0.5 } };
         } else {
           const first = state.livePoly.pts[0];
           const distScreen = Math.hypot(first.x - s.x, first.y - s.y) * state.camera.zoom;
@@ -1306,10 +1347,10 @@ export function initController(canvas: HTMLCanvasElement): void {
         }
         // картинки по настройке всегда пропорциональны: Shift и Ctrl не нужны
         const proportional = a.el.type === 'math' || e.shiftKey || e.ctrlKey || e.metaKey || (a.el.type === 'image' && state.settings.keepImageAspect);
-        const next = applyHandle(a.el, a.h, snapped, { proportional, fromCenter: e.altKey, rotateStep: e.shiftKey }, rotateAngle);
+        const next = editInBoard(a.el, el => applyHandle(el, a.h, snapped, { proportional, fromCenter: e.altKey, rotateStep: e.shiftKey }, rotateAngle));
         if (guided) {
           const pt = { x0: snapped.x, y0: snapped.y, x1: snapped.x, y1: snapped.y };
-          const box = h.kind === 'resize' ? elementAABB(next) : pt;
+          const box = h.kind === 'resize' ? elementAABB(fromPlane(next, state.board.elements)) : pt;
           // у ручки размера — край со стороны ручки (от центра — оба края)
           const edges = (lo: number, hi: number, d: number) => (e.altKey ? [lo, hi] : d > 0 ? [hi] : [lo]);
           const xs = !gx ? [] : h.kind === 'resize' ? edges(box.x0, box.x1, h.dx) : [snapped.x];
@@ -1339,7 +1380,7 @@ export function initController(canvas: HTMLCanvasElement): void {
           const ys = a.h.dy === 0 ? [] : e.altKey ? [box.y0, box.y1] : [a.h.dy > 0 ? box.y1 : box.y0];
           showGuides(box, xs, ys, guided);
         }
-        replaceElements(state.board.elements.map(el => (a.orig.has(el.id) ? scaleElement(a.orig.get(el.id)!, a.box, box) : el)));
+        replaceElements(state.board.elements.map(el => (a.orig.has(el.id) ? editInBoard(a.orig.get(el.id)!, item => scaleElement(item, a.box, box)) : el)));
         a.changed = true;
         break;
       }
@@ -1350,22 +1391,26 @@ export function initController(canvas: HTMLCanvasElement): void {
         let dy = s.y - a.start.y;
         if (!a.moved && Math.hypot(dx, dy) * state.camera.zoom < MOVE_THRESHOLD_PX) break;
         if (!a.moved && (a.duplicate || (e.altKey && canCopyCurrentBoard()))) {
-          const sources = a.pre.filter(el => a.orig.has(el.id));
+          const roots = new Set(a.orig.keys());
+          const sourceIds = withPlaneContents(roots, a.pre);
+          const sources = a.pre.filter(el => sourceIds.has(el.id));
           const ids = new Map(sources.map(el => [el.id, uid()]));
           const groupIds = new Map<string, string>();
           const copies = sources.map(el => {
             const copy = { ...structuredClone(el), id: ids.get(el.id)! };
+            if (isPlaneContent(copy)) copy.planeId = ids.get(copy.planeId) ?? copy.planeId;
             if (copy.groupId) {
               if (!groupIds.has(copy.groupId)) groupIds.set(copy.groupId, uid());
               copy.groupId = groupIds.get(copy.groupId)!;
             }
             return rebindAttachment(copy, ids);
           });
-          a.orig = new Map(copies.map(el => [el.id, el]));
+          const movedIds = new Set([...roots].map(id => ids.get(id)));
+          a.orig = new Map(copies.filter(el => movedIds.has(el.id) && (!isPlaneContent(el) || !movedIds.has(el.planeId))).map(el => [el.id, el]));
           state.board.elements = [...a.pre, ...copies];
-          state.selection = new Set(copies.map(el => el.id));
+          state.selection = new Set(a.orig.keys());
           a.others = guideTargets(state.selection);
-          a.box = a.others && copies.length ? copies.map(elementAABB).reduce(aabbUnion) : null;
+          a.box = a.others && a.orig.size ? [...a.orig.values()].map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion) : null;
           a.link = null;
         }
         a.moved = true;
@@ -1374,7 +1419,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         const step = free ? 0 : snapStepNow();
         if (step > 0 && a.orig.size > 0) {
           // дельта привязки считается по опорному элементу, взаимное расположение сохраняется
-          const ref = a.orig.values().next().value as Element;
+          const ref = fromPlane(a.orig.values().next().value as Element, state.board.elements);
           const rx = ref.type === 'stroke' || ref.type === 'poly' ? ref.pts[0].x : ref.x;
           const ry = ref.type === 'stroke' || ref.type === 'poly' ? ref.pts[0].y : ref.y;
           dx = snapValue(rx + dx, step) - rx;
@@ -1392,7 +1437,7 @@ export function initController(canvas: HTMLCanvasElement): void {
           const box = shifted(a.box);
           showGuides(box, boxAnchors(box, 'x'), boxAnchors(box, 'y'), a.others);
         }
-        const moved = state.board.elements.map(el => (a.orig.has(el.id) ? translateElement(a.orig.get(el.id)!, dx, dy) : el));
+        const moved = state.board.elements.map(el => (a.orig.has(el.id) ? editInBoard(a.orig.get(el.id)!, item => translateElement(item, dx, dy)) : el));
         // Основа, едущая вместе с элементом, связь сохраняет — новую не ищем.
         const movingIds = new Set(a.orig.keys());
         const previews: { item: string; base: string }[] = [];
@@ -1501,12 +1546,13 @@ export function initController(canvas: HTMLCanvasElement): void {
       if (tr.transition) { void tr.transition.then(() => { if (transfer === tr && action === a) onPointerUp(e); }); return; }
       if (e.type !== 'pointercancel') {
         const p=toScene(localPos(e).x,localPos(e).y);
-        const bounds=tr.source.map(elementAABB).reduce(aabbUnion);
+        const roots = tr.source.filter(el => !isPlaneContent(el));
+        const bounds=roots.map(elementAABB).reduce(aabbUnion);
         const dx=p.x-(bounds.x0+bounds.x1)/2, dy=p.y-(bounds.y0+bounds.y1)/2;
         const copy=tr.copy || (e.altKey && canCopyCurrentBoard());
         if (state.pageId===tr.sourceId && !copy) {
           pushHistory(tr.original);
-          const ids=new Set(tr.source.map(el=>el.id));
+          const ids=new Set(roots.map(el=>el.id));
           replaceElements(tr.original.map(el=>ids.has(el.id)?translateElement(el,dx,dy):el));
           setSelection([...ids]);
         } else {
@@ -1579,7 +1625,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     const hit = topHit(s.x, s.y, true);
     if (hit && (hit.type === 'text' || hit.type === 'stikyNote')) beginTextEdit({ el: hit });
     // надпись фигуры: двойной клик (на планшете — двойное касание) сразу открывает редактор и клавиатуру
-    else if (shapeHoldsText(hit) && canEditBoard()) {
+    else if (shapeHoldsText(hit) && !hit.planeId && canEditBoard()) {
       if (!state.selection.has(hit.id) || state.selection.size !== 1) setSelection([hit.id]);
       beginTextEdit({ el: hit });
     }
@@ -1641,7 +1687,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (!nudge || (dx === 0 && dy === 0)) return;
     nudge.moved = true;
     const moving = withAttached(state.selection, state.board.elements);
-    replaceElements(state.board.elements.map(el => (moving.has(el.id) ? translateElement(el, dx, dy) : el)));
+    replaceElements(state.board.elements.map(el => (moving.has(el.id) && (!isPlaneContent(el) || !moving.has(el.planeId) || planeById(state.board.elements, el.planeId)?.locked)
+      ? editInBoard(el, item => translateElement(item, dx, dy)) : el)));
   }
 
   function nudgeTick(t: number): void {
@@ -1911,6 +1958,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     penDown = false;
     clearTransfer();
     state.liveStroke = null;
+    state.drawingPlaneId = null;
     state.liveShape = null;
     state.liveSolid = null;
     state.liveCoordinatePlane = null;

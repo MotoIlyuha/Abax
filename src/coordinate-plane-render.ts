@@ -1,3 +1,4 @@
+import { PLANE_BACKGROUND } from './coordinate-plane';
 import type { CoordinatePlaneEl } from './types';
 
 interface Viewport {
@@ -60,9 +61,9 @@ function labelOf(value: number): string {
   return text.replace(/^-/, '−');
 }
 
-export function planeColors(plane: CoordinatePlaneEl, pageColor: string): { axis: string; grid: string } {
+export function planeColors(plane: CoordinatePlaneEl): { axis: string; grid: string } {
   const { axisColor, gridColor, backgroundColor } = plane.settings;
-  const color = (backgroundColor ?? pageColor).slice(1);
+  const color = (backgroundColor ?? PLANE_BACKGROUND).slice(1);
   const rgb = color.length === 3 ? color.replace(/./g, (digit) => digit + digit) : color;
   const [red, green, blue] = [0, 2, 4].map((at) => Number.parseInt(rgb.slice(at, at + 2), 16));
   const dark = red * 0.2126 + green * 0.7152 + blue * 0.0722 < 135;
@@ -82,7 +83,6 @@ export function drawCoordinatePlane(
   ctx: CanvasRenderingContext2D,
   plane: CoordinatePlaneEl,
   zoom: number,
-  pageColor: string,
   view?: Viewport,
 ): void {
   const { x, y, w, h, settings: s } = plane;
@@ -102,16 +102,14 @@ export function drawCoordinatePlane(
   const vertical = ox >= 0 && ox <= w;
   const xTicks = (step: number, pixels: number) => planeTicks(minX, maxX, ox, s.scaleX, step, pixels * u, spanX);
   const yTicks = (step: number, pixels: number) => planeTicks(minY, maxY, oy, s.scaleY, step, pixels * u, spanY);
-  const colors = planeColors(plane, pageColor);
+  const colors = planeColors(plane);
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath();
   ctx.rect(0, 0, w, h);
   ctx.clip();
-  if (s.backgroundColor) {
-    ctx.fillStyle = s.backgroundColor;
-    ctx.fillRect(0, 0, w, h);
-  }
+  ctx.fillStyle = s.backgroundColor ?? PLANE_BACKGROUND;
+  ctx.fillRect(0, 0, w, h);
   if (s.showGrid && s.gridOpacity > 0) {
     ctx.save();
     ctx.globalAlpha *= s.gridOpacity;
@@ -212,6 +210,11 @@ export function drawCoordinatePlane(
       if (horizontal) ctx.fillText('X', w - 19 * u, oy + (oy >= 17 * u ? -10 : 10) * u);
       if (vertical) ctx.fillText('Y', ox + (ox + 20 * u <= w ? 8 : -15) * u, 12 * u);
     }
+  }
+  if (plane.color && plane.width) {
+    ctx.strokeStyle = plane.color;
+    ctx.lineWidth = plane.width * 2;
+    ctx.strokeRect(0, 0, w, h);
   }
   ctx.restore();
 }

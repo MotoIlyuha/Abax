@@ -1,3 +1,4 @@
+import { fromPlane, intoPlane, planeAt, planeLayerOrder } from '../../src/coordinate-plane-content';
 import { describe, expect, it } from 'vitest';
 import {
   boardToMath,
@@ -18,6 +19,29 @@ const plane = createCoordinatePlane('plane', { x: 120, y: -35, w: 360, h: 280 })
 const anisotropic = { ...plane, settings: { ...plane.settings, linkedScales: false, scaleX: 20, scaleY: 64 } };
 
 describe('координаты плоскости', () => {
+  it('сохраняет геометрию дочерней фигуры при разном масштабе осей и отделяет её порядок от слоёв доски', () => {
+    const shape = {
+      id: 'arrow',
+      type: 'shape',
+      shape: 'arrow',
+      x: 280,
+      y: 120,
+      w: 40,
+      h: -64,
+      width: 3,
+      color: '#222222',
+    } as const;
+    const child = intoPlane(shape, anisotropic);
+    expect(child).toMatchObject({ planeId: plane.id, x: -1, w: 2, h: -1 });
+    expect(fromPlane(child, [anisotropic])).toMatchObject(shape);
+    const shifted = { ...anisotropic, settings: { ...anisotropic.settings, scaleX: 40, originY: 165 } };
+    expect(fromPlane(child, [shifted])).toMatchObject({ x: 260, y: 145, w: 80, h: -64 });
+    const upper = { ...plane, id: 'upper', locked: true };
+    expect(planeAt([plane, upper], 280, 120, () => true)).toBe(upper);
+    expect(planeAt([plane, upper], 280, 120, (el) => el.id !== upper.id)).toBe(plane);
+    expect(planeLayerOrder([plane, upper, child])).toEqual([plane, child, upper]);
+    expect(sanitizeElement(child)).toEqual(child);
+  });
   it('преобразует точки в обе стороны с независимыми осями и инверсией Y', () => {
     const math = { x: -1.25, y: 1.5 };
     expect(mathToLocal(anisotropic, math)).toEqual({ x: 155, y: 44 });
@@ -103,8 +127,13 @@ describe('хранение и отображение', () => {
   });
 
   it('считает контраст по фону и рекомендует КП только с выбором математики', () => {
-    expect(planeColors(plane, '#15212a')).not.toEqual(planeColors(plane, '#ffffff'));
-    expect(planeColors({ ...plane, settings: { ...plane.settings, axisColor: '#112233' } }, '#222')).toMatchObject({
+    expect(planeColors({ ...plane, settings: { ...plane.settings, backgroundColor: '#15212a' } })).not.toEqual(
+      planeColors(plane),
+    );
+    expect(planeColors({ ...plane, settings: { ...plane.settings, backgroundColor: null } })).toEqual(
+      planeColors(plane),
+    );
+    expect(planeColors({ ...plane, settings: { ...plane.settings, axisColor: '#112233' } })).toMatchObject({
       axis: '#112233',
     });
     expect(preferencesForSubjects(['math']).tools).toContain('coordinate-plane');

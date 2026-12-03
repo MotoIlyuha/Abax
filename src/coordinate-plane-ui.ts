@@ -1,6 +1,6 @@
 import { defaultPlaneSettings, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
 import { planeColors } from './coordinate-plane-render';
-import { ICONS } from './icons';
+import { ICONS, svg } from './icons';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { onBoardFrame } from './renderer';
 import { canTouchElement, onChange, pushHistory, replaceElements, state } from './state';
@@ -11,6 +11,10 @@ type Settings = CoordinatePlaneSettings;
 type NumberField = 'scaleX' | 'scaleY' | 'gridStep' | 'labelStep' | 'axisWidth' | 'gridWidth' | 'gridOpacity';
 type Flag = 'linkedScales' | 'showGrid' | 'showAxes' | 'showLabels' | 'showArrows';
 type ColorField = 'axisColor' | 'gridColor' | 'backgroundColor';
+const CLOSED_LOCK = svg(
+  '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
+);
+const OPEN_LOCK = svg('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/>');
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -37,6 +41,9 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
   wrap.append(layer, menu);
 
   const triggers = new Map<string, HTMLButtonElement>();
+  const locks = new Map<string, HTMLButtonElement>();
+  const touch = matchMedia('(any-pointer: coarse)');
+  let pointer: { x: number; y: number } | undefined;
   let planes: CoordinatePlaneEl[] = [];
   let elements: typeof state.board.elements | undefined;
   let pageId = state.pageId;
@@ -120,20 +127,21 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
     return label;
   }
 
-  function color(key: ColorField, title: string, automaticLabel: string): HTMLDivElement {
+  function color(key: ColorField, title: string, automaticLabel?: string): HTMLDivElement {
     const row = node('div', 'plane-color');
     const input = node('input');
     input.type = 'color';
     input.setAttribute('aria-label', title);
-    const automatic = button(automaticLabel, () => edit(() => ({ [key]: null })));
+    const automatic = automaticLabel ? button(automaticLabel, () => edit(() => ({ [key]: null }))) : null;
     const label = node('label', '', title);
     label.append(input);
-    row.append(label, automatic);
+    row.append(label);
+    if (automatic) row.append(automatic);
     fields.push((plane) => {
-      const palette = planeColors(plane, state.board.backgroundColor ?? '#ffffff');
+      const palette = planeColors(plane);
       input.value =
         plane.settings[key] ?? (key === 'axisColor' ? palette.axis : key === 'gridColor' ? palette.grid : '#ffffff');
-      automatic.setAttribute('aria-pressed', String(plane.settings[key] === null));
+      automatic?.setAttribute('aria-pressed', String(plane.settings[key] === null));
     });
     input.addEventListener('change', () => edit(() => ({ [key]: input.value })));
     return row;
@@ -169,7 +177,7 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
       color('gridColor', 'Цвет сетки', 'Авто'),
       pair(numberField('gridWidth', 'Толщина сетки'), numberField('gridOpacity', 'Непрозрачность, %', 100)),
     ),
-    styleGroup('Фон', color('backgroundColor', 'Цвет фона КП', 'Прозрачный')),
+    styleGroup('Фон', color('backgroundColor', 'Цвет фона КП')),
   );
   const coordinateTab = node('div', 'plane-settings-tab');
   const appearanceTab = node('div', 'plane-settings-tab');
@@ -201,16 +209,8 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
 
   const reset = button('Сбросить', () => edit(defaultPlaneSettings));
   reset.title = 'Восстановить стандартные параметры';
-  const lock = button('Заблокировать', () => {
-    const plane = current();
-    if (!plane) return;
-    const next = { ...plane };
-    if (plane.locked) delete next.locked;
-    else next.locked = true;
-    replace(plane, next, !!plane.locked);
-  });
   const footer = node('div', 'plane-settings-footer');
-  footer.append(reset, lock);
+  footer.append(reset);
   menu.append(heading, tabs.el, coordinateTab, appearanceTab, footer);
 
   function syncControls(force = false): void {
@@ -223,7 +223,6 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
     shownPlane = plane;
     for (const apply of fields) apply(plane, force);
     coordinates.disabled = appearance.disabled = reset.disabled = !!plane.locked;
-    lock.textContent = plane.locked ? 'Разблокировать' : 'Заблокировать';
   }
 
   function positionMenu(): void {
@@ -234,6 +233,12 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
     const b = anchor.getBoundingClientRect();
     const margin = 8,
       gap = 5;
+    if (b.right - pane.left + gap + menu.offsetWidth <= width - margin) {
+      menu.style.left = `${b.right - pane.left + gap}px`;
+      menu.style.maxHeight = `${height - margin * 2}px`;
+      menu.style.top = `${Math.max(margin, Math.min(b.top - pane.top, height - menu.offsetHeight - margin))}px`;
+      return;
+    }
     const left = Math.max(margin, Math.min(b.right - pane.left - menu.offsetWidth, width - menu.offsetWidth - margin));
     const below = b.bottom - pane.top + gap;
     const above = b.top - pane.top - gap;
@@ -285,11 +290,24 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
     trigger.setAttribute('aria-haspopup', 'dialog');
     trigger.setAttribute('aria-controls', menu.id);
     trigger.setAttribute('aria-expanded', 'false');
-    trigger.title = 'Настройки координатной плоскости';
+    trigger.title = 'Настройки';
     trigger.innerHTML = ICONS.settings;
-    trigger.append(node('span', '', 'Настройки'));
     trigger.addEventListener('click', () => open(id, trigger));
-    layer.append(trigger);
+    const lock = node('button', 'plane-lock');
+    lock.type = 'button';
+    lock.addEventListener('click', () => {
+      if (!canEdit()) return;
+      const plane = state.board.elements.find(
+        (el): el is CoordinatePlaneEl => el.type === 'coordinatePlane' && el.id === id,
+      );
+      if (!plane || !canTouchElement(plane)) return;
+      const next = { ...plane };
+      if (plane.locked) delete next.locked;
+      else next.locked = true;
+      replace(plane, next, !!plane.locked);
+    });
+    locks.set(id, lock);
+    layer.append(lock, trigger);
     return trigger;
   }
 
@@ -317,19 +335,33 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
         const trigger = triggers.get(plane.id) ?? makeTrigger(plane.id);
         triggers.set(plane.id, trigger);
         visible.add(plane.id);
-        const compact = right - left < 132 || width < 500;
-        trigger.classList.toggle('plane-trigger-compact', compact);
-        trigger.classList.toggle('plane-trigger-locked', !!plane.locked);
-        const buttonWidth = compact ? 38 : 108;
-        const x = Math.max(8, Math.min(width - buttonWidth - 8, right - buttonWidth - 8));
+        const lock = locks.get(plane.id)!;
+        const size = touch.matches ? 40 : 32;
+        const x = Math.max(size + 12, Math.min(width - size - 8, right - size - 8));
         const y = Math.max(8, Math.min(height - 46, top + 8));
         trigger.style.translate = `${x}px ${y}px`;
+        lock.style.translate = `${x - size - 4}px ${y}px`;
+        const label = plane.locked ? 'Разблокировать' : 'Заблокировать';
+        if (lock.title !== label) {
+          lock.title = label;
+          lock.setAttribute('aria-label', label);
+          lock.innerHTML = plane.locked ? CLOSED_LOCK : OPEN_LOCK;
+        }
+        const shown =
+          touch.matches ||
+          state.selection.has(plane.id) ||
+          openId === plane.id ||
+          (!!pointer && pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom);
+        trigger.classList.toggle('plane-trigger-shown', shown);
+        lock.classList.toggle('plane-trigger-shown', shown || !!plane.locked);
       }
     }
     for (const [id, trigger] of triggers) {
       if (visible.has(id)) continue;
       if (anchor === trigger) close(false);
       trigger.remove();
+      locks.get(id)?.remove();
+      locks.delete(id);
       triggers.delete(id);
     }
     if (openId) {
@@ -357,4 +389,13 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
     if (openId) syncControls();
   });
   onBoardFrame(layout);
+  wrap.addEventListener('pointermove', (event) => {
+    const bounds = wrap.getBoundingClientRect();
+    pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+    layout(state.camera);
+  });
+  wrap.addEventListener('pointerleave', () => {
+    pointer = undefined;
+    layout(state.camera);
+  });
 }

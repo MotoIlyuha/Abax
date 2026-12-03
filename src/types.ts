@@ -36,6 +36,7 @@ export interface Pt { x: number; y: number; p: number }
 
 export interface StrokeEl extends BaseEl {
   type: 'stroke';
+  planeId?: string;
   tool: 'pen' | 'highlighter';
   color: string;
   /** Базовая толщина в юнитах сцены (умножается на давление при рендере). */
@@ -62,6 +63,7 @@ export type TextVAlign = 'top' | 'middle' | 'bottom';
 
 export interface ShapeEl extends BaseEl, TextLayoutStyle {
   type: 'shape';
+  planeId?: string;
   shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
   /** x,y — якорь; w,h — смещения (для линии/стрелки могут быть отрицательными). */
   x: number; y: number; w: number; h: number;
@@ -93,6 +95,7 @@ export interface ShapeEl extends BaseEl, TextLayoutStyle {
 /** Ломаная: открытая или замкнутая (контур). */
 export interface PolyEl extends BaseEl {
   type: 'poly';
+  planeId?: string;
   closed: boolean;
   color: string;
   width: number;
@@ -160,12 +163,13 @@ export interface CoordinatePlaneSettings {
   showAxes: boolean;
   showLabels: boolean;
   showArrows: boolean;
-  /** null для линий означает автоматический цвет, для фона — прозрачный. */
+  /** null для линий означает автоматический цвет. */
   axisColor: string | null;
   axisWidth: number;
   gridColor: string | null;
   gridWidth: number;
   gridOpacity: number;
+  /** null в старых проектах отображается белым. */
   backgroundColor: string | null;
 }
 
@@ -173,6 +177,8 @@ export interface CoordinatePlaneEl extends BaseEl {
   type: 'coordinatePlane';
   x: number; y: number; w: number; h: number;
   settings: CoordinatePlaneSettings;
+  color?: string;
+  width?: number;
   locked?: boolean;
 }
 

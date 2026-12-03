@@ -3,7 +3,8 @@ import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
 import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
 import { drawCoordinatePlane } from './coordinate-plane-render';
-import type { Camera, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
+import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
+import type { Camera, CoordinatePlaneEl, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_FOOT_H, TASK_HEAD_H, TASK_H, TASK_STATUS_LABEL, TASK_W, taskCardTitle, taskFipiSource, taskStatus } from './task-element';
 import { foreignSelections, readOnly } from './collab';
@@ -12,7 +13,7 @@ import { ROW_H, ITEM_GAP, MORE_W, commentWidth, layoutAnnotRows, pillWidth } fro
 import { showComments, showReactions } from './annot-prefs';
 import { notePerson } from './note-people';
 import {
-  type AABB, type Caption, boxHandles, cornerRadius, elementAABB, elementHandles, imageFrame, pageLinkView, presentCamera, shapeCaption,
+  type AABB, type Caption, boxHandles, cornerRadius, elementAABB, elementHandles, imageFrame, pageLinkView, presentCamera, shapeCaption, visibleElementBox,
   shapeHoldsText, wrapText, textSpans, measureSpan, textFlowSize, TEXT_FONT, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR,
 } from './geom';
 import { ribbonPath, trimStrokeStart } from './stroke';
@@ -410,7 +411,7 @@ function drawSolidEl(ctx: CanvasRenderingContext2D, el: SolidEl): void {
 
 function drawElement(
   ctx: CanvasRenderingContext2D, el: Element,
-  vx0: number, vy0: number, vx1: number, vy1: number, backgroundColor = '#ffffff',
+  vx0: number, vy0: number, vx1: number, vy1: number,
 ): void {
   const c = cacheOf(el);
   if (c.aabb.x1 < vx0 || c.aabb.x0 > vx1 || c.aabb.y1 < vy0 || c.aabb.y0 > vy1) return;
@@ -418,8 +419,39 @@ function drawElement(
   const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table'
     && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' ? el.opacity ?? 1 : 1;
   if (alpha < 1) ctx.globalAlpha = alpha;
-  drawElementBody(ctx, el, c, backgroundColor, vx0, vy0, vx1, vy1);
+  drawElementBody(ctx, el, c, vx0, vy0, vx1, vy1);
   if (alpha < 1) ctx.globalAlpha = 1;
+}
+
+function clipToPlane(ctx: CanvasRenderingContext2D, plane: { x: number; y: number; w: number; h: number }): void {
+  ctx.beginPath();
+  ctx.rect(plane.x, plane.y, plane.w, plane.h);
+  ctx.clip();
+}
+
+function drawActivePlaneOutline(ctx: CanvasRenderingContext2D, plane: CoordinatePlaneEl, zoom: number): void {
+  ctx.save();
+  ctx.setLineDash([]);
+  ctx.strokeStyle = '#3273f5';
+  ctx.lineWidth = 2 / zoom;
+  ctx.strokeRect(plane.x, plane.y, plane.w, plane.h);
+  ctx.restore();
+}
+
+function drawSceneElements(ctx: CanvasRenderingContext2D, elements: readonly Element[], view: AABB, exclude?: Set<string>, reference = elements): void {
+  const { x0, y0, x1, y1 } = view;
+  const ordered = planeLayerOrder(elements);
+  const orphans = reference === elements ? [] : elements.filter(el => isPlaneContent(el) && !planeById(elements, el.planeId));
+  for (const el of orphans.length ? [...ordered, ...orphans] : ordered) {
+    if (exclude?.has(el.id)) continue;
+    if (!isPlaneContent(el)) { drawElement(ctx, el, x0, y0, x1, y1); continue; }
+    const plane = planeById(reference, el.planeId);
+    if (!plane || exclude?.has(plane.id)) continue;
+    ctx.save();
+    clipToPlane(ctx, plane);
+    drawElement(ctx, fromPlane(el, reference), x0, y0, x1, y1);
+    ctx.restore();
+  }
 }
 
 function drawStikyNotePaper(ctx: CanvasRenderingContext2D, note: { x: number; y: number; w: number; h: number; color: string }): void {
@@ -458,13 +490,13 @@ function drawStikyNotePaper(ctx: CanvasRenderingContext2D, note: { x: number; y:
 }
 
 function drawElementBody(
-  ctx: CanvasRenderingContext2D, el: Element, c: ElCacheEntry, backgroundColor: string,
+  ctx: CanvasRenderingContext2D, el: Element, c: ElCacheEntry,
   x0: number, y0: number, x1: number, y1: number,
 ): void {
   switch (el.type) {
     case 'coordinatePlane': {
       const m = ctx.getTransform();
-      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, backgroundColor, { x0, y0, x1, y1 });
+      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 });
       break;
     }
     case 'reactionStamp':
@@ -873,7 +905,7 @@ function drawPageLink(ctx: CanvasRenderingContext2D, el: ImageEl): void {
     ctx.translate(-view.x0, -view.y0);
     linkDepth++;
     try {
-      for (const e of page.elements) drawElement(ctx, e, view.x0, view.y0, view.x1, view.y1, page.backgroundColor);
+      drawSceneElements(ctx, page.elements, view);
     } finally {
       linkDepth--;
     }
@@ -949,6 +981,7 @@ export function renderScene(
   ctx: CanvasRenderingContext2D, elements: Element[],
   cam: Camera, wCss: number, hCss: number, dpr: number, grid: GridMode,
   exclude?: Set<string>, transparent = false, backgroundColor = '#ffffff', coordLabels = true,
+  reference = elements,
 ): void {
   drawDpr = dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -967,6 +1000,10 @@ export function renderScene(
   const vy1 = cam.y + hCss / cam.zoom;
   // честный z-порядок: элементы рисуются строго по порядку массива,
   // слои (выше/ниже) работают одинаково для всех типов
+  if (elements.some(isPlaneContent)) {
+    drawSceneElements(ctx, elements, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 }, exclude, reference);
+    return;
+  }
   let candidates: readonly Element[] = elements;
   if (elements.length >= 500) {
     let index = sceneIndexes.get(elements);
@@ -980,7 +1017,7 @@ export function renderScene(
   }
   for (const el of candidates) {
     if (!exclude?.has(el.id)) {
-      drawElement(ctx, el, vx0, vy0, vx1, vy1, backgroundColor);
+      drawElement(ctx, el, vx0, vy0, vx1, vy1);
     }
   }
 }
@@ -1078,7 +1115,7 @@ class SceneCache {
     if (!sameStamp(linkStamp(this.board.elements), this.links)) this.stale = true;
     const arr = this.board.elements;
     if (arr !== this.arr) {
-      if (this.arr && !this.stale && isPrefixExtension(arr, this.arr)) this.append(this.arr.length);
+      if (this.arr && !this.stale && !arr.some(isPlaneContent) && isPrefixExtension(arr, this.arr)) this.append(this.arr.length);
       else this.stale = true;
     }
     if (!this.stale) return;
@@ -1091,7 +1128,7 @@ class SceneCache {
     // где полная перерисовка каждый кадр переноса дорога; иначе честные слои
     const excl = new Set<string>();
     if (!this.held) {
-      if (state.liveEdit && this.board.elements.length > HEAVY_BOARD) {
+      if (state.liveEdit && this.board.elements.length > HEAVY_BOARD && !this.board.elements.some(isPlaneContent)) {
         for (const id of state.selection) excl.add(id);
       }
       if (state.hideElId) excl.add(state.hideElId);
@@ -1134,7 +1171,7 @@ class SceneCache {
         this.stale = true;
         return;
       }
-      drawElement(this.ctx!, el, cam.x, cam.y, vx1, vy1, this.board.backgroundColor);
+      drawElement(this.ctx!, el, cam.x, cam.y, vx1, vy1);
     }
     this.arr = arr;
   }
@@ -1442,18 +1479,18 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       ctx.setTransform(z, 0, 0, z, -cam.x * z, -cam.y * z);
       const right = cam.x + w / cam.zoom, bottom = cam.y + h / cam.zoom;
       drawElement(ctx, preview.frame, cam.x, cam.y, right, bottom);
-      for (const el of preview.above) drawElement(ctx, el, cam.x, cam.y, right, bottom, state.board.backgroundColor);
+      for (const el of preview.above) drawElement(ctx, el, cam.x, cam.y, right, bottom);
     }
     // во время перетаскивания выделенное исключено из кэша — рисуем поверх;
     // в покое выделенный рендерится в кэше на своём слое
-    if (state.liveEdit && state.board.elements.length > HEAVY_BOARD && state.selection.size > 0) {
+    if (state.liveEdit && state.board.elements.length > HEAVY_BOARD && state.selection.size > 0 && !state.board.elements.some(isPlaneContent)) {
       const zx0 = dpr * cam.zoom;
       ctx.setTransform(zx0, 0, 0, zx0, -cam.x * zx0, -cam.y * zx0);
       const ex0 = cam.x, ey0 = cam.y;
       const ex1 = cam.x + w / cam.zoom, ey1 = cam.y + h / cam.zoom;
       for (const el of state.board.elements) {
         if (!state.selection.has(el.id) || el.id === state.hideElId) continue;
-        drawElement(ctx, el, ex0, ey0, ex1, ey1, state.board.backgroundColor);
+        drawElement(ctx, el, ex0, ey0, ex1, ey1);
       }
     }
   }
@@ -1463,7 +1500,9 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
   ctx.setTransform(zx, 0, 0, zx, -cam.x * zx, -cam.y * zx);
   drawMathLayer(ctx, cam);
   if (state.liveStikyNote) drawStikyNotePaper(ctx, state.liveStikyNote);
-  if (state.liveStroke && state.board.elements.some(el => el.layerPin === 'top')) {
+  const activePlane = planeById(state.board.elements, state.drawingPlaneId ?? undefined);
+  if (activePlane) { ctx.save(); clipToPlane(ctx, activePlane); }
+  if (state.liveStroke && !activePlane && state.board.elements.some(el => el.layerPin === 'top')) {
     // Живой штрих тоже должен находиться под закреплёнными верхними объектами.
     const ls = state.liveStroke;
     const at = state.board.elements.findIndex(el => el.layerPin === 'top');
@@ -1489,6 +1528,10 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
     });
     ctx.globalAlpha = 1;
   }
+  if (activePlane) {
+    ctx.restore();
+    drawActivePlaneOutline(ctx, activePlane, cam.zoom);
+  }
   if (state.liveSolid) {
     const ls = state.liveSolid;
     ctx.globalAlpha = ls.opacity ?? 1;
@@ -1498,7 +1541,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
   if (state.liveCoordinatePlane) {
     const { x0, y0, x1, y1 } = state.liveCoordinatePlane;
     const frame = fitPlaneFrame(x0, y0, x1, y1);
-    drawCoordinatePlane(ctx, createCoordinatePlane('', frame), cam.zoom, state.board.backgroundColor ?? '#ffffff');
+    drawCoordinatePlane(ctx, createCoordinatePlane('', frame), cam.zoom);
     ctx.save();
     ctx.lineWidth = 1 / cam.zoom;
     ctx.strokeStyle = '#3273f5';
@@ -1508,6 +1551,8 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
   }
   if (state.livePoly) {
     const lp = state.livePoly;
+    const plane = planeById(state.board.elements, lp.planeId);
+    if (plane) { ctx.save(); clipToPlane(ctx, plane); }
     ctx.globalAlpha = state.style.opacity ?? 1;
     ctx.strokeStyle = state.style.color;
     ctx.lineWidth = state.style.width * 1.1;
@@ -1541,6 +1586,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       ctx.fill();
       ctx.stroke();
     }
+    if (plane) { ctx.restore(); drawActivePlaneOutline(ctx, plane, cam.zoom); }
   }
   if (state.fadeStrokes.length > 0) drawFadeStrokes(ctx);
 }
@@ -1574,7 +1620,7 @@ function strokeSelectionBox(ctx: CanvasRenderingContext2D, cam: Camera, box: AAB
 
 function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: number): void {
   const selected = state.selection.size
-    ? state.board.elements.filter(el => state.selection.has(el.id))
+    ? state.board.elements.filter(el => state.selection.has(el.id)).map(el => fromPlane(el, state.board.elements))
     : [];
   const grouped = selected.length > 1;
   const stamp = !grouped && selected[0]?.type === 'reactionStamp' ? selected[0] : null;
@@ -2162,17 +2208,19 @@ function drawLaser(ctx: CanvasRenderingContext2D): void {
   if (busy) requestRender(); // гоним кадры, пока след гаснет
 }
 
-export function contentBBox(elements: Element[]) {
+export function contentBBox(elements: Element[], reference = elements) {
   let x0 = Infinity;
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
   for (const el of elements) {
-    const a = elementAABB(el);
+    if (isPlaneContent(el) && planeById(elements, el.planeId)) continue;
+    const a = visibleElementBox(el, reference);
+    if (!a) continue;
     x0 = Math.min(x0, a.x0);
     y0 = Math.min(y0, a.y0);
     x1 = Math.max(x1, a.x1);
     y1 = Math.max(y1, a.y1);
   }
-  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+  return x0 === Infinity ? { x0: 0, y0: 0, x1: 0, y1: 0, w: 0, h: 0 } : { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
 }

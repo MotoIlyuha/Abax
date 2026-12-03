@@ -1,3 +1,4 @@
+import { fromPlane } from './coordinate-plane-content';
 import { loadCustomColors, saveCustomColors, persistStyle } from './board-preferences';
 import { BOARD_FONTS, fontFamily } from './text-layout-style';
 import { createSpringSelect, type SpringSelect } from './spring-select';
@@ -828,7 +829,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (editing || state.view !== 'board' || state.tool !== 'select' || state.selection.size !== 1) return null;
     if (!canEditBoard() || settingsDialogOpen()) return null;
     const el = state.board.elements.find((e) => state.selection.has(e.id));
-    return shapeHoldsText(el) ? el : null;
+    return shapeHoldsText(el) && !el.planeId ? el : null;
   }
 
   /** Фокус в поле ввода: набранное уходит туда, а не на доску. */
@@ -1538,14 +1539,22 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function styleNeedsWidth(source: CtxSource): boolean {
     if (source === 'toolbar') return state.tool !== 'laser'; // у указки только цвет
     return selectedForStyle().some(
-      (e) => e.type === 'stroke' || e.type === 'shape' || e.type === 'poly' || e.type === 'solid' || e.type === 'image',
+      (e) =>
+        e.type === 'stroke' ||
+        e.type === 'shape' ||
+        e.type === 'poly' ||
+        e.type === 'solid' ||
+        e.type === 'image' ||
+        (e.type === 'coordinatePlane' && !e.locked),
     );
   }
 
   /** Прозрачность — у всего, кроме липких стикеров. */
   function styleNeedsOpacity(source: CtxSource): boolean {
     if (source === 'toolbar' && state.tool === 'laser') return false;
-    return source === 'toolbar' || selectedForStyle().some((e) => e.type !== 'stikyNote');
+    return (
+      source === 'toolbar' || selectedForStyle().some((e) => e.type !== 'stikyNote' && e.type !== 'coordinatePlane')
+    );
   }
 
   /** Скругляются прямоугольники и картинки, выделенные на доске. */
@@ -1564,7 +1573,9 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   function hasVisibleBorder(): boolean {
     return selectedForStyle().some(
-      (e) => (e.type === 'image' && !!imageFrame(e)) || (e.type === 'shape' && e.color !== 'transparent'),
+      (e) =>
+        ((e.type === 'image' || e.type === 'coordinatePlane') && !!imageFrame(e)) ||
+        (e.type === 'shape' && e.color !== 'transparent'),
     );
   }
 
@@ -1749,7 +1760,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
             ? 'Сбросить цвет рамки'
             : table && styleColorTab === 'text'
               ? 'Сбросить цвет текста'
-              : sel.some((e) => e.type === 'image' || e.type === 'shape') && styleColorTab === 'border' && !textColors
+              : sel.some(
+                    (e) => e.type === 'image' || e.type === 'shape' || (e.type === 'coordinatePlane' && !e.locked),
+                  ) &&
+                  styleColorTab === 'border' &&
+                  !textColors
                 ? 'Убрать рамку'
                 : null;
     if (clearLabel) {
@@ -2864,20 +2879,28 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     }
     // цвет и толщина — одна кнопка и одна панель; толщина — только для «линейных» элементов и рамок картинок
     const hasInk = selEls.some(
-      (e) => e.type === 'stroke' || e.type === 'shape' || e.type === 'poly' || e.type === 'solid' || e.type === 'image',
+      (e) =>
+        e.type === 'stroke' ||
+        e.type === 'shape' ||
+        e.type === 'poly' ||
+        e.type === 'solid' ||
+        e.type === 'image' ||
+        (e.type === 'coordinatePlane' && !e.locked),
     );
-    // У КП собственное меню оформления, у задания нет настроек цвета.
+    // У заблокированной КП и заданий нет доступной настройки цвета.
     if (
       editingNewText() ||
       editing?.target === 'stikyNote' ||
-      !selEls.every((e) => e.type === 'task' || e.type === 'coordinatePlane')
+      !selEls.every((e) => e.type === 'task' || (e.type === 'coordinatePlane' && e.locked))
     ) {
       const title =
         selEls.length > 0 && selEls.every((e) => e.type === 'image')
           ? 'Рамка и скругление'
-          : hasInk
-            ? 'Цвет и толщина'
-            : 'Цвет';
+          : selEls.length === 1 && selEls[0].type === 'coordinatePlane'
+            ? 'Цвет и толщина рамки'
+            : hasInk
+              ? 'Цвет и толщина'
+              : 'Цвет';
       qm.appendChild(quickColorButton(title, hasInk, editedTextColor() ?? state.style.color));
     }
     if (selEls.length === 1 && selEls[0].type === 'task' && isTeacher() && canEditBoard()) {
@@ -3027,7 +3050,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       y1 = -Infinity;
     for (const el of state.board.elements) {
       if (!state.selection.has(el.id)) continue;
-      const a = elementAABB(el);
+      const a = elementAABB(fromPlane(el, state.board.elements));
       x0 = Math.min(x0, a.x0);
       y0 = Math.min(y0, a.y0);
       x1 = Math.max(x1, a.x1);

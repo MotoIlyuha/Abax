@@ -45,6 +45,7 @@ import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, v
 import { mountProfessionalTools } from './pro-tools-panel';
 import { onProfessionalPreferencesChange } from './pro-tools-preferences';
 import { canDropTool, toolDropElement } from './tool-drop';
+import { intoPlane, planeAt, withPlaneContents } from './coordinate-plane-content';
 import { addSettingsSection, closeSettingsDialog, mobileSettingsLayout, openSettingsDialog, removeSettingsSection, settingsDialogOpen, type SectionView, type SettingsSection } from './settings-dialog';
 import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperimentsShown, setRecursionDiscovered } from './experimental';
 import { createToolbarIsland, enableIslandScroll, toolbarIslands } from './toolbar-layout';
@@ -691,11 +692,13 @@ function toolbarGrip(tb: HTMLElement): HTMLElement {
 
 export async function copySelectionAsImage(): Promise<void> {
   if (!canCopyCurrentBoard()) { showToast('Автор запретил копирование'); return; }
-  const els = state.board.elements.filter(el => state.selection.has(el.id));
+  const scene = state.board.elements;
+  const ids = withPlaneContents(state.selection, scene);
+  const els = scene.filter(el => ids.has(el.id));
   if (!els.length) return;
   showToast('Копирование...');
   try {
-    const bb = contentBBox(els), pad = 8;
+    const bb = contentBBox(els, scene), pad = 8;
     const w = Math.max(1, bb.w + pad * 2), h = Math.max(1, bb.h + pad * 2);
     const scale = Math.min(2, 8000 / Math.max(w, h));
     const cv = document.createElement('canvas');
@@ -705,7 +708,7 @@ export async function copySelectionAsImage(): Promise<void> {
     const api = window.doskaAPI as { copyImage?: (data: string) => Promise<void> } | undefined;
     const makeImage = async (): Promise<Blob> => {
       await imagesLoaded(els);
-      renderScene(ctx, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, w, h, scale, 'none', undefined, true);
+      renderScene(ctx, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, w, h, scale, 'none', undefined, true, undefined, true, scene);
       return new Promise((resolve, reject) => cv.toBlob(blob => blob ? resolve(blob) : reject(new Error('Не удалось создать изображение')), 'image/png'));
     };
     if (api?.copyImage) {
@@ -729,15 +732,17 @@ export async function copySelectionAsImage(): Promise<void> {
 export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): Promise<void> {
   if (!canCopyCurrentBoard()) { showToast('Автор запретил копирование'); return; }
   const onlySelected = scope === 'selection' || (scope === 'auto' && state.selection.size > 0);
+  const scene = state.board.elements;
+  const ids = withPlaneContents(state.selection, scene);
   const els = onlySelected
-    ? state.board.elements.filter(e => state.selection.has(e.id))
-    : state.board.elements;
+    ? scene.filter(e => ids.has(e.id))
+    : scene;
   if (els.length === 0) {
     if (scope === 'selection') showToast('Сначала выделите объекты на доске');
     else alert('Страница пуста - нечего экспортировать');
     return;
   }
-  const bb = contentBBox(els);
+  const bb = contentBBox(els, scene);
   const pad = 32;
   const bw = bb.w + pad * 2;
   const bh = bb.h + pad * 2;
@@ -749,7 +754,7 @@ export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): 
   if (!c) return;
   const name = `${state.project.name.trim() || 'abax'} - ${state.board.name.trim() || 'стр'}.png`;
   await imagesLoaded(els);
-  renderScene(c, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, bw, bh, scale, 'none');
+  renderScene(c, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, bw, bh, scale, 'none', undefined, false, undefined, true, scene);
   const dataUrl = cv.toDataURL('image/png');
   const api = (window as { doskaAPI?: { exportPng(d: string, n: string): Promise<boolean> } }).doskaAPI;
   if (api) {
@@ -2223,8 +2228,9 @@ export function placeStikyNote(e: PointerEvent): void {
 /** Создаёт объект в точке экрана. Липкий стикер сразу открыт для ввода. */
 function dropToolOnCanvas(tool: ToolId, x: number, y: number, stikyNoteColor: string): void {
   if (state.view !== 'board' || !canEditBoard()) return;
+  const at = dropScenePoint(x, y);
   const el = toolDropElement(
-    tool, uid(), dropScenePoint(x, y), state.camera.zoom,
+    tool, uid(), at, state.camera.zoom,
     { color: state.style.color, width: state.style.width, opacity: state.style.opacity },
     stikyNoteColor,
   );
@@ -2237,7 +2243,7 @@ function dropToolOnCanvas(tool: ToolId, x: number, y: number, stikyNoteColor: st
     beginTextEdit({ el });
     return;
   }
-  addElement(el);
+  addElement(intoPlane(el, planeAt(state.board.elements, at.x, at.y, canTouchElement)));
   selectInserted(el.id);
 }
 
