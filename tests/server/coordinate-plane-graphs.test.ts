@@ -21,6 +21,10 @@ const graph: CoordinatePlaneGraph = {
 const plain = createCoordinatePlane('plane', { x: 0, y: 0, w: 360, h: 280 });
 const plane: CoordinatePlaneEl = { ...plain, locked: true, graphs: [graph] };
 const edited = { ...plane, graphs: [{ ...graph, latex: 'y=x^2', style: 'dashed' as const }] };
+const withPoints: CoordinatePlaneEl = {
+  ...edited,
+  significantPoints: { graphs: { [graph.id]: { roots: true, extrema: true } }, intersections: true, coordinates: true },
+};
 const fromFormula = { ...plain, id: 'from-formula', graphs: [{ ...graph, latex: 'y=x+1' }] };
 const ink: StrokeEl = {
   id: 'ink',
@@ -34,7 +38,12 @@ const ink: StrokeEl = {
   ],
   planeId: plane.id,
 };
-const caps = { coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true };
+const caps = {
+  coordinatePlanes: true,
+  coordinatePlaneContent: true,
+  coordinatePlaneGraphs: true,
+  coordinatePlaneGraphPoints: true,
+};
 const project = proj('graphs');
 project.pages[0].elements = [plane];
 const pageId = project.pages[0].id;
@@ -61,6 +70,25 @@ it('сохраняет неизменённый LaTeX и одинаково пр
   }
 });
 
+it('проверяет только настройки значимых точек и совпадает с Electron', () => {
+  expect(sanitizeElement(withPoints)).toEqual(withPoints);
+  expect(validCoordinatePlane(withPoints)).toBe(true);
+  for (const significantPoints of [
+    {},
+    { roots: true },
+    { coordinates: false },
+    { graphs: {} },
+    { graphs: { missing: { roots: true } } },
+    { graphs: { [graph.id]: {} } },
+    { graphs: { [graph.id]: { roots: true, samples: [{ x: 1, y: 2 }] } } },
+  ]) {
+    const malformed = { ...withPoints, significantPoints };
+    expect(sanitizeElement(malformed)).toBeNull();
+    expect(validCoordinatePlane(malformed)).toBe(false);
+  }
+  expect(sanitizeElement({ ...plain, significantPoints: { coordinates: true } })).toBeNull();
+});
+
 it('REST защищает графики, разрешая правку владельцу и штрих редактору', async () => {
   const app = await makeApp();
   const { id, token } = await anon(app);
@@ -73,11 +101,23 @@ it('REST защищает графики, разрешая правку влад
     (await call(app, 'POST', url + '/patch', { ...patch([{ op: 'put', el: edited }]), ...caps }, { token })).body
       .refused,
   ).toEqual([]);
+  expect(
+    (await call(app, 'POST', url + '/patch', { ...patch([{ op: 'put', el: withPoints }]), ...caps }, { token })).body
+      .refused,
+  ).toEqual([]);
+  const oldCaps = { ...caps, coordinatePlaneGraphPoints: false };
+  expect(
+    (await call(app, 'POST', url + '/patch', { ...patch([{ op: 'put', el: edited }]), ...oldCaps }, { token })).body
+      .refused,
+  ).toEqual([plane.id]);
+  expect((await call(app, 'PUT', url, { project, ...oldCaps }, { token })).status).toBe(409);
   const invite = addInvite(app, 'graph-room-editor', project.id, id, { defaultRole: 'edit' });
   const guest = await anon(app);
   const get = () => call(app, 'GET', url, undefined, { token });
   for (const op of [
     { op: 'put', el: plane },
+    { op: 'put', el: edited },
+    { op: 'put', el: { ...withPoints, significantPoints: { coordinates: true } } },
     { op: 'del', id: plane.id },
     { op: 'put', el: { ...plane, id: 'new' } },
   ] as const) {
@@ -91,7 +131,7 @@ it('REST защищает графики, разрешая правку влад
     expect(response.status).toBe(200);
     expect(response.body.refused).toEqual([op.op === 'del' ? op.id : op.el.id]);
   }
-  expect((await get()).body.project.pages[0].elements).toMatchObject([edited, ink]);
+  expect((await get()).body.project.pages[0].elements).toMatchObject([withPoints, ink]);
   expect((await call(app, 'PUT', url, { project, ...caps }, { token: guest.token })).status).toBe(409);
   expect(
     (await call(app, 'POST', url + '/patch', { ...patch([{ op: 'put', el: fromFormula }]), ...caps }, { token })).body
@@ -136,13 +176,23 @@ it.each([
   expect(guest.last('init')?.project.pages[0].elements).toContainEqual(plane);
   owner.recv(patch([{ op: 'put', el: edited }]));
   expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: edited }]);
+  owner.recv(patch([{ op: 'put', el: withPoints }]));
+  expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: withPoints }]);
+  guest.recv(patch([{ op: 'put', el: edited }]));
+  expect(guest.last('patch')?.by).toBe(-1);
+  expect(guest.last('patch')?.ops).toContainEqual({ op: 'put', el: withPoints });
+  owner.recv({ t: 'caps', patches: true, ...caps, coordinatePlaneGraphPoints: false });
+  owner.recv(patch([{ op: 'put', el: edited }]));
+  expect(owner.last('patch')?.by).toBe(-1);
+  expect(owner.last('patch')?.ops).toContainEqual({ op: 'put', el: withPoints });
+  owner.recv({ t: 'caps', patches: true, ...caps });
   guest.recv(
     patch([
       { op: 'put', el: plane },
       { op: 'put', el: ink },
     ]),
   );
-  expect(guest.last('patch')?.ops).toContainEqual({ op: 'put', el: edited });
+  expect(guest.last('patch')?.ops).toContainEqual({ op: 'put', el: withPoints });
   expect(owner.last('patch')?.ops).toMatchObject([{ op: 'put', el: ink }]);
   const pages = [{ ...project.pages[0], elements: [ink] }, project.pages[1]];
   guest.recv(patch([{ op: 'put', el: fromFormula }]));
@@ -159,8 +209,8 @@ it.each([
     },
   });
   expect(guest.last('project')?.by).toBe(-1);
-  expect(guest.last('project')?.project.pages[0].elements).toMatchObject([edited, ink]);
-  expect(owner.last('project')?.project.pages[0].elements).toMatchObject([edited, ink]);
+  expect(guest.last('project')?.project.pages[0].elements).toMatchObject([withPoints, ink]);
+  expect(owner.last('project')?.project.pages[0].elements).toMatchObject([withPoints, ink]);
   expect(owner.last('project')?.project.pages).toHaveLength(pages.length);
   owner.recv(patch([{ op: 'put', el: fromFormula }]));
   expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: fromFormula }]);

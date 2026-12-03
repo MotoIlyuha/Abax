@@ -486,7 +486,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
 
   const principalOf = info => (info.host ? null : (room.access.get(info.uid) || {}).principal || null);
   /** Кто правит (зеркало whoOf): владелец, автор элементов участника, включена ли защита. */
-  const whoOf = info => ({ privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: access.hubPermissions(room.project).protectElements === true, graphClient: !info || info.coordinatePlaneGraphs === true });
+  const whoOf = info => ({ privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: access.hubPermissions(room.project).protectElements === true, graphClient: !info || info.coordinatePlaneGraphs === true, graphPointClient: !info || info.coordinatePlaneGraphPoints === true });
   const resumeOf = info => {
     const p = principalOf(info);
     if (!p) return undefined;
@@ -721,6 +721,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         info.coordinatePlanes = m.coordinatePlanes === true;
         info.coordinatePlaneContent = m.coordinatePlaneContent === true;
         info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
+        info.coordinatePlaneGraphPoints = m.coordinatePlaneGraphPoints === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -763,6 +764,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         if (room.project?.pages.some(page => page.elements.some(el =>
           (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
           || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
+          || (info.host && !info.coordinatePlaneGraphPoints && el.type === 'coordinatePlane' && el.significantPoints)
           || (el.planeId && !info.coordinatePlaneContent)))) {
           sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
           return;

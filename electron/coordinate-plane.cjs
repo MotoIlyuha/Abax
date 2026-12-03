@@ -2,6 +2,31 @@ const limits = require('../shared/coordinate-plane-limits.json');
 const graphLimits = require('../shared/coordinate-plane-graph-limits.json');
 const planeGraphs = (el) => (el?.type === 'coordinatePlane' ? (el.graphs ?? []) : []);
 
+const planePointOptions = (el) => (el?.type === 'coordinatePlane' ? el.significantPoints : undefined);
+const planeGraphState = (el) => [planeGraphs(el), planePointOptions(el)];
+const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+function validPlanePointOptions(raw, graphs) {
+  if (raw === undefined) return true;
+  if (!graphs?.length || !record(raw) || !Object.keys(raw).length) return false;
+  return Object.entries(raw).every(([key, value]) => {
+    if (key !== 'graphs') return ['intersections', 'coordinates'].includes(key) && value === true;
+    return (
+      record(value) &&
+      Object.keys(value).length > 0 &&
+      Object.entries(value).every(
+        ([id, flags]) =>
+          graphs.some((graph) => graph.id === id) &&
+          record(flags) &&
+          Object.keys(flags).length > 0 &&
+          Object.entries(flags).every(
+            ([flag, enabled]) => ['roots', 'yIntercept', 'extrema'].includes(flag) && enabled === true,
+          ),
+      )
+    );
+  });
+}
+
 const within = (value, [min, max]) => Number.isFinite(value) && value >= min && value <= max;
 
 function validPlaneGraphs(raw) {
@@ -36,6 +61,7 @@ function validCoordinatePlane(el) {
   const s = el.settings;
   return (
     validPlaneGraphs(el.graphs) &&
+    validPlanePointOptions(el.significantPoints, el.graphs) &&
     within(el.x, limits.position) &&
     within(el.y, limits.position) &&
     within(el.w, limits.size) &&
@@ -51,4 +77,4 @@ function validCoordinatePlane(el) {
   );
 }
 
-module.exports = { validCoordinatePlane, planeGraphs };
+module.exports = { validCoordinatePlane, planeGraphs, planeGraphState, planePointOptions };

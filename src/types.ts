@@ -182,11 +182,24 @@ export interface CoordinatePlaneGraph {
   visible: boolean;
 }
 
+export interface PlaneGraphPointOptions {
+  roots?: true;
+  yIntercept?: true;
+  extrema?: true;
+}
+
+export interface PlanePointOptions {
+  graphs?: Record<string, PlaneGraphPointOptions>;
+  intersections?: true;
+  coordinates?: true;
+}
+
 export interface CoordinatePlaneEl extends BaseEl {
   type: 'coordinatePlane';
   x: number; y: number; w: number; h: number;
   settings: CoordinatePlaneSettings;
   graphs?: CoordinatePlaneGraph[];
+  significantPoints?: PlanePointOptions;
   color?: string;
   width?: number;
   locked?: boolean;

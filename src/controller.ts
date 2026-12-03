@@ -1,3 +1,4 @@
+import { createPlanePointTooltip } from './coordinate-plane-point-tooltip';
 import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
@@ -32,7 +33,7 @@ import { isNativeApp } from './native';
 import { myAvatar, myCursorId, onProfileChange } from './profile';
 import { fxForget, fxMove } from './cursor-fx';
 import { settingsDialogOpen } from './settings-dialog';
-import { animateInkRecognition, mathPicture, onBoardFrame, presenting, requestRender, renderScene } from './renderer';
+import { animateInkRecognition, mathPicture, onBoardFrame, planeGraphPreviewActive, presenting, requestRender, renderScene } from './renderer';
 import { animateCameraTo, cancelCameraAnim, clampZoom, motionReduced } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { cancelActiveInteraction, onCancelInteraction } from './interaction';
@@ -343,6 +344,16 @@ export function initController(canvas: HTMLCanvasElement): void {
     }
     return null;
   };
+
+  const pointTooltip = createPlanePointTooltip(
+    canvas,
+    () => state.view === 'board' && state.tool === 'select' && !spacePan && !gesture && !action && !state.liveEdit,
+    (x, y) => {
+      const hit = topHit(x, y);
+      return hit && !planeGraphPreviewActive(hit) ? hit : null;
+    },
+  );
+  onBoardFrame((cam, width, height) => pointTooltip.update(cam, width, height, state.board.elements));
 
   onBoardFrame(() => {
     const active = state.view === 'board' && state.tool === 'reactionStamp' && canEditBoard();

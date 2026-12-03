@@ -1,3 +1,4 @@
+import { drawPlanePoints, type PointLabelBox } from './coordinate-plane-point-render';
 import { drawPlaneGraphs } from './coordinate-plane-graph-render';
 import { PLANE_BACKGROUND } from './coordinate-plane';
 import type { CoordinatePlaneEl } from './types';
@@ -167,7 +168,18 @@ export function drawCoordinatePlane(
       ctx.fill();
     }
   }
+  const axisLabels: PointLabelBox[] = [];
   if (Math.min(w, h) >= 36 * u) {
+    const printLabel = (label: string, left: number, center: number, width?: number) => {
+      ctx.fillText(label, left, center);
+      if (plane.significantPoints?.coordinates)
+        axisLabels.push({
+          x: left - u,
+          y: center - 7 * u,
+          w: (width ?? ctx.measureText(label).width) + 2 * u,
+          h: 14 * u,
+        });
+    };
     ctx.font = `${12 * u}px "Segoe UI", system-ui, sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
@@ -187,7 +199,7 @@ export function drawCoordinatePlane(
           (vertical && left < ox + 22 * u && right > ox - 22 * u)
         )
           continue;
-        ctx.fillText(label, left, labelY);
+        printLabel(label, left, labelY, 2 * half);
         lastX = right;
       }
       for (const tick of yMarks) {
@@ -201,19 +213,23 @@ export function drawCoordinatePlane(
         const label = labelOf(-tick.value);
         const width = ctx.measureText(label).width;
         const left = ox >= width + 10 * u ? ox - width - 7 * u : ox + 7 * u;
-        if (left + width <= w - 4 * u) ctx.fillText(label, left, tick.position);
+        if (left + width <= w - 4 * u) printLabel(label, left, tick.position, width);
       }
       if (horizontal && vertical) {
         const zeroX = ox + (ox >= 16 * u ? -13 : 7) * u;
-        if (zeroX + 8 * u <= w) ctx.fillText('0', zeroX, labelY);
+        if (zeroX + 8 * u <= w) printLabel('0', zeroX, labelY);
       }
     }
     if (s.showAxes) {
-      if (horizontal) ctx.fillText('X', w - 19 * u, oy + (oy >= 17 * u ? -10 : 10) * u);
-      if (vertical) ctx.fillText('Y', ox + (ox + 20 * u <= w ? 8 : -15) * u, 12 * u);
+      if (horizontal) printLabel('X', w - 19 * u, oy + (oy >= 17 * u ? -10 : 10) * u);
+      if (vertical) printLabel('Y', ox + (ox + 20 * u <= w ? 8 : -15) * u, 12 * u);
     }
   }
-  if (plane.graphs?.length) drawPlaneGraphs(ctx, plane, zoom, { minX, maxX, minY, maxY }, onGraphsReady);
+  if (plane.graphs?.length) {
+    const view = { minX, maxX, minY, maxY };
+    drawPlaneGraphs(ctx, plane, zoom, view, onGraphsReady);
+    drawPlanePoints(ctx, plane, zoom, view, onGraphsReady, axisLabels);
+  }
   if (plane.color && plane.width) {
     ctx.strokeStyle = plane.color;
     ctx.lineWidth = plane.width * 2;

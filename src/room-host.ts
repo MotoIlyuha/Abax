@@ -162,6 +162,7 @@ interface Client {
   coordinatePlanes?: boolean;
   coordinatePlaneContent?: boolean;
   coordinatePlaneGraphs?: boolean;
+  coordinatePlaneGraphPoints?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -647,6 +648,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   const whoOf = (info: Client | null): GuardWho => ({
     privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: perms().protectElements === true,
     graphClient: !info || info.coordinatePlaneGraphs === true,
+    graphPointClient: !info || info.coordinatePlaneGraphPoints === true,
   });
   /** Секрет возобновления, выданный хабом этому участнику (P2P). */
   const resumeOf = (info: Client): string | undefined => {
@@ -809,6 +811,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
         info.coordinatePlanes = m.coordinatePlanes === true;
         info.coordinatePlaneContent = m.coordinatePlaneContent === true;
         info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
+        info.coordinatePlaneGraphPoints = m.coordinatePlaneGraphPoints === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -906,6 +909,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     if (room.project?.pages.some(page => page.elements.some(el =>
       (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
       || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
+      || (info.host && !info.coordinatePlaneGraphPoints && el.type === 'coordinatePlane' && el.significantPoints)
       || ('planeId' in el && el.planeId && !info.coordinatePlaneContent)))) {
       sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
       return;

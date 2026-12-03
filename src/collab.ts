@@ -373,7 +373,7 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       // хаб умеет патчи — сообщаем, что мы тоже: до ответа он шлёт полные проекты
       hubPatches = m.patches === true;
       // noteId — чем я подписываю реакции и комментарии: по нему остальные красят мои реакции цветом моей плашки
-      if (hubPatches) send({ t: 'caps', patches: true, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, noteId: clientId() });
+      if (hubPatches) send({ t: 'caps', patches: true, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true, noteId: clientId() });
       if (m.project) applyRemoteProject(m.project as Project);
       followHostPages(users);
       renderRemoteCursors();

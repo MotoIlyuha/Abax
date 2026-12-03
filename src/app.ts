@@ -707,7 +707,7 @@ export async function copySelectionAsImage(): Promise<void> {
     if (!ctx) throw new Error('Не удалось создать изображение');
     const api = window.doskaAPI as { copyImage?: (data: string) => Promise<void> } | undefined;
     const makeImage = async (): Promise<Blob> => {
-      await imagesLoaded(els);
+      await imagesLoaded(els, true);
       renderScene(ctx, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, w, h, scale, 'none', undefined, true, undefined, true, scene);
       return new Promise((resolve, reject) => cv.toBlob(blob => blob ? resolve(blob) : reject(new Error('Не удалось создать изображение')), 'image/png'));
     };
@@ -753,7 +753,7 @@ export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): 
   const c = cv.getContext('2d');
   if (!c) return;
   const name = `${state.project.name.trim() || 'abax'} - ${state.board.name.trim() || 'стр'}.png`;
-  await imagesLoaded(els);
+  await imagesLoaded(els, true);
   renderScene(c, els, { x: bb.x0 - pad, y: bb.y0 - pad, zoom: 1 }, bw, bh, scale, 'none', undefined, false, undefined, true, scene);
   const dataUrl = cv.toDataURL('image/png');
   const api = (window as { doskaAPI?: { exportPng(d: string, n: string): Promise<boolean> } }).doskaAPI;

@@ -1,4 +1,4 @@
-import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs } from './coordinate-plane-graphs';
+import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs, withPointOptions } from './coordinate-plane-graphs';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
 import { ICONS } from './icons';
 import { configureMathfield } from './math/field';
@@ -8,8 +8,9 @@ import type { MathfieldElement } from './math/mathlive';
 import { claimMenu, closeMenu, openMenu, releaseMenu } from './menu-motion';
 import { mathPicture, setPlaneGraphPreview } from './renderer';
 import { pushHistory, replaceElements, state, uid } from './state';
+import { createSpoiler } from './spoiler';
 import { createTabPill } from './tab-pill';
-import type { CoordinatePlaneEl, CoordinatePlaneGraph } from './types';
+import type { CoordinatePlaneEl, CoordinatePlaneGraph, PlaneGraphPointOptions, PlanePointOptions } from './types';
 
 const MENU = 'coordinatePlaneGraphs';
 type Graph = CoordinatePlaneGraph;
@@ -152,7 +153,103 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
   editor.append(modes.el, inkSlot, entry, status, styles, actions);
   editor.hidden = true;
   list.append(editor);
-  panel.append(title, empty, list);
+  const pointControls = node('div', 'plane-point-controls');
+  const pointGraph = node('select');
+  const pointGraphField = node('label', 'plane-number');
+  pointGraphField.append(node('span', '', 'График'), pointGraph);
+  pointControls.append(pointGraphField);
+  const ownFlags = node('div', 'plane-point-flags');
+  const graphFlag = (key: keyof PlaneGraphPointOptions, label: string) => {
+    const input = flag(ownFlags, label, (plane, options, enabled) => {
+      const id = pointGraph.value;
+      if (!planeGraphs(plane).some((graph) => graph.id === id)) return;
+      const previous = options.graphs && Object.hasOwn(options.graphs, id) ? options.graphs[id] : {};
+      const next = { ...previous, [key]: enabled ? (true as const) : undefined };
+      commitPlane(plane, withPointOptions(plane, { ...options, graphs: { ...options.graphs, [id]: next } }));
+    });
+    return { key, input };
+  };
+  const graphFlags = [
+    graphFlag('roots', 'Нули функции'),
+    graphFlag('yIntercept', 'Пересечение с осью Y'),
+    graphFlag('extrema', 'Экстремумы'),
+  ];
+  pointControls.append(ownFlags);
+  const planeFlags = node('div', 'plane-point-flags plane-point-shared');
+  const planeFlag = (key: 'intersections' | 'coordinates', label: string) =>
+    flag(planeFlags, label, (plane, options, enabled) => {
+      commitPlane(plane, withPointOptions(plane, { ...options, [key]: enabled ? true : undefined }));
+    });
+  const intersections = planeFlag('intersections', 'Пересечения графиков');
+  const coordinates = planeFlag('coordinates', 'Показывать координаты точек');
+  pointControls.append(planeFlags);
+  const significantPoints = createSpoiler({
+    className: 'plane-point-settings',
+    summary: 'Значимые точки',
+    content: pointControls,
+    onToggle: () => requestAnimationFrame(position),
+  });
+  let shownPointGraphs: readonly Graph[] | undefined;
+  let shownOptionsKey = '';
+  panel.append(title, empty, list, significantPoints);
+  new ResizeObserver(position).observe(panel);
+  pointGraph.addEventListener('change', () => {
+    const plane = current();
+    if (plane) updatePointSettings(plane);
+  });
+
+  function flag(
+    parent: HTMLElement,
+    text: string,
+    change: (plane: CoordinatePlaneEl, options: PlanePointOptions, enabled: boolean) => void,
+  ): HTMLInputElement {
+    const label = node('label', 'plane-flag', text);
+    const input = node('input');
+    input.type = 'checkbox';
+    input.addEventListener('change', () => {
+      const plane = current();
+      if (plane) change(plane, plane.significantPoints ?? {}, input.checked);
+    });
+    label.prepend(input);
+    parent.append(label);
+    return input;
+  }
+
+  function updatePointSettings(plane: CoordinatePlaneEl): void {
+    const graphs = planeGraphs(plane);
+    significantPoints.hidden = !graphs.length || !!draft;
+    const options = plane.significantPoints;
+    const key =
+      shownPointGraphs === plane.graphs
+        ? shownOptionsKey
+        : JSON.stringify(graphs.map(({ id, latex, visible }) => [id, latex, visible]));
+    shownPointGraphs = plane.graphs;
+    if (key !== shownOptionsKey) {
+      const selected = pointGraph.value;
+      shownOptionsKey = key;
+      pointGraph.replaceChildren(
+        ...graphs.map((graph, index) => {
+          const name = 'График ' + (index + 1);
+          const suffix = graph.visible ? '' : ' (скрыт)';
+          const option = node('option', '', name + suffix);
+          option.value = graph.id;
+          void mathPicture(graph.latex, '#1f2329').promise.then(
+            ({ math }) => {
+              option.textContent = name + ' · ' + math + suffix;
+            },
+            () => {},
+          );
+          return option;
+        }),
+      );
+      if (graphs.some(({ id }) => id === selected)) pointGraph.value = selected;
+    }
+    const selected = pointGraph.value;
+    const flags = options?.graphs && Object.hasOwn(options.graphs, selected) ? options.graphs[selected] : undefined;
+    for (const { key, input } of graphFlags) input.checked = !!flags?.[key];
+    intersections.checked = !!options?.intersections;
+    coordinates.checked = !!options?.coordinates;
+  }
 
   function current(): CoordinatePlaneEl | undefined {
     if (!anchor || state.view !== 'board' || !canEdit() || state.project.id !== projectId || state.pageId !== pageId)
@@ -175,7 +272,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     const below = buttonBounds.bottom - bounds.top + 6;
     const above = Math.min(buttonBounds.top - bounds.top - 6, available - margin);
     const spaceBelow = available - below - margin;
-    const preferredHeight = draft?.handwriting ? 390 : draft ? 230 : 100;
+    const preferredHeight = draft?.handwriting ? 390 : draft ? 230 : significantPoints.open ? 380 : 100;
     const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
     const space = Math.max(0, useBelow ? spaceBelow : above - margin);
     panel.style.left = px(
@@ -271,14 +368,19 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     empty.hidden = !!graphs?.length || !!draft;
     add.disabled = (graphs?.length ?? 0) >= GRAPH_LIMITS.count;
     add.title = add.disabled ? 'До ' + GRAPH_LIMITS.count + ' графиков в одной плоскости' : 'Добавить график';
+    updatePointSettings(plane);
     position();
     if (changed && draft?.field) void validate(false);
   }
 
   function commit(plane: CoordinatePlaneEl, graphs: Graph[]): void {
+    commitPlane(plane, withPlaneGraphs(plane, graphs));
+  }
+
+  function commitPlane(plane: CoordinatePlaneEl, replacement: CoordinatePlaneEl): void {
     pushHistory(state.board.elements);
     replaceElements(
-      state.board.elements.map((el) => (el === plane ? withPlaneGraphs(plane, graphs) : el)),
+      state.board.elements.map((el) => (el === plane ? replacement : el)),
       plane.id,
     );
   }
@@ -363,7 +465,8 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     report();
     save.disabled = false;
     const preview = original ? before.map((item) => (item === original ? { ...graph, visible: true } : item)) : next;
-    setPlaneGraphPreview(plane, withPlaneGraphs(plane, preview));
+    const { significantPoints: _options, ...previewPlane } = withPlaneGraphs(plane, preview);
+    setPlaneGraphPreview(plane, previewPlane);
   }
 
   function changeMode(mode: string): void {

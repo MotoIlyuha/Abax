@@ -1,7 +1,7 @@
 import { applyTableEdit } from './tables/sync';
 import { sanitizeElement } from './file';
 import { isElementLocked } from './element-lock';
-import { planeGraphs } from './coordinate-plane-graphs';
+import { planeGraphs, planeGraphState, planePointOptions } from './coordinate-plane-graphs';
 import { isPlaneContent } from './coordinate-plane-content';
 import type { Element, Page, TaskEl } from './types';
 import { same, type BoardPatch, type ElementOp } from './delta';
@@ -21,6 +21,7 @@ export interface GuardWho {
   protect: boolean;
   /** Старый владелец комнаты может править другие объекты, пока на странице есть графики. */
   graphClient?: boolean;
+  graphPointClient?: boolean;
 }
 
 export interface GuardResult {
@@ -59,16 +60,18 @@ export function isForeign(el: Element, who: GuardWho): boolean {
  * чужой элемент не меняется; автор известного элемента не меняется никогда.
  */
 function graphProtected(el: Element | undefined, who: GuardWho): boolean {
-  return (!who.privileged || who.graphClient === false) && planeGraphs(el).length > 0;
+  return ((!who.privileged || who.graphClient === false) && planeGraphs(el).length > 0)
+    || (who.graphPointClient === false && !!planePointOptions(el));
 }
 
 export function guardElementPut(known: Element | undefined, incoming: Element, who: GuardWho): Element | null {
   if (known && (isPlaneContent(known) ? known.planeId : undefined) !== (isPlaneContent(incoming) ? incoming.planeId : undefined)) return null;
-  if ((!who.privileged || who.graphClient === false) && !same(planeGraphs(known), planeGraphs(incoming))) return null;
+  if ((!who.privileged || who.graphClient === false) && !same(planeGraphState(known), planeGraphState(incoming))) return null;
+  if (who.graphPointClient === false && !same(planePointOptions(known), planePointOptions(incoming))) return null;
   if (isElementLocked(known)) {
     if (incoming.type !== known.type) return null;
     // Замок КП сохраняет её геометрию, а владелец может менять формулы.
-    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined } : {};
+    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, significantPoints: undefined } : {};
     if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {

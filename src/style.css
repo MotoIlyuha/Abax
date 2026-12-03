@@ -7660,3 +7660,20 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
   .qm-math-graph .qm-btn { width: 40px; height: 40px; }
   .qm-math-graph .qm-math-formats button, .plane-graph-handwriting button, .formula-graph-guide button { min-height: 40px; }
 }
+
+.plane-point-settings { border-top: 1px solid var(--border); }
+.plane-point-settings > summary { cursor: pointer; min-height: 32px; font-size: 13px; font-weight: 600; }
+.plane-point-controls { display: grid; gap: 5px; padding: 2px 0 1px; }
+.plane-point-controls select {
+  min-width: 0; width: 100%; padding: 5px 7px; border: 1px solid var(--border); border-radius: 7px;
+  color: var(--fg); background: var(--surface-sunken); font: inherit; text-overflow: ellipsis;
+}
+.plane-point-flags { display: grid; }
+.plane-point-shared { border-top: 1px solid var(--border); padding-top: 4px; }
+.plane-point-tooltip {
+  position: absolute; z-index: 20; pointer-events: none; box-sizing: border-box;
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; max-width: 240px;
+  color: var(--fg); background: var(--panel); box-shadow: var(--shadow-tip);
+  font-size: 12px; line-height: 1.35;
+}
+.plane-point-tooltip > div + div { color: var(--fg-secondary); font-variant-numeric: tabular-nums; }

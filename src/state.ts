@@ -16,7 +16,7 @@ import { hasUnresolvedComments, preserveLiveFields, syncCommentsWithMovedElement
 import { describeChange } from './history-diff';
 import { isElementLocked } from './element-lock';
 import { intoPlane, isPlaneContent, planeById, withPlaneContents } from './coordinate-plane-content';
-import { planeGraphs } from './coordinate-plane-graphs';
+import { planeGraphs, planeGraphState } from './coordinate-plane-graphs';
 import { same } from './delta';
 
 export interface LiveStroke {
@@ -418,7 +418,7 @@ function preserveOwnerGraphs(next: Element[], before: Element[]): Element[] {
   const known = new Map(before.filter(el => planeGraphs(el).length).map(el => [el.id, el]));
   const incoming = new Map(next.filter(el => planeGraphs(el).length).map(el => [el.id, el]));
   if (!known.size && !incoming.size) return next;
-  const allowed = (el: Element) => same(planeGraphs(known.get(el.id)), planeGraphs(incoming.get(el.id)));
+  const allowed = (el: Element) => same(planeGraphState(known.get(el.id)), planeGraphState(incoming.get(el.id)));
   return preserveForeign(next, before, allowed);
 }
 
@@ -469,8 +469,19 @@ export function selectedElements(): Element[] {
 export function cloneBoardElement(el: Element, id: string): Element {
   const copy = { ...structuredClone(el), id };
   if (copy.type === 'coordinatePlane' && copy.graphs) {
-    if (canManagePlaneGraphs()) copy.graphs = copy.graphs.map(graph => ({ ...graph, id: uid() }));
-    else delete copy.graphs;
+    if (canManagePlaneGraphs()) {
+      const flags = copy.significantPoints?.graphs;
+      const remapped = new Map<string, NonNullable<typeof flags>[string]>();
+      copy.graphs = copy.graphs.map(graph => {
+        const id = uid();
+        if (flags && Object.hasOwn(flags, graph.id)) remapped.set(id, flags[graph.id]);
+        return { ...graph, id };
+      });
+      if (flags) copy.significantPoints = { ...copy.significantPoints, graphs: Object.fromEntries(remapped) };
+    } else {
+      delete copy.graphs;
+      delete copy.significantPoints;
+    }
   }
   return copy;
 }

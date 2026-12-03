@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import { Board } from './fixtures';
-import { mathToBoard } from '../src/coordinate-plane';
+import { createCoordinatePlane, mathToBoard } from '../src/coordinate-plane';
+import { newPlaneGraph } from '../src/coordinate-plane-graphs';
 import type { CoordinatePlaneEl } from '../src/types';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Настройки координатной плоскости' });
@@ -279,5 +280,305 @@ test.describe('сенсорный экран', () => {
     await panel(page).getByRole('button', { name: 'Сохранить' }).tap();
     expect((await planes(board))[0].graphs?.[0].latex).toBe('y=x^2');
     await expect.poll(() => page.evaluate(() => window.mathVirtualKeyboard.visible)).toBe(false);
+  });
+});
+
+test('значимые точки: фильтры, подсказки, история, копирование и экспорт', async ({ page }, info) => {
+  test.setTimeout(45_000);
+  const board = await open(page);
+  const first = await drawPlane(board, 325, 280);
+  const second = await drawPlane(board, 770, 280);
+  const third = await drawPlane(board, 325, 615);
+  async function edit(id: string) {
+    const plane = (await planes(board)).find((candidate) => candidate.id === id)!;
+    await board.move({ x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 });
+    await graphButton(page, id).click();
+  }
+  const option = (name: string) => panel(page).getByRole('checkbox', { name, exact: true });
+  const tooltip = page.locator('.plane-point-tooltip');
+  const spoiler = panel(page).getByText('Значимые точки', { exact: true });
+
+  await edit(first.id);
+  await add(page, 'y=x^2-2');
+  await add(page, 'y=1');
+  expect((await planes(board))[0].significantPoints).toBeUndefined();
+  await spoiler.click();
+  const roots = option('Нули функции');
+  const axis = option('Пересечение с осью Y');
+  const extrema = option('Экстремумы');
+  const intersections = option('Пересечения графиков');
+  const coords = option('Показывать координаты точек');
+  for (const item of [roots, axis, extrema, intersections, coords]) {
+    await expect(item).not.toBeChecked();
+    await item.check();
+  }
+  const graphSelect = panel(page).getByRole('combobox', { name: 'График' });
+  await graphSelect.selectOption({ index: 1 });
+  await expect(roots).not.toBeChecked();
+  await expect(intersections).toBeChecked();
+  await axis.check();
+  await graphSelect.selectOption({ index: 0 });
+  await expect(roots).toBeChecked();
+  await expect(panel(page)).not.toHaveClass(/mm-morph|mm-in/);
+  await page.screenshot({ path: info.outputPath('significant-points-panel.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await board.tool('v');
+  await board.move(mathToBoard(first, { x: 0, y: -2 }));
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toContainText('Локальный минимум');
+  await expect(tooltip).toContainText('Пересечение с осью Y');
+  await board.move(mathToBoard(first, { x: Math.sqrt(3), y: 1 }));
+  await expect(tooltip).toContainText('Пересечение графиков');
+
+  await edit(first.id);
+  await panel(page).getByRole('button', { name: 'Скрыть график' }).nth(1).click();
+  await page.keyboard.press('Escape');
+  await board.move(mathToBoard(first, { x: Math.sqrt(3), y: 1 }));
+  await expect(tooltip).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect(tooltip).toBeVisible();
+  await page.keyboard.press('Control+Shift+z');
+  await expect(tooltip).toBeHidden();
+  await page.keyboard.press('Control+z');
+  await expect(tooltip).toBeVisible();
+  expect((await planes(board))[0].significantPoints?.coordinates).toBe(true);
+  await edit(first.id);
+  await coords.uncheck();
+  await page.keyboard.press('Escape');
+  expect((await planes(board))[0].significantPoints?.coordinates).toBeUndefined();
+  await page.keyboard.press('Control+z');
+  expect((await planes(board))[0].significantPoints?.coordinates).toBe(true);
+  await page.keyboard.press('Control+Shift+z');
+  expect((await planes(board))[0].significantPoints?.coordinates).toBeUndefined();
+  await page.keyboard.press('Control+z');
+  await edit(first.id);
+  await panel(page).getByRole('button', { name: 'Изменить формулу' }).first().click();
+  await input(page, 'y=x^2-1');
+  await panel(page).getByRole('button', { name: 'Сохранить' }).click();
+  await page.keyboard.press('Escape');
+  await board.move(mathToBoard(first, { x: 0, y: -1 }));
+  await expect(tooltip).toContainText('Локальный минимум');
+  await page.keyboard.press('Control+z');
+  await expect(tooltip).toBeHidden();
+  await board.move(mathToBoard(first, { x: 0, y: -2 }));
+  await expect(tooltip).toContainText('Локальный минимум');
+
+  for (const [plane, latex] of [
+    [second, 'y=\\sin(x)'],
+    [third, 'y=\\sqrt{x}'],
+  ] as const) {
+    await edit(plane.id);
+    await add(page, latex);
+    if (!(await roots.isVisible())) await spoiler.click();
+    await roots.check();
+    await axis.check();
+    await extrema.check();
+    await coords.check();
+    await page.keyboard.press('Escape');
+  }
+  await board.move(mathToBoard(third, { x: 0, y: 0 }));
+  await expect(tooltip).toContainText('Нуль функции');
+  await expect(tooltip).toContainText('Локальный минимум');
+  await page.screenshot({ path: info.outputPath('significant-points-board.png'), animations: 'disabled' });
+
+  const center2 = mathToBoard(second, { x: 0, y: 0 });
+  await board.move(center2);
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await planes(board))[1].settings.scaleX).toBeGreaterThan(40);
+  await page.mouse.down({ button: 'middle' });
+  const end = await board.screen({ x: center2.x + 25, y: center2.y + 16 });
+  await page.mouse.move(end.x, end.y, { steps: 4 });
+  await page.mouse.up({ button: 'middle' });
+  const moved = (await planes(board))[1];
+  expect(moved.settings.originX).not.toBe(second.settings.originX);
+  await board.move(mathToBoard(moved, { x: 0, y: 0 }));
+  await expect(tooltip).toContainText('Нуль функции');
+  await page.locator('.plane-trigger[data-plane-id="' + second.id + '"]').click();
+  await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
+  const scaleY = settings(page).getByRole('spinbutton', { name: 'Масштаб Y' });
+  await scaleY.fill('29');
+  await scaleY.press('Enter');
+  await page.keyboard.press('Escape');
+  await board.click({ x: moved.x + 24, y: moved.y + 26 });
+  await board.drag([
+    { x: moved.x + moved.w, y: moved.y + moved.h },
+    { x: moved.x + moved.w + 45, y: moved.y + moved.h + 27 },
+  ]);
+  const resized = (await planes(board))[1];
+  expect(resized.w).toBeGreaterThan(moved.w);
+  expect(resized.settings.scaleY).toBe(29);
+  await board.move(mathToBoard(resized, { x: Math.PI / 2, y: 1 }));
+  await expect(tooltip).toContainText('Локальный максимум');
+
+  await board.tool('p');
+  const a = mathToBoard(first, { x: -0.5, y: -2 });
+  const b = mathToBoard(first, { x: 0.5, y: -2 });
+  await board.drag([a, b]);
+  expect((await board.elements()).find((el) => el.type === 'stroke')?.planeId).toBe(first.id);
+  await expect(tooltip).toBeHidden();
+  await board.tool('v');
+  await board.click({ x: first.x + 28, y: first.y + 25 });
+  await page.keyboard.press('Control+d');
+  const duplicate = (await planes(board)).at(-1)!;
+  const original = (await planes(board))[0];
+  expect(duplicate.significantPoints?.coordinates).toBe(true);
+  expect(Object.keys(duplicate.significantPoints?.graphs ?? {}).sort()).toEqual(
+    duplicate.graphs?.map((g) => g.id).sort(),
+  );
+  expect(duplicate.graphs?.map((g) => g.id)).not.toEqual(original.graphs?.map((g) => g.id));
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+v');
+  await expect.poll(async () => (await planes(board)).length).toBe(5);
+  const pasted = (await planes(board)).at(-1)!;
+  expect(pasted.significantPoints?.intersections).toBe(true);
+  expect(Object.keys(pasted.significantPoints?.graphs ?? {}).sort()).toEqual(pasted.graphs?.map((g) => g.id).sort());
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await planes(board)).length).toBe(4);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await planes(board)).length).toBe(3);
+  await page.keyboard.press('Escape');
+  await board.saved();
+  const before = await planes(board);
+  await page.reload();
+  await board.ready();
+  expect(await planes(board)).toEqual(before);
+
+  const projectDownload = page.waitForEvent('download');
+  await page.locator('#btn-export').click();
+  await page.locator('#export-menu [data-action="project"]').click();
+  const json = JSON.parse(await readFile((await (await projectDownload).path())!, 'utf8'));
+  expect(json.pages[0].elements.filter((el: CoordinatePlaneEl) => el.type === 'coordinatePlane')).toEqual(before);
+  const png = page.waitForEvent('download');
+  await board.exportPng();
+  const screenshot = await png;
+  await screenshot.saveAs(info.outputPath('significant-points-export.png'));
+  const base64 = (await readFile((await screenshot.path())!)).toString('base64');
+  const painted = await page.evaluate(async (data) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let marker = 0;
+    let label = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] === 38 && pixels[i + 1] === 52 && pixels[i + 2] === 73) marker++;
+      if (pixels[i] === 249 && pixels[i + 1] === 251 && pixels[i + 2] === 254) label++;
+    }
+    return { marker, label };
+  }, base64);
+  expect(painted.marker).toBeGreaterThan(8);
+  expect(painted.label).toBeGreaterThan(40);
+});
+
+test.describe('значимые точки на сенсорном экране', () => {
+  test.use({ hasTouch: true, viewport: { width: 820, height: 800 } });
+  test('касание маркера показывает подсказку и сохраняет обычное выделение', async ({ page }) => {
+    const board = await open(page);
+    const plane = await drawPlane(board, 380, 310);
+    await graphButton(page, plane.id).click();
+    await add(page, 'y=x^2');
+    await panel(page).getByText('Значимые точки', { exact: true }).click();
+    await panel(page).getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
+    await page.keyboard.press('Escape');
+    await board.tool('v');
+    const origin = await board.screen(mathToBoard(plane, { x: 0, y: 0 }));
+    const tooltip = page.locator('.plane-point-tooltip');
+    await expect(async () => {
+      await page.keyboard.press('Escape');
+      await page.touchscreen.tap(origin.x, origin.y);
+      await expect(tooltip).toBeVisible({ timeout: 500 });
+    }).toPass({ timeout: 6000 });
+    expect((await board.state()).selection).toContain(plane.id);
+    await expect(tooltip).toContainText('Нуль функции');
+    await page.touchscreen.tap(origin.x + 60, origin.y + 70);
+    await expect(tooltip).toBeHidden();
+  });
+});
+
+test('две КП по 12 графиков остаются отзывчивыми при локальных жестах', async ({ page }, info) => {
+  const board = await open(page);
+  const elements: CoordinatePlaneEl[] = [155, 760].map((x, planeIndex) => {
+    const graphs = Array.from({ length: 12 }, (_, i) =>
+      newPlaneGraph('graph-' + i, i, '\\sin(' + (8 + i + planeIndex) + 'x)+' + i / 20),
+    );
+    return {
+      ...createCoordinatePlane('busy-plane-' + planeIndex, { x, y: 205, w: 500, h: 360 }),
+      graphs,
+      significantPoints: {
+        intersections: true,
+        coordinates: true,
+        graphs: Object.fromEntries(graphs.map(({ id }) => [id, { roots: true, extrema: true }])),
+      },
+    };
+  });
+  const source = {
+    id: 'dense-graphs',
+    name: 'Проба значимых точек',
+    pages: [{ id: 'graphs', elements, grid: 'none' }],
+  };
+  await page.locator('#btn-help').click();
+  await page.locator('#side-panel .sp-mode').click();
+  await page.locator('.ss-menu [data-value="import"]').click();
+  const file = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: /Файл проекта/ }).click();
+  await (
+    await file
+  ).setFiles({
+    name: 'dense-graphs.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(source)),
+  });
+  await expect.poll(async () => (await planes(board)).map((plane) => plane.graphs?.length)).toEqual([12, 12]);
+  if (await page.locator('#side-panel').isVisible()) await page.locator('#side-panel-close').click();
+  await board.tool('v');
+  await board.settleCamera();
+  const tooltip = page.locator('.plane-point-tooltip');
+  const first = (await planes(board))[0];
+  const origin = mathToBoard(first, { x: 0, y: 0 });
+  await board.move(origin);
+  await expect(tooltip).toBeVisible();
+
+  const stats = page.evaluate(
+    () =>
+      new Promise<{ frames: number; maxGapMs: number }>((resolve) => {
+        const start = performance.now();
+        let last = start,
+          frames = 0,
+          maxGap = 0;
+        function frame(now: number) {
+          frames++;
+          maxGap = Math.max(maxGap, now - last);
+          last = now;
+          if (now - start < 1000) requestAnimationFrame(frame);
+          else resolve({ frames, maxGapMs: Math.round(maxGap) });
+        }
+        requestAnimationFrame(frame);
+      }),
+  );
+  await page.mouse.down({ button: 'middle' });
+  const end = await board.screen({ x: origin.x + 64, y: origin.y + 36 });
+  await page.mouse.move(end.x, end.y, { steps: 12 });
+  await page.mouse.up({ button: 'middle' });
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -180);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await planes(board))[0].settings.scaleX).toBeGreaterThan(40);
+  const moved = (await planes(board))[0];
+  expect(moved.settings.originX).not.toBe(first.settings.originX);
+  await board.move(mathToBoard(moved, { x: 0, y: 0 }));
+  await expect(tooltip).toBeVisible();
+  const measured = await stats;
+  expect(measured.frames).toBeGreaterThan(5);
+  expect(measured.maxGapMs).toBeLessThan(500);
+  await info.attach('Кадры при панорамировании и смене масштаба', {
+    body: JSON.stringify(measured),
+    contentType: 'application/json',
   });
 });

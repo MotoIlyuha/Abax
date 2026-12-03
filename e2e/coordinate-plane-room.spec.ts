@@ -1,3 +1,5 @@
+import { mathToBoard } from '../src/coordinate-plane';
+import type { CoordinatePlaneEl } from '../src/types';
 import { expect, test } from './host';
 
 test('гость видит КП и полученные настройки, а редактирует только при наличии права', async ({ host, join }) => {
@@ -45,7 +47,7 @@ test('гость видит КП и полученные настройки, а 
   expect((await guest.board.elements())[0]).toMatchObject({ settings: { scaleX: 55, scaleY: 55 } });
 });
 
-test('автор меняет график заблокированной КП, редактор видит его и рисует внутри КП', async ({ host, join }) => {
+test('автор меняет график и точки заблокированной КП, редактор видит их и рисует внутри КП', async ({ host, join }) => {
   await host.page.locator('#btn-more-tools').click();
   await host.page.getByRole('switch', { name: 'Координатная плоскость' }).check();
   await host.page.locator('#btn-more-tools').click();
@@ -60,17 +62,26 @@ test('автор меняет график заблокированной КП, 
   const panel = host.page.getByRole('dialog', { name: 'Графики' });
   await panel.getByRole('button', { name: 'Добавить график' }).click();
   await panel.locator('math-field').evaluate((el) => {
-    (el as HTMLElement & { value: string }).value = 'y=1/x';
+    (el as HTMLElement & { value: string }).value = 'y=x^2';
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await panel.getByRole('button', { name: 'Сохранить' }).click();
+  await panel.getByText('Значимые точки', { exact: true }).click();
+  await panel.getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
+  await panel.getByRole('checkbox', { name: 'Экстремумы', exact: true }).check();
+  await panel.getByRole('checkbox', { name: 'Показывать координаты точек' }).check();
   await expect
     .poll(async () => (await guest.board.elements())[0])
     .toMatchObject({
       locked: true,
-      graphs: [{ latex: 'y=1/x', visible: true }],
+      graphs: [{ latex: 'y=x^2', visible: true }],
+      significantPoints: { coordinates: true },
     });
-  await guest.board.move({ x: 620, y: 430 });
+  await guest.board.tool('v');
+  const rendered = (await guest.board.elements())[0] as CoordinatePlaneEl;
+  await guest.board.move(mathToBoard(rendered, { x: 0, y: 0 }));
+  await expect(guest.page.locator('.plane-point-tooltip')).toContainText('Локальный минимум');
+  await expect(guest.page.locator('.plane-point-tooltip')).toContainText('Нуль функции');
   await expect(guest.page.locator('.plane-graph-trigger')).toHaveCount(0);
   await guest.board.tool('p');
   await guest.board.drag([

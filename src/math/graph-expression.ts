@@ -13,6 +13,7 @@ export interface GraphFunction {
   variables: readonly string[];
   evaluate: Fn;
   continuousOn: (lo: number, hi: number) => boolean;
+  closedBoundaryAt?: (x: number) => boolean;
 }
 type GraphError =
   'empty' | 'syntax' | 'complexity' | 'equation' | 'variable' | 'unsupported' | 'domain' | 'unavailable';
@@ -132,6 +133,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
   let remaining = 128;
   const variables = new Set<string>();
   const guards: Range[] = [];
+  const closedBoundaries: Array<(x: number) => boolean> = [];
   function visit(node: unknown, depth: number): Term {
     if (--remaining < 0 || depth > 24) throw new Rejected('complexity');
     if (typeof node === 'number') return constant(node);
@@ -176,6 +178,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
         ),
       );
     const power = (left: Term, right: Term) => {
+      if (!Number.isInteger(right.constant)) closedBoundaries.push((x) => left.at(x) === 0 && right.at(x) > 0);
       const term = binary(left, right, realPower, (x, y) => powerRange(x, y, right.constant));
       return Number.isInteger(right.constant) && right.constant! > 0 ? term : withDomain(term);
     };
@@ -208,8 +211,11 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
         return power(...two());
       case 'Square':
         return power(one(), constant(2));
-      case 'Sqrt':
-        return withDomain(unary(one(), Math.sqrt, increasing(Math.sqrt)));
+      case 'Sqrt': {
+        const radicand = one();
+        closedBoundaries.push((x) => radicand.at(x) === 0);
+        return withDomain(unary(radicand, Math.sqrt, increasing(Math.sqrt)));
+      }
       case 'Root': {
         two();
         const n = b.constant;
@@ -273,6 +279,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
           const y = term.at(x);
           return Number.isFinite(y) ? y : NaN;
         },
+        closedBoundaryAt: closedBoundaries.length ? (x) => closedBoundaries.some((check) => check(x)) : undefined,
         continuousOn(lo, hi) {
           return guards.every((range) => {
             const [a, b] = range([lo, hi]);

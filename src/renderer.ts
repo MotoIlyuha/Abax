@@ -3,6 +3,7 @@ import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
 import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
+import { preparePlanePoints } from './coordinate-plane-point-render';
 import { drawCoordinatePlane } from './coordinate-plane-render';
 import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
 import type { Camera, CoordinatePlaneEl, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
@@ -46,6 +47,10 @@ export function setPlaneGraphPreview(plane?: Extract<Element, { type: 'coordinat
   requestRender();
 }
 
+export function planeGraphPreviewActive(el: Element): boolean {
+  return graphPreview?.plane === el;
+}
+
 const formulaResources = new WeakMap<Element, ReturnType<typeof mathPicture>>();
 
 function formulaResource(el: Extract<Element, { type: 'math' }>) {
@@ -57,12 +62,14 @@ function formulaResource(el: Extract<Element, { type: 'math' }>) {
   return resource;
 }
 
-export function imagesLoaded(els: readonly Element[]): Promise<void> | null {
+export function imagesLoaded(els: readonly Element[], includePlanePoints = false): Promise<void> | null {
   const pending: Promise<unknown>[] = [];
   const images = bitmapImagesLoaded(els);
   if (images) pending.push(images);
   for (const el of els) {
     if (el.type === 'coordinatePlane') {
+      const points = includePlanePoints && preparePlanePoints(el);
+      if (points) pending.push(points);
       for (const graph of el.graphs ?? []) {
         if (!graph.visible) continue;
         const resource = graphExpressionResource(graph.latex);
