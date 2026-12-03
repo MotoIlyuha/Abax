@@ -1,6 +1,7 @@
 // Личный выбор аналитики хранится на устройстве, отдельно от настроек доски.
 import { motionEnabled, reduceMotion, uiAnimOff } from './motion';
 import { createAnalyticsCookie, animateAnalyticsChoice } from './analytics-cookie';
+import { publicInfoLink } from './public-info';
 import { createToggleSwitch, setToggleChecked } from './toggle-switch';
 
 const KEY = 'abax.analytics-consent';
@@ -16,11 +17,11 @@ export function analyticsChoice(): Choice | null {
 export function analyticsAvailable(): boolean { return location.protocol === 'http:' || location.protocol === 'https:'; }
 
 /** Возвращает false, если выбор нельзя сохранить: счётчик в таком случае не запускается. */
-export function setAnalyticsChoice(accepted: boolean): boolean {
+export function setAnalyticsChoice(accepted: boolean, reloadOnEnable = false): boolean {
   const previous = analyticsChoice();
   try { localStorage.setItem(KEY, accepted ? 'accepted' : 'rejected'); } catch { return false; }
-  if (accepted) window.dispatchEvent(new Event('abax:analytics-accepted'));
-  else if (previous === 'accepted') location.reload();
+  if (accepted && !reloadOnEnable) window.dispatchEvent(new Event('abax:analytics-accepted'));
+  else if (accepted || previous === 'accepted') location.reload();
   return true;
 }
 
@@ -80,14 +81,16 @@ export function renderAnalyticsSettings(host: HTMLElement): void {
   const hint = document.createElement('p');
   hint.id = 'analytics-settings-hint';
   hint.className = 'analytics-settings-hint';
-  hint.textContent = 'Аналитические cookie и статистика посещений. Не отключайте, если хотите сделать Abax лучше. При выключении страница перезагрузится.';
+  hint.textContent = 'Помогает улучшать Abax с помощью Яндекс Метрики. Вы можете отключить сбор аналитики в любой момент. При изменении настройки страница перезагрузится';
+  const policy = publicInfoLink('privacy', 'Политика конфиденциальности');
+  policy.className = 'analytics-settings-policy';
   const error = document.createElement('p');
   error.className = 'analytics-settings-error';
   error.setAttribute('role', 'alert');
   const row = createToggleSwitch({
-    className: 'grid-switch analytics-settings-switch', label: 'Яндекс Метрика', checked: analyticsChoice() === 'accepted',
+    className: 'grid-switch analytics-settings-switch', label: 'Аналитика использования', checked: analyticsChoice() === 'accepted',
     onChange: accepted => {
-      if (!setAnalyticsChoice(accepted)) {
+      if (!setAnalyticsChoice(accepted, true)) {
         setToggleChecked(input, !accepted);
         error.textContent = 'Не удалось сохранить выбор. Проверьте настройки браузера.';
         return;
@@ -98,6 +101,6 @@ export function renderAnalyticsSettings(host: HTMLElement): void {
   });
   const input = row.querySelector('input')!;
   input.setAttribute('aria-describedby', hint.id);
-  box.append(row, hint, error);
+  box.append(row, hint, error, policy);
   host.append(box);
 }

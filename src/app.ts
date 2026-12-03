@@ -3,7 +3,7 @@ import { documentText } from './document-text';
 import { renderPdfPages } from './pdf-pages';
 import { tableUI, fitTableText } from './tables/ui';
 import { mathEditorTarget, mathKeyboardEditorOpen } from './math/keyboard';
-import { renderMathModelSettings } from './math/model-settings';
+import { renderLocalResourceSettings } from './math/model-settings';
 import { readTableClipboard, writeTableClipboard, pasteRange } from './tables/clipboard';
 import { changeCells, wholeTable } from './tables/model';
 import { openOnboarding } from './onboarding';
@@ -445,7 +445,7 @@ export function openAllSettings(section?: string): void {
         };
       },
     },
-    { id: 'math-model', title: 'Распознавание формул', icon: ICONS.pen, render: renderMathModelSettings },
+    { id: 'math-model', title: 'Локальные ресурсы', icon: ICONS.storage, render: renderLocalResourceSettings },
     { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host, toolbarDetachSetting) },
     {
       id: 'hotkeys',

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { byTip, expect, test } from './fixtures';
+import pack from '../src/math/model-pack.json';
 
 const dialog = (page: Page) => page.locator('#settings-dialog');
 const editor = (page: Page) => page.locator('#settings-dialog .tbe');
@@ -52,27 +53,99 @@ async function drag(page: Page, from: Locator, to: Locator, at = 0.5, dx = 0.5):
 
 test.describe('настройка конфиденциальности', () => {
   test.use({analyticsPrompt:true});
-  test('Яндекс Метрика переключается в разделе «Конфиденциальность»', async ({ page }) => {
+  test('аналитика переключается в разделе «Конфиденциальность»', async ({ board, page }) => {
     await page.route('https://mc.yandex.ru/**', route => route.abort());
     const banner = page.locator('#analytics-banner');
     await expect(banner).toContainText('в разделе «Конфиденциальность»');
     await banner.getByRole('button', { name: 'Отклонить' }).click();
 
     await page.keyboard.press('Control+Comma');
-    const metrika = dialog(page).getByRole('switch', { name: 'Яндекс Метрика' });
+    const metrika = dialog(page).getByRole('switch', { name: 'Аналитика использования' });
     await dialog(page).getByRole('button', { name: 'Дополнительные' }).click();
     await expect(metrika).toHaveCount(0);
     await dialog(page).getByRole('button', { name: 'Конфиденциальность' }).click();
-    await expect(metrika).toHaveAccessibleDescription(/Не отключайте, если хотите сделать Abax лучше/);
+    await expect(metrika).toHaveAccessibleDescription(/Помогает улучшать Abax с помощью Яндекс Метрики.*страница перезагрузится/);
+    const policy = dialog(page).getByRole('link', { name: 'Политика конфиденциальности' });
+    await expect(policy).toHaveAttribute('href', /\/privacy\/index\.html$/);
+    const [policyPage] = await Promise.all([page.waitForEvent('popup'), policy.click()]);
+    await expect(policyPage.getByRole('heading', { name: 'Политика обработки персональных данных' })).toBeVisible();
+    await policyPage.close();
     await expect(metrika).toHaveCSS('opacity', '0');
     await expect(dialog(page).locator('.analytics-settings-switch .switch-track')).toHaveCSS('width', '34px');
     await expect(metrika).not.toBeChecked();
-    await metrika.check();
+    await Promise.all([page.waitForEvent('framenavigated'), metrika.click()]);
     await expect.poll(() => page.evaluate(() => localStorage.getItem('abax.analytics-consent'))).toBe('accepted');
+    await board.ready();
+    await page.keyboard.press('Control+Comma');
+    await dialog(page).getByRole('button', { name: 'Конфиденциальность' }).click();
+    await expect(metrika).toBeChecked();
     await Promise.all([page.waitForEvent('framenavigated'), metrika.click()]);
     await expect.poll(() => page.evaluate(() => localStorage.getItem('abax.analytics-consent'))).toBe('rejected');
   });
 
+});
+
+test('локальные ресурсы показывают прогресс, сохранённый объём и действия с моделью', async ({ page }) => {
+  let releaseDownload!: () => void;
+  const pendingDownload = new Promise<void>(resolve => { releaseDownload = resolve; });
+  await page.route('**/math-model/**', async route => {
+    await pendingDownload;
+    await route.abort().catch(() => {});
+  });
+  await page.route('https://huggingface.co/**', route => route.abort());
+
+  const openResources = async () => {
+    await page.keyboard.press('Control+Comma');
+    await dialog(page).getByRole('button', { name: 'Локальные ресурсы' }).click();
+  };
+  await openResources();
+  const resource = dialog(page).getByRole('region', { name: 'Распознавание рукописных формул' });
+  const total = dialog(page).getByText('Всего скачано');
+  const hash = resource.getByText(pack.revision);
+  await expect(resource.getByRole('status')).toHaveText('Модель не скачана');
+  await expect(resource.getByText(/UniMERNet.*208,8\s+МБ/)).toBeVisible();
+  await expect(total).toHaveText(/0\s+МБ/);
+  await expect(hash).toBeHidden();
+  await resource.getByText('Техническая информация').click();
+  await expect(hash).toBeVisible();
+
+  await resource.getByRole('button', { name: 'Скачать', exact: true }).click();
+  try {
+    await expect(resource.getByRole('progressbar', { name: 'Загрузка модели UniMERNet' })).toBeVisible();
+    await expect(resource.getByRole('status')).toHaveText('Скачиваем модель…');
+    await resource.getByRole('button', { name: 'Отменить загрузку' }).click();
+    await expect(resource.getByRole('status')).toHaveText('Модель не скачана');
+    await expect(resource.getByRole('progressbar')).toBeHidden();
+  } finally {
+    releaseDownload();
+  }
+
+  await page.evaluate(async keys => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('abax-math-model', 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('files', 'readwrite');
+      for (const key of keys) tx.objectStore('files').put(new ArrayBuffer(0), key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, pack.files.map(file => `${pack.revision}/${file.path}`));
+  await page.reload();
+  await openResources();
+  await expect(resource.getByRole('status')).toHaveText('Модель скачана');
+  await expect(total).toHaveText(/208,8\s+МБ/);
+  const remove = resource.getByRole('button', { name: 'Удалить модель' });
+  await remove.click();
+  await resource.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(remove).toBeFocused();
+  await remove.click();
+  await resource.getByRole('button', { name: 'Удалить', exact: true }).click();
+  await expect(resource.getByRole('status')).toHaveText('Модель не скачана');
+  await expect(total).toHaveText(/0\s+МБ/);
 });
 
 test.describe('окно «Все настройки»', () => {
@@ -103,7 +176,7 @@ test.describe('окно «Все настройки»', () => {
     await page.locator('#settings-popover .settings-all').click();
     await expect(dialog(page)).toBeVisible();
     await expect(page.locator('#settings-popover')).toBeHidden();
-    await expect(page.locator('.sd-nav-item')).toHaveText(['Профиль', 'Подписка', 'Доска', 'Распознавание формул', 'Панель инструментов', 'Горячие клавиши', 'Дополнительные', 'Советы', 'Конфиденциальность', 'О проекте']);
+    await expect(page.locator('.sd-nav-item')).toHaveText(['Профиль', 'Подписка', 'Доска', 'Локальные ресурсы', 'Панель инструментов', 'Горячие клавиши', 'Дополнительные', 'Советы', 'Конфиденциальность', 'О проекте']);
     await expect(page.locator('#sd-title')).toHaveText('Доска');
 
     const general = dialog(page).locator('.sd-general');

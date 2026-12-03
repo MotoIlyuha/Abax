@@ -50,6 +50,7 @@ export const ICONS = {
   /** Раздел «Дополнительные» в окне настроек: ползунки. */
   advanced: svg('<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'),
   privacy: svg('<path d="M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>'),
+  storage: svg('<path d="m3 13 3.4-7a2 2 0 0 1 1.8-1h7.6a2 2 0 0 1 1.8 1l3.4 7"/><rect x="3" y="12" width="18" height="7" rx="2"/><path d="M7 15.5h.01m3.5 0h.01"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5v.01"/>'),
   flask: svg('<path d="M9 3h6"/><path d="M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3"/><path d="M7.3 15h9.4"/>'),
   chevronLeft: svg('<path d="M15 6l-6 6 6 6"/>'),
