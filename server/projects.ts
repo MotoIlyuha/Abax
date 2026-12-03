@@ -261,7 +261,7 @@ export function registerProjectRoutes(router: Router): void {
     const user = requireUser(ctx);
     const app = ctx.app;
     const id = ctx.params.id;
-    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown; coordinatePlanes?: unknown; coordinatePlaneContent?: unknown } | undefined;
+    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown; coordinatePlanes?: unknown; coordinatePlaneContent?: unknown; coordinatePlaneGraphs?: unknown } | undefined;
     const parsed = parseProject(body?.project);
     if (!parsed) throw new HttpError(400, 'bad-project');
     if (parsed.id !== id) throw new HttpError(400, 'id-mismatch');
@@ -280,6 +280,10 @@ export function registerProjectRoutes(router: Router): void {
       throw new HttpError(409, 'coordinate-plane-client-outdated');
     }
     if (body?.coordinatePlaneContent !== true && stored?.pages.some(page => page.elements.some(el => 'planeId' in el && el.planeId))) {
+      throw new HttpError(409, 'coordinate-plane-client-outdated');
+    }
+    if (body?.coordinatePlaneGraphs !== true && stored?.pages.some(page =>
+      page.elements.some(el => el.type === 'coordinatePlane' && el.graphs?.length))) {
       throw new HttpError(409, 'coordinate-plane-client-outdated');
     }
     // настоящий офлайн-конфликт (SPEC_NIGHT5 §2.4): клиент правил старую версию, а содержимое автора на сервере
@@ -346,6 +350,7 @@ export function registerProjectRoutes(router: Router): void {
     const protect = sanitizePermissionsForPlan(ownerPlanOf(app, row.owner_id), project.permissions ?? {}).protectElements === true;
     const guarded = guardPatch(page, { ...body, ops: cleaned }, {
       privileged: isOwner, principal: !isOwner && ctx.user ? `u:${ctx.user.id}` : null, protect,
+      graphClient: (body as BoardPatch & { coordinatePlaneGraphs?: unknown }).coordinatePlaneGraphs === true,
     });
     const refused = guarded.refused.ids;
     const patch: BoardPatch = { ...guarded.patch, rev: row.rev + 1 };

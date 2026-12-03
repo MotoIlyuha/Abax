@@ -1,3 +1,4 @@
+import { createPlaneGraphsPanel } from './coordinate-plane-graphs-panel';
 import { defaultPlaneSettings, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
 import { planeColors } from './coordinate-plane-render';
 import { ICONS, svg } from './icons';
@@ -11,6 +12,7 @@ type Settings = CoordinatePlaneSettings;
 type NumberField = 'scaleX' | 'scaleY' | 'gridStep' | 'labelStep' | 'axisWidth' | 'gridWidth' | 'gridOpacity';
 type Flag = 'linkedScales' | 'showGrid' | 'showAxes' | 'showLabels' | 'showArrows';
 type ColorField = 'axisColor' | 'gridColor' | 'backgroundColor';
+const GRAPH_ICON = svg('<path d="M4 4v16h16M7 15c2.5 0 3-7 6-7 2 0 2.5 4 5 4h2"/>');
 const CLOSED_LOCK = svg(
   '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
 );
@@ -30,7 +32,11 @@ function button(text: string, action: () => void): HTMLButtonElement {
   return el;
 }
 
-export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => boolean): void {
+export function initCoordinatePlaneUI(
+  canvas: HTMLCanvasElement,
+  canEdit: () => boolean,
+  canManageGraphs: () => boolean,
+): void {
   const wrap = canvas.parentElement!;
   const layer = node('div', 'plane-controls');
   const menu = node('section', 'popup-menu coordinate-plane-menu');
@@ -42,6 +48,8 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
 
   const triggers = new Map<string, HTMLButtonElement>();
   const locks = new Map<string, HTMLButtonElement>();
+  const graphTriggers = new Map<string, HTMLButtonElement>();
+  const graphPanel = createPlaneGraphsPanel(wrap, canManageGraphs);
   const touch = matchMedia('(any-pointer: coarse)');
   let pointer: { x: number; y: number } | undefined;
   let planes: CoordinatePlaneEl[] = [];
@@ -323,6 +331,7 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
       planes = elements.filter((el): el is CoordinatePlaneEl => el.type === 'coordinatePlane');
     }
     const visible = new Set<string>();
+    const graphVisible = new Set<string>();
     const width = wrap.clientWidth,
       height = wrap.clientHeight;
     if (state.view === 'board' && canEdit()) {
@@ -354,6 +363,29 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
           (!!pointer && pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom);
         trigger.classList.toggle('plane-trigger-shown', shown);
         lock.classList.toggle('plane-trigger-shown', shown || !!plane.locked);
+        if (canManageGraphs()) {
+          let graph = graphTriggers.get(plane.id);
+          if (!graph) {
+            graph = node('button', 'plane-graph-trigger');
+            graph.type = 'button';
+            graph.dataset.planeId = plane.id;
+            graph.title = 'Графики';
+            graph.setAttribute('aria-label', 'Графики');
+            graph.setAttribute('aria-haspopup', 'dialog');
+            graph.setAttribute('aria-controls', 'coordinate-plane-graphs');
+            graph.setAttribute('aria-expanded', 'false');
+            graph.innerHTML = GRAPH_ICON;
+            const button = graph;
+            graph.addEventListener('click', () => graphPanel.open(button));
+            graphTriggers.set(plane.id, graph);
+            layer.append(graph);
+          }
+          graphVisible.add(plane.id);
+          const bottomY = Math.max(8, Math.min(height - size - 8, Math.max(top, bottom - size - 8)));
+          const graphX = bottomY < y + size + 4 ? Math.max(8, x - 2 * (size + 4)) : x;
+          graph.style.translate = graphX + 'px ' + bottomY + 'px';
+          graph.classList.toggle('plane-trigger-shown', shown || graphPanel.active(plane.id));
+        }
       }
     }
     for (const [id, trigger] of triggers) {
@@ -364,6 +396,13 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
       locks.delete(id);
       triggers.delete(id);
     }
+    for (const [id, trigger] of graphTriggers) {
+      if (graphVisible.has(id)) continue;
+      graphPanel.closeFor(id);
+      trigger.remove();
+      graphTriggers.delete(id);
+    }
+    graphPanel.sync();
     if (openId) {
       syncControls();
       positionMenu();
@@ -387,6 +426,7 @@ export function initCoordinatePlaneUI(canvas: HTMLCanvasElement, canEdit: () => 
   });
   onChange(() => {
     if (openId) syncControls();
+    graphPanel.sync();
   });
   onBoardFrame(layout);
   wrap.addEventListener('pointermove', (event) => {

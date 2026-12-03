@@ -3,6 +3,7 @@
 
 const tables = require('./room-tables.cjs');
 const tasks = require('./room-tasks.cjs');
+const { planeGraphs } = require('./coordinate-plane.cjs');
 
 const isTask = el => !!el && el.type === 'task';
 const isElementLocked = el => (el?.type === 'table' || el?.type === 'coordinatePlane') && el.locked === true;
@@ -33,10 +34,15 @@ function withBy(el, by) {
 const isForeign = (el, who) => !who.privileged && el.by !== (who.principal || undefined);
 
 /** Элемент от участника поверх известного хабу; null — правка отклонена (зеркало guardElementPut). */
+const graphProtected = (el, who) => (!who.privileged || who.graphClient === false) && planeGraphs(el).length > 0;
+
 function guardElementPut(known, incoming, who) {
   if (known && planeId(known) !== planeId(incoming)) return null;
+  if ((!who.privileged || who.graphClient === false) && !same(planeGraphs(known), planeGraphs(incoming))) return null;
   if (isElementLocked(known)) {
-    if (incoming.type !== known.type || !same({ ...known, locked: undefined }, { ...incoming, locked: undefined, by: known.by })) return null;
+    if (incoming.type !== known.type) return null;
+    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined } : {};
+    if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {
     if (!known) return incoming;
@@ -83,7 +89,7 @@ function guardPatch(known, patch, who) {
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
       const protectedChildren = k?.type === 'coordinatePlane' && guarded && known.elements.some(el => planeId(el) === k.id && isForeign(el, who));
-      if (k && (isElementLocked(k) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
+      if (k && (isElementLocked(k) || graphProtected(k, who) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;
@@ -115,11 +121,11 @@ function guardPageReplace(known, incoming, who) {
       if (k) els.push(k);
     }
   }
-  if (guarded || known.elements.some(isElementLocked)) {
+  if (guarded || known.elements.some(el => isElementLocked(el) || graphProtected(el, who))) {
     const present = new Set(els.map(e => e.id));
     for (let i = 0; i < known.elements.length; i++) {
       const k = known.elements[i];
-      if (present.has(k.id) || (!isElementLocked(k) && !(guarded && isForeign(k, who)))) continue;
+      if (present.has(k.id) || (!isElementLocked(k) && !graphProtected(k, who) && !(guarded && isForeign(k, who)))) continue;
       refused = true;
       let at = 0;
       for (let j = i - 1; j >= 0; j--) {

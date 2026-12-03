@@ -2,6 +2,7 @@ import type { TextLayoutStyle } from './types';
 import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
 import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
+import { graphExpressionResource } from './coordinate-plane-graph-render';
 import { drawCoordinatePlane } from './coordinate-plane-render';
 import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
 import type { Camera, CoordinatePlaneEl, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
@@ -32,6 +33,19 @@ import { atRest, clamp, reduceMotion, S, spring, step, type Spring } from './mot
 const { imageOf, imageEpoch, imagesLoaded: bitmapImagesLoaded, invalidateImages } = createRenderImages(requestRender);
 export const mathPicture = createMathPictures(() => { invalidateImages(); requestRender(); });
 export { imageEpoch };
+function refreshGraphResources(): void {
+  invalidateImages();
+  requestRender();
+}
+
+let graphPreview: { plane: Extract<Element, { type: 'coordinatePlane' }>; replacement: Element } | undefined;
+export function setPlaneGraphPreview(plane?: Extract<Element, { type: 'coordinatePlane' }>, replacement?: Element): void {
+  if (graphPreview?.plane === plane && graphPreview?.replacement === replacement) return;
+  graphPreview = plane && replacement ? { plane, replacement } : undefined;
+  mainCache.invalidate();
+  requestRender();
+}
+
 const formulaResources = new WeakMap<Element, ReturnType<typeof mathPicture>>();
 
 function formulaResource(el: Extract<Element, { type: 'math' }>) {
@@ -48,6 +62,13 @@ export function imagesLoaded(els: readonly Element[]): Promise<void> | null {
   const images = bitmapImagesLoaded(els);
   if (images) pending.push(images);
   for (const el of els) {
+    if (el.type === 'coordinatePlane') {
+      for (const graph of el.graphs ?? []) {
+        if (!graph.visible) continue;
+        const resource = graphExpressionResource(graph.latex);
+        if (!resource.result) pending.push(resource.promise);
+      }
+    }
     if (el.type !== 'math') continue;
     const resource = formulaResource(el);
     if (!resource.ready) pending.push(resource.promise.catch(() => undefined));
@@ -496,7 +517,7 @@ function drawElementBody(
   switch (el.type) {
     case 'coordinatePlane': {
       const m = ctx.getTransform();
-      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 });
+      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 }, refreshGraphResources);
       break;
     }
     case 'reactionStamp':
@@ -1090,6 +1111,17 @@ class SceneCache {
   private held = false;
   private morphing = false;
 
+  invalidate(): void {
+    this.stale = true;
+  }
+
+  private elementsToDraw(): Element[] {
+    const elements = this.board.elements;
+    if (this !== mainCache || !graphPreview || !elements.includes(graphPreview.plane)) return elements;
+    const { plane, replacement } = graphPreview;
+    return elements.map(el => el === plane ? replacement : el);
+  }
+
   resize(wPx: number, hPx: number): void {
     this.canvas.width = wPx;
     this.canvas.height = hPx;
@@ -1134,7 +1166,7 @@ class SceneCache {
       if (state.hideElId) excl.add(state.hideElId);
       if (state.dragHidden?.pageId === this.pageId) for (const id of state.dragHidden.ids) excl.add(id);
     }
-    renderScene(this.ctx!, this.board.elements, cam, w, h, dpr, this.board.grid, excl.size ? excl : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
+    renderScene(this.ctx!, this.elementsToDraw(), cam, w, h, dpr, this.board.grid, excl.size ? excl : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
     this.cam = { ...cam };
     this.w = w;
     this.h = h;
@@ -1209,7 +1241,7 @@ class SceneCache {
         if (state.hideElId) exclude.add(state.hideElId);
         if (state.dragHidden?.pageId === this.pageId) for (const id of state.dragHidden.ids) exclude.add(id);
       }
-      renderScene(ctx, this.board.elements, cam, w, h, dpr, this.board.grid, exclude.size ? exclude : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
+      renderScene(ctx, this.elementsToDraw(), cam, w, h, dpr, this.board.grid, exclude.size ? exclude : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
       ctx.restore();
     }
   }

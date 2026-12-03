@@ -173,10 +173,20 @@ export interface CoordinatePlaneSettings {
   backgroundColor: string | null;
 }
 
+export interface CoordinatePlaneGraph {
+  id: string;
+  latex: string;
+  color: string;
+  width: number;
+  style: 'solid' | 'dashed' | 'dotted';
+  visible: boolean;
+}
+
 export interface CoordinatePlaneEl extends BaseEl {
   type: 'coordinatePlane';
   x: number; y: number; w: number; h: number;
   settings: CoordinatePlaneSettings;
+  graphs?: CoordinatePlaneGraph[];
   color?: string;
   width?: number;
   locked?: boolean;

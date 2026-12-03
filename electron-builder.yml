@@ -15,6 +15,7 @@ files:
   - electron/**
   - shared/reaction-stamps.json
   - shared/coordinate-plane-limits.json
+  - shared/coordinate-plane-graph-limits.json
   - src/math/model-pack.json
   - src/math/LICENSE-UniMERNet.txt
   # протокол облачного ретранслятора — общий с сервером relay/, нужен electron/cloud-link.cjs

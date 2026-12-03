@@ -44,3 +44,39 @@ test('гость видит КП и полученные настройки, а 
   await expect(guest.page.locator('.plane-trigger')).toHaveCount(0);
   expect((await guest.board.elements())[0]).toMatchObject({ settings: { scaleX: 55, scaleY: 55 } });
 });
+
+test('автор меняет график заблокированной КП, редактор видит его и рисует внутри КП', async ({ host, join }) => {
+  await host.page.locator('#btn-more-tools').click();
+  await host.page.getByRole('switch', { name: 'Координатная плоскость' }).check();
+  await host.page.locator('#btn-more-tools').click();
+  await host.page.locator('#toolbar [data-tool="coordinatePlane"]').click();
+  await host.board.click({ x: 620, y: 430 });
+  await host.page.getByRole('button', { name: 'Заблокировать', exact: true }).click();
+  const guest = await join(await host.share(), 'Редактор графиков');
+  await host.setRight('Редактор графиков', 0, 'edit');
+  await expect(guest.page.locator('body')).not.toHaveClass(/readonly-mode/);
+  await host.board.move({ x: 615, y: 420 });
+  await host.page.locator('.plane-graph-trigger').click();
+  const panel = host.page.getByRole('dialog', { name: 'Графики' });
+  await panel.getByRole('button', { name: 'Добавить график' }).click();
+  await panel.locator('math-field').evaluate((el) => {
+    (el as HTMLElement & { value: string }).value = 'y=1/x';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await panel.getByRole('button', { name: 'Сохранить' }).click();
+  await expect
+    .poll(async () => (await guest.board.elements())[0])
+    .toMatchObject({
+      locked: true,
+      graphs: [{ latex: 'y=1/x', visible: true }],
+    });
+  await guest.board.move({ x: 620, y: 430 });
+  await expect(guest.page.locator('.plane-graph-trigger')).toHaveCount(0);
+  await guest.board.tool('p');
+  await guest.board.drag([
+    { x: 570, y: 420 },
+    { x: 602, y: 456 },
+  ]);
+  await expect.poll(() => host.board.count('stroke')).toBe(1);
+  expect((await host.board.elements())[1]?.planeId).toBe((await host.board.elements())[0]?.id);
+});

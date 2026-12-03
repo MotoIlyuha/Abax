@@ -448,6 +448,14 @@ export function selectedElements(): Element[] {
   return state.board.elements.filter(e => state.selection.has(e.id));
 }
 
+export function cloneBoardElement(el: Element, id: string): Element {
+  const copy = { ...structuredClone(el), id };
+  if (copy.type === 'coordinatePlane' && copy.graphs) {
+    copy.graphs = copy.graphs.map(graph => ({ ...graph, id: uid() }));
+  }
+  return copy;
+}
+
 /**
  * Добавляет поверх доски копии элементов со сдвигом (dx, dy) и выделяет их (запись в историю).
  * Копии получают новые id; группы внутри набора сохраняются, но под новыми groupId —
@@ -458,7 +466,7 @@ export function insertCopies(els: Element[], dx: number, dy: number): Element[] 
   const gids = new Map<string, string>();
   const ids = new Map(els.map(el => [el.id, uid()]));
   const copies = els.map(el => {
-    const copy = { ...structuredClone(el), id: ids.get(el.id)! };
+    const copy = cloneBoardElement(el, ids.get(el.id)!);
     let translated = copy;
     if (isPlaneContent(copy)) {
       const parent = ids.get(copy.planeId);

@@ -3264,7 +3264,7 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
 /* ----- Плашки объектов: реакции и комментарии (src/annot-layer.ts, SPEC_COMMENTS §1–4) ----- */
 #annot-layer { position: absolute; inset: 0; pointer-events: none; z-index: 8; overflow: hidden; }
 .plane-controls { position: absolute; inset: 0; z-index: 7; overflow: hidden; pointer-events: none; }
-:is(.plane-trigger, .plane-lock) {
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger) {
   position: absolute; top: 0; left: 0;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   width: 32px; height: 32px; padding: 0;
@@ -3273,10 +3273,10 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
   cursor: pointer; pointer-events: none; opacity: 0;
   transition: opacity .16s ease;
 }
-:is(.plane-trigger, .plane-lock) svg { width: 16px; height: 16px; flex: none; }
-:is(.plane-trigger, .plane-lock):is(.plane-trigger-shown, :hover, :focus-visible) { opacity: 1; pointer-events: auto; }
-.no-ui-anim :is(.plane-trigger, .plane-lock) { transition: none; }
-@media (prefers-reduced-motion: reduce) { :is(.plane-trigger, .plane-lock) { transition: none; } }
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger) svg { width: 16px; height: 16px; flex: none; }
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger):is(.plane-trigger-shown, :hover, :focus-visible) { opacity: 1; pointer-events: auto; }
+.no-ui-anim :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { transition: none; } }
 .coordinate-plane-menu.popup-menu {
   position: absolute; z-index: 144; display: grid; width: min(320px, calc(100% - 16px));
   padding: 14px; gap: 10px; overflow: auto; overscroll-behavior: contain;
@@ -3309,14 +3309,14 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
   padding: 5px 7px; border: 1px solid var(--border); border-radius: 7px; color: var(--fg);
   background: var(--panel); font: inherit; font-size: 12px; cursor: pointer;
 }
-.plane-menu-button[aria-pressed="true"], .plane-menu-button:hover:enabled, .plane-lock:hover, .plane-trigger:hover, .plane-trigger[aria-expanded="true"] {
+.plane-menu-button[aria-pressed="true"], .plane-menu-button:hover:enabled, .plane-lock:hover, :is(.plane-trigger, .plane-graph-trigger):is(:hover, [aria-expanded="true"]) {
   background: var(--surface-muted);
 }
 .plane-menu-button:disabled { opacity: .5; cursor: default; }
 .plane-settings-footer { display: flex; justify-content: space-between; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 @media (any-pointer: coarse) {
-  .plane-trigger, .plane-lock { width: 40px; }
-  .plane-trigger, .plane-lock, .plane-flag, .plane-number input, .plane-menu-button, .plane-color input { min-height: 40px; }
+  .plane-trigger, .plane-lock, .plane-graph-trigger { width: 40px; }
+  .plane-trigger, .plane-lock, .plane-graph-trigger, .plane-flag, .plane-number input, .plane-menu-button, .plane-color input { min-height: 40px; }
 }
 .an-pin {
   position: absolute;
@@ -7574,4 +7574,57 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
   #btn-pages .pages-label {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
+}
+
+/* Фокус MathLive не должен прокручивать контейнер, в котором лежит весь холст. */
+#canvas-wrap:has(.plane-graphs-panel:not([hidden])) { overflow: clip; }
+.plane-graphs-panel.popup-menu { width: min(292px, calc(100% - 16px)); gap: 8px; padding: 11px; }
+.plane-graph-header, .plane-graph-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.plane-graph-icon {
+  display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; padding: 0;
+  background: transparent; color: var(--fg-secondary); border: 0; border-radius: 7px; cursor: pointer;
+}
+.plane-graph-icon svg { width: 16px; height: 16px; }
+.plane-graph-icon:hover:enabled { color: var(--fg); background: var(--surface-muted); }
+.plane-graph-icon:disabled { opacity: .48; cursor: default; }
+.plane-graph-header .plane-graph-icon { background: var(--accent-soft); color: var(--accent); }
+.plane-graph-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.plane-graph-list:has(> :only-child[hidden]) { display: none; }
+.plane-graph-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.plane-graph-formula {
+  display: flex; gap: 9px; align-items: center; min-width: 0; min-height: 34px; flex: 1;
+  text-align: left; padding: 4px 8px; background: var(--surface-sunken);
+}
+.plane-graph-formula[aria-expanded="true"] { border-color: var(--accent); }
+.plane-graph-swatch { display: block; flex: none; width: 18px; border-top: 2px solid; }
+.plane-graph-math { display: block; min-width: 0; overflow: hidden; }
+.plane-graph-math img { display: block; width: auto; height: auto; max-width: 100%; max-height: 24px; }
+.plane-graph-hidden .plane-graph-formula { opacity: .58; }
+.plane-graph-editor {
+  display: grid; gap: 8px; min-width: 0; padding: 8px; margin: 2px 0 4px;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--surface-sunken);
+}
+.plane-graph-entry { display: flex; gap: 4px; align-items: center; }
+.plane-graph-field { min-width: 0; flex: 1; }
+.plane-graph-field math-field {
+  display: block; width: 100%; min-height: 35px; padding: 2px 4px;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: 7px;
+  font-size: 19px; --caret-color: var(--accent);
+}
+.plane-graph-field math-field::part(virtual-keyboard-toggle), .plane-graph-field math-field::part(menu-toggle) { display: none; }
+.plane-graph-field math-field:focus-within { outline: 1px solid var(--accent); }
+.plane-graph-status { margin: 0; color: var(--fg-secondary); font-size: 12px; line-height: 1.35; }
+.plane-graph-error { color: var(--danger, #ba3548); }
+.plane-graph-styles { display: grid; grid-template-columns: 41px 64px minmax(0, 1fr); gap: 7px; }
+.plane-graph-styles input, .plane-graph-styles select {
+  min-height: 29px; width: 100%; min-width: 0; padding: 4px;
+  color: var(--fg); background: var(--panel); border: 1px solid var(--border); border-radius: 7px; font: inherit;
+}
+.plane-graph-actions { justify-content: flex-end; }
+.plane-graph-remove { margin-right: auto; }
+.plane-graph-remove:hover:enabled { color: var(--danger, #ba3548); }
+.plane-graph-save, .plane-graph-save:hover:enabled { background: var(--accent); color: #fff; border-color: transparent; }
+@media (any-pointer: coarse) {
+  .plane-graph-icon { width: 40px; height: 40px; }
+  .plane-graph-styles input, .plane-graph-styles select { min-height: 38px; }
 }

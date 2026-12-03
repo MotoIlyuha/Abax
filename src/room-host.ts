@@ -11,6 +11,7 @@ import { CLOSE_FREE_LIMIT, CLOSE_REMOVED, CLOSE_ROOM_FULL, PROTO } from './colla
 import { CHAT_HISTORY, chatMessageFor, cleanChatAttachment, createRateLimiter, normalizeChatText, trimChatAttachments, type ChatMessage } from './room-chat';
 import { cleanCursorId } from './cursors';
 import { avatarKey, cleanAvatar, isAvatarPhoto } from './avatar-value';
+import { planeGraphs } from './coordinate-plane-graphs';
 import { guardPageReplace, guardPatch, type GuardWho } from './element-guard';
 import { addCommentReply, createCommentThread, deleteCommentThread, moveCommentThread, resolveCommentThread, toggleElementReaction } from './comments';
 import { mergeGuestTask, mergeHostTask, projectTaskForRole, submitTaskAttempt, updateStudentDraft } from './task-element';
@@ -160,6 +161,7 @@ interface Client {
   mathElements?: boolean;
   coordinatePlanes?: boolean;
   coordinatePlaneContent?: boolean;
+  coordinatePlaneGraphs?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -644,6 +646,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   /** Кто правит: владелец, автор элементов участника и включена ли защита (SPEC_NIGHT6 §4). */
   const whoOf = (info: Client | null): GuardWho => ({
     privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: perms().protectElements === true,
+    graphClient: !info || info.coordinatePlaneGraphs === true,
   });
   /** Секрет возобновления, выданный хабом этому участнику (P2P). */
   const resumeOf = (info: Client): string | undefined => {
@@ -805,6 +808,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
         info.mathElements = m.mathElements === true;
         info.coordinatePlanes = m.coordinatePlanes === true;
         info.coordinatePlaneContent = m.coordinatePlaneContent === true;
+        info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -882,6 +886,10 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     for (const newPg of project.pages) {
       if (merged.pages.some(p => p.id === newPg.id) || !room.userCanEditAnything(uid)) continue;
       if (!isHost && (who.protect || !canCreatePage(planNow(), merged.pages.length))) { if (who.protect) refused = true; continue; }
+      if (!isHost && newPg.elements.some(el => planeGraphs(el).length)) {
+        refused = true;
+        continue;
+      }
       if (!isHost && newPg.elements.some(el => el.by !== (who.principal ?? undefined))) refused = true;
       merged.pages.push(isHost ? newPg : { ...newPg, elements: newPg.elements.map(el => guardElementOrOwn(el, who)) });
     }
@@ -897,6 +905,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   function acceptProject(info: Client, project: Project): void {
     if (room.project?.pages.some(page => page.elements.some(el =>
       (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
+      || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
       || ('planeId' in el && el.planeId && !info.coordinatePlaneContent)))) {
       sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
       return;

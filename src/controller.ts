@@ -1,3 +1,4 @@
+import { storage } from './storage';
 import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
@@ -14,7 +15,7 @@ import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
 import type { Camera, CoordinatePlaneEl, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
 import {
-  state, update, onChange, registerFormulaToolPicker, setTool, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
+  state, update, onChange, cloneBoardElement, registerFormulaToolPicker, setTool, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
   addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly, DEFAULT_HANDWRITING_PRESET,
   bringForward, sendBackward, moveSelectionLayer, expandSelectionWithGroups, groupSelected, ungroupSelected, selectAll, selectInserted, opacityField,
   zoomAtPoint, ZOOM_MAX, ZOOM_MIN, insertCopies, isDraftId, touchProject, canCopyCurrentBoard, canTouchElement,
@@ -25,7 +26,7 @@ import {
   type AABB, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles, elementAABB, elementHandles,
   applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox, scaleElement, shapeHoldsText, snapValue, translateElement,
 } from './geom';
-import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
+import { collabActive, netStorage, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
 import { myAvatar, myCursorId, onProfileChange } from './profile';
@@ -124,7 +125,7 @@ interface InkHold {
 }
 
 export function initController(canvas: HTMLCanvasElement): void {
-  initCoordinatePlaneUI(canvas, canEditBoard);
+  initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && storage !== netStorage);
   initTableUI(canvas, {
     canEditBoard,
     insideTextMenus,
@@ -1397,7 +1398,7 @@ export function initController(canvas: HTMLCanvasElement): void {
           const ids = new Map(sources.map(el => [el.id, uid()]));
           const groupIds = new Map<string, string>();
           const copies = sources.map(el => {
-            const copy = { ...structuredClone(el), id: ids.get(el.id)! };
+            const copy = cloneBoardElement(el, ids.get(el.id)!);
             if (isPlaneContent(copy)) copy.planeId = ids.get(copy.planeId) ?? copy.planeId;
             if (copy.groupId) {
               if (!groupIds.has(copy.groupId)) groupIds.set(copy.groupId, uid());

@@ -1,0 +1,7 @@
+{
+  "count": 12,
+  "latexLength": 512,
+  "idLength": 80,
+  "width": [0.5, 12],
+  "styles": ["solid", "dashed", "dotted"]
+}

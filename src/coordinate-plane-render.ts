@@ -1,3 +1,4 @@
+import { drawPlaneGraphs } from './coordinate-plane-graph-render';
 import { PLANE_BACKGROUND } from './coordinate-plane';
 import type { CoordinatePlaneEl } from './types';
 
@@ -84,6 +85,7 @@ export function drawCoordinatePlane(
   plane: CoordinatePlaneEl,
   zoom: number,
   view?: Viewport,
+  onGraphsReady?: () => void,
 ): void {
   const { x, y, w, h, settings: s } = plane;
   if (!Number.isFinite(zoom) || zoom <= 0 || !(w > 0 && h > 0)) return;
@@ -211,6 +213,7 @@ export function drawCoordinatePlane(
       if (vertical) ctx.fillText('Y', ox + (ox + 20 * u <= w ? 8 : -15) * u, 12 * u);
     }
   }
+  if (plane.graphs?.length) drawPlaneGraphs(ctx, plane, zoom, { minX, maxX, minY, maxY }, onGraphsReady);
   if (plane.color && plane.width) {
     ctx.strokeStyle = plane.color;
     ctx.lineWidth = plane.width * 2;

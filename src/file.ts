@@ -1,3 +1,4 @@
+import { readPlaneGraphs } from './coordinate-plane-graphs';
 import { readTableFields } from './tables/file';
 import { readPlaneSettings, validPlaneFrame } from './coordinate-plane';
 import { MAX_MATH_LATEX, MAX_MATH_XML, readMathInk } from './math/data';
@@ -171,15 +172,19 @@ export function sanitizeElement(rawInput: unknown): Element | null {
   if (raw.type === 'coordinatePlane') {
     const frame = { x: raw.x as number, y: raw.y as number, w: raw.w as number, h: raw.h as number };
     const settings = readPlaneSettings(raw.settings);
+    const graphs = readPlaneGraphs(raw.graphs);
+    if (!graphs) return null;
     if (!validPlaneFrame(frame) || !settings || (raw.locked !== undefined && !isBool(raw.locked))) return null;
     // У плоскости сохраняются параметры, из которых Canvas восстанавливает изображение.
     for (const key of Object.keys(out)) {
       if (!Object.hasOwn(frame, key) && !Object.hasOwn(COMMON_OPTIONAL, key)
-        && !['id', 'type', 'settings', 'locked', 'reactions', 'color', 'width'].includes(key)) delete out[key];
+        && !['id', 'type', 'settings', 'locked', 'reactions', 'color', 'width', 'graphs'].includes(key)) delete out[key];
     }
     if ('color' in out && (!isStr(out.color) || !/^#[\da-f]{6}$/i.test(out.color))) delete out.color;
     if ('width' in out && (!isNum(out.width) || out.width < 0.25 || out.width > 100)) delete out.width;
     out.settings = settings;
+    if (graphs.length) out.graphs = graphs;
+    else delete out.graphs;
   }
   if (raw.type === 'table') {
     const fields = readTableFields(raw);

@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import { createCoordinatePlane } from '../../src/coordinate-plane';
+import { samplePlaneGraph } from '../../src/coordinate-plane-graph-render';
+import { analyzeGraphExpression, type GraphFunction } from '../../src/math/graph-expression';
+
+async function fn(latex: string): Promise<GraphFunction> {
+  const result = await analyzeGraphExpression(latex);
+  if (!('function' in result)) throw new Error(result.message + ': ' + latex);
+  return result.function;
+}
+
+describe('явная функция из LaTeX', () => {
+  it.each([
+    ['y=2x+1', 3, 7],
+    ['y=x^2-3', 3, 6],
+    ['y=x^3', -2, -8],
+    ['y=\\frac{1}{x}', 4, 0.25],
+    ['y=\\sqrt{x}', 9, 3],
+    ['y=\\left|x\\right|', -5, 5],
+    ['y=\\sin(x)', Math.PI / 2, 1],
+    ['y=\\tan(x)', Math.PI / 4, 1],
+    ['y=2^x', 4, 16],
+    ['y=\\ln(x)', Math.E, 1],
+    ['f\\left(x\\right)=x^3', 2, 8],
+    ['x^2', 4, 16],
+    ['y=sin\\left(x\\right)', Math.PI / 2, 1],
+    ['y=\\sqrt[3]{x}', -8, -2],
+    ['y=\\log_3(x)', 27, 3],
+    ['y=e^x', 1, Math.E],
+    ['\\frac { 1 } { x }', 2, 0.5],
+  ])('вычисляет %s', async (latex, x, y) => {
+    const result = await analyzeGraphExpression(latex);
+    expect(result.latex).toBe(latex);
+    expect(await fn(latex)).toMatchObject({ variables: ['x'] });
+    expect((await fn(latex)).evaluate(x)).toBeCloseTo(y);
+  });
+
+  it.each([
+    ['', 'empty'],
+    [' y=\\frac{1}{} ', 'syntax'],
+    ['x^2+y^2=1', 'equation'],
+    ['x>0', 'equation'],
+    ['x=t^2', 'equation'],
+    ['y=x+a', 'variable'],
+    ['g(x)=x', 'equation'],
+    ['x!', 'unsupported'],
+    ['1/0', 'domain'],
+    ['x'.repeat(513), 'complexity'],
+    ['('.repeat(25) + 'x' + ')'.repeat(25), 'complexity'],
+  ])('возвращает диагностику и исходный текст для %s', async (latex, code) => {
+    expect(await analyzeGraphExpression(latex)).toMatchObject({ latex, code, message: expect.any(String) });
+  });
+
+  it('передаёт наружу только действительное конечное значение', async () => {
+    expect((await fn('1/(1/x)')).evaluate(0)).toBeNaN();
+    expect((await fn('x/x')).evaluate(0)).toBeNaN();
+    expect((await fn('\\sqrt{x}')).evaluate(-1)).toBeNaN();
+    expect((await fn('\\ln(x)')).evaluate(0)).toBeNaN();
+    expect((await fn('2^x')).evaluate(2000)).toBeNaN();
+    expect((await fn('\\tan(x)')).evaluate(Math.PI / 2)).toBeNaN();
+    expect((await fn('\\frac{1}{2}')).variables).toEqual([]);
+  });
+});
+
+describe('выборка графика', () => {
+  const plane = createCoordinatePlane('p', { x: 0, y: 0, w: 360, h: 280 });
+  const view = { minX: 0, maxX: 360, minY: 0, maxY: 280 };
+
+  it.each([
+    ['1/x', 0],
+    ['1/(x-0.017)^2', 0.017],
+    ['(x-0.017)/(x-0.017)', 0.017],
+    ['\\tan(x)', Math.PI / 2],
+  ])('разрывает полилинию %s', async (latex, pole) => {
+    const paths = samplePlaneGraph(plane, await fn(latex), 2, view);
+    const x = plane.settings.originX + pole * plane.settings.scaleX;
+    expect(paths.length).toBeGreaterThan(1);
+    expect(paths.some((path) => path.at(-1)!.x < x)).toBe(true);
+    expect(paths.some((path) => path[0].x > x)).toBe(true);
+    expect(paths.some((path) => path[0].x < x && path.at(-1)!.x > x)).toBe(false);
+  });
+
+  it('учитывает различные масштабы осей и начало', async () => {
+    const changed = { ...plane, settings: { ...plane.settings, originX: 80, originY: 100, scaleX: 50, scaleY: 20 } };
+    const start = samplePlaneGraph(changed, await fn('x'), 1, view)[0][0];
+    expect(start.x).toBeCloseTo(0);
+    expect(start.y).toBeCloseTo(132);
+    const points = samplePlaneGraph(changed, await fn('\\sqrt{x}'), 1, view).flat();
+    expect(points[0].x).toBeGreaterThanOrEqual(80);
+    expect(points[0].x).toBeLessThan(83);
+  });
+
+  it('ограничивает работу при большом диапазоне и сложных разрывах', async () => {
+    const extreme = { ...plane, settings: { ...plane.settings, scaleX: 0.0001, scaleY: 1e6 } };
+    const compiled = await fn('\\tan(x^3)+1/(x-0.017)^2');
+    let evaluations = 0;
+    samplePlaneGraph(
+      extreme,
+      {
+        ...compiled,
+        evaluate: (x) => {
+          evaluations++;
+          return compiled.evaluate(x);
+        },
+      },
+      1e5,
+      view,
+    );
+    expect(evaluations).toBeGreaterThan(190);
+    expect(evaluations).toBeLessThanOrEqual(1536 + 193);
+  });
+});

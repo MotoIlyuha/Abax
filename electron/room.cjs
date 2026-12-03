@@ -323,7 +323,7 @@ function validSelection(m) {
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
 const tableData = require('./room-tables.cjs');
 const { validMathElement } = require('./math-element.cjs');
-const { validCoordinatePlane } = require('./coordinate-plane.cjs');
+const { validCoordinatePlane, planeGraphs } = require('./coordinate-plane.cjs');
 const reactionStamps = require('../shared/reaction-stamps.json');
 
 function validStamp(el) {
@@ -486,7 +486,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
 
   const principalOf = info => (info.host ? null : (room.access.get(info.uid) || {}).principal || null);
   /** Кто правит (зеркало whoOf): владелец, автор элементов участника, включена ли защита. */
-  const whoOf = info => ({ privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: access.hubPermissions(room.project).protectElements === true });
+  const whoOf = info => ({ privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: access.hubPermissions(room.project).protectElements === true, graphClient: !info || info.coordinatePlaneGraphs === true });
   const resumeOf = info => {
     const p = principalOf(info);
     if (!p) return undefined;
@@ -720,6 +720,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         info.mathElements = m.mathElements === true;
         info.coordinatePlanes = m.coordinatePlanes === true;
         info.coordinatePlaneContent = m.coordinatePlaneContent === true;
+        info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -761,6 +762,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (m.t === 'project' && validProject(m.project)) {
         if (room.project?.pages.some(page => page.elements.some(el =>
           (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
+          || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
           || (el.planeId && !info.coordinatePlaneContent)))) {
           sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
           return;
@@ -812,6 +814,10 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       for (const newPg of project.pages) {
         if (merged.pages.some(p => p.id === newPg.id) || !room.userCanEditAnything(uid)) continue;
         if (!isHost && who.protect) { refused = true; continue; }
+        if (!isHost && newPg.elements.some(el => planeGraphs(el).length)) {
+          refused = true;
+          continue;
+        }
         if (!isHost && newPg.elements.some(el => el.by !== (who.principal || undefined))) refused = true;
         merged.pages.push(isHost ? newPg : { ...newPg, elements: newPg.elements.map(el => guard.withBy(el, who.principal || undefined)) });
       }

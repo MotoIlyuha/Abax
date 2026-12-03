@@ -1,3 +1,4 @@
+import { configureMathfield } from './field';
 import type { MathfieldElement } from 'mathlive';
 import { clamp } from '../motion';
 import {
@@ -279,8 +280,7 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
       if (draft !== current || !valid(current)) return;
       const field = new MathfieldElement();
       current.field = field;
-      field.mathVirtualKeyboardPolicy = 'manual';
-      field.setAttribute('aria-label', 'Математическое выражение');
+      configureMathfield(field, 'Математическое выражение');
       if (original) field.value = mathExpression(original);
       frame.append(field);
       current.initialValue = field.getValue('latex');
