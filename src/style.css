@@ -6268,7 +6268,7 @@ body.no-ui-anim .ctx-drop-hint { transition: none; }
 /* прозрачность стоит в самом низу «Всех цветов» */
 .ctx-scroll .ctx-range.ctx-opacity { margin: 8px 0 2px; }
 
-/* ----- Откреплённая панель инструментов (src/toolbar-float.ts, «Дополнительные») ----- */
+/* ----- Откреплённая панель инструментов (src/toolbar-float.ts) ----- */
 /* место задают left/top в style; у краёвых позиций не остаётся ни right/bottom, ни сдвига и выезда */
 body #toolbar.floating[data-pos] { right: auto; bottom: auto; transform: none; transition: none; }
 /* пристыкованная у шапки панель опускается на высоту ручки: иначе ручка ушла бы под шапку доски */

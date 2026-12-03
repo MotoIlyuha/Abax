@@ -47,8 +47,6 @@ export const ICONS = {
   ticket: svg('<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>'),
   /** Оплата: карта. */
   card: svg('<rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6.5 15h4"/>'),
-  /** Раздел «Дополнительные» в окне настроек: ползунки. */
-  advanced: svg('<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>'),
   privacy: svg('<path d="M12 3 4 6v5c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-3Z"/><path d="m9 12 2 2 4-4"/>'),
   storage: svg('<path d="m3 13 3.4-7a2 2 0 0 1 1.8-1h7.6a2 2 0 0 1 1.8 1l3.4 7"/><rect x="3" y="12" width="18" height="7" rx="2"/><path d="M7 15.5h.01m3.5 0h.01"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.5v.01"/>'),

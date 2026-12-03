@@ -434,7 +434,8 @@ export function openAllSettings(section?: string): void {
         document.addEventListener('topbar-fit', syncFit);
         const unsubTier = onTierHiddenChange(on => setToggleChecked(switchInput(hide.tier), on, false));
         box.append(boardSwitchGroup('Скрыть', Object.values(hide)),
-          boardSwitchGroup('Взаимодействия', interactionSwitches('board-setting-switch')));
+          boardSwitchGroup('Взаимодействия', interactionSwitches('board-setting-switch')),
+          ...boardMenuSettings());
         return {
           onKey: view.onKey,
           dispose() {
@@ -460,7 +461,6 @@ export function openAllSettings(section?: string): void {
         editToolKeys: () => openAllSettings('toolbar'),
       }),
     },
-    { id: 'advanced', title: 'Дополнительные', icon: ICONS.advanced, render: host => renderAdvancedSettings(host) },
     { id: 'tips', title: 'Советы', icon: ICONS.help, render: host => tips?.renderSettings(host) },
     ...(analyticsAvailable() ? [{
       id: 'privacy', title: 'Конфиденциальность', icon: ICONS.privacy, render: renderAnalyticsSettings,
@@ -485,18 +485,25 @@ function toolbarDetachSetting(): HTMLElement {
   });
 }
 
-/** Раздел «Дополнительные»: редкие настройки. */
-function renderAdvancedSettings(host: HTMLElement): void {
-  const box = document.createElement('div');
-  box.className = 'sd-general';
-  const closePages = settingCheck('closePagesOnPick', 'Закрывать после выбора страницы');
+function boardMenuSettings(): HTMLElement[] {
+  const className = 'grid-switch board-setting-switch';
+  const closePages = createToggleSwitch({
+    className, label: 'Закрывать после выбора страницы', icon: ICONS.pages,
+    checked: state.settings.closePagesOnPick,
+    onChange: closePagesOnPick => { setSettings({ closePagesOnPick }); persistSettings(); },
+  });
   closePages.dataset.tipSetting = 'closePagesOnPick';
-  box.append(boardSettingsLabel('Список страниц'), closePages);
-  box.append(boardSettingsLabel('Главное меню'), settingCheck('showPresentInMenu', 'Показывать в главном меню кнопку «Демонстрация экрана»', undefined, () => {
-    const item = document.querySelector<HTMLElement>('#main-menu [data-action="present"]');
-    if (item) item.hidden = !state.settings.showPresentInMenu;
-  }));
-  host.appendChild(box);
+  const showPresent = createToggleSwitch({
+    className, label: 'Показывать кнопку «Демонстрация экрана»', icon: ICONS.present,
+    checked: state.settings.showPresentInMenu,
+    onChange: showPresentInMenu => {
+      setSettings({ showPresentInMenu });
+      persistSettings();
+      const item = document.querySelector<HTMLElement>('#main-menu [data-action="present"]');
+      if (item) item.hidden = !showPresentInMenu;
+    },
+  });
+  return [boardSwitchGroup('Список страниц', [closePages]), boardSwitchGroup('Главное меню', [showPresent])];
 }
 
 /** Скрытый раздел (см. experimental.ts): открывается, если задержать логотип в «О проекте». */
@@ -540,7 +547,7 @@ function boardSwitchGroup(title: string, switches: HTMLLabelElement[]): HTMLElem
   return section;
 }
 
-type BoolSetting = 'showPresentInMenu' | 'toolbarDetachable' | 'alignGuides' | 'closePagesOnPick' | 'thumbViewport' | 'pageLinks' | 'recursionEnabled';
+type BoolSetting = 'thumbViewport' | 'pageLinks' | 'recursionEnabled';
 
 /** Флажок настройки доски: меняет и сразу сохраняет. */
 function settingCheck(key: BoolSetting, text: string, hint?: string, after?: () => void): HTMLElement {
@@ -2971,7 +2978,7 @@ function performTipAction(action: TipAction): void {
       if (!menuShown(menu) || !menu.querySelector(select)) document.getElementById('view-grid-icon')?.click();
       menu.querySelector<HTMLElement>(select)?.focus();
     } else {
-      openAllSettings(key === 'closePagesOnPick' ? 'advanced' : 'general');
+      openAllSettings('general');
       const row = key === 'wheelMode' ? '.board-wheel-setting' : `[data-tip-setting="${key}"]`;
       const target = document.querySelector(`#settings-dialog ${row}`);
       (target?.querySelector<HTMLElement>('button[aria-pressed="true"], button[aria-selected="true"]')

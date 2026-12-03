@@ -61,7 +61,7 @@ test.describe('настройка конфиденциальности', () => {
 
     await page.keyboard.press('Control+Comma');
     const metrika = dialog(page).getByRole('switch', { name: 'Аналитика использования' });
-    await dialog(page).getByRole('button', { name: 'Дополнительные' }).click();
+    await dialog(page).getByRole('button', { name: 'Советы', exact: true }).click();
     await expect(metrika).toHaveCount(0);
     await dialog(page).getByRole('button', { name: 'Конфиденциальность' }).click();
     await expect(metrika).toHaveAccessibleDescription(/Помогает улучшать Abax с помощью Яндекс Метрики.*страница перезагрузится/);
@@ -176,12 +176,11 @@ test.describe('окно «Все настройки»', () => {
     await page.locator('#settings-popover .settings-all').click();
     await expect(dialog(page)).toBeVisible();
     await expect(page.locator('#settings-popover')).toBeHidden();
-    await expect(page.locator('.sd-nav-item')).toHaveText(['Профиль', 'Подписка', 'Доска', 'Локальные ресурсы', 'Панель инструментов', 'Горячие клавиши', 'Дополнительные', 'Советы', 'Конфиденциальность', 'О проекте']);
+    await expect(page.locator('.sd-nav-item')).toHaveText(['Профиль', 'Подписка', 'Доска', 'Локальные ресурсы', 'Панель инструментов', 'Горячие клавиши', 'Советы', 'Конфиденциальность', 'О проекте']);
     await expect(page.locator('#sd-title')).toHaveText('Доска');
 
     const general = dialog(page).locator('.sd-general');
     await expect(general.getByText('Панель инструментов', { exact: true })).toHaveCount(0);
-    await expect(general.getByText('Список страниц', { exact: true })).toHaveCount(0);
     await expect(general.getByRole('region', { name: 'Скрыть', exact: true }).getByRole('switch')).toHaveCount(5);
     await expect(general.getByRole('region', { name: 'Взаимодействия' }).getByRole('switch')).toHaveCount(4);
     for (const section of ['Скрыть', 'Взаимодействия']) {
@@ -316,6 +315,25 @@ test.describe('окно «Все настройки»', () => {
     await expect(dialog(page).getByRole('switch', { name: 'Плавное движение' })).toBeChecked();
   });
 
+  test('переключатель демонстрации экрана меняет главное меню и сохраняет выбор', async ({ board, page }) => {
+    const menuItem = page.locator('#main-menu [data-action="present"]');
+    const control = dialog(page).getByRole('region', { name: 'Главное меню' })
+      .getByRole('switch', { name: 'Показывать кнопку «Демонстрация экрана»' });
+
+    await page.keyboard.press('Control+Comma');
+    await expect(control).toBeChecked();
+    await control.uncheck();
+    await expect(menuItem).toHaveJSProperty('hidden', true);
+
+    await page.reload();
+    await board.ready();
+    await page.keyboard.press('Control+Comma');
+    await expect(control).not.toBeChecked();
+    await expect(menuItem).toHaveJSProperty('hidden', true);
+    await control.check();
+    await expect(menuItem).toHaveJSProperty('hidden', false);
+  });
+
   test('пока окно открыто, клавиши не достаются доске', async ({ board, page }) => {
     await board.rect(300, 300, 400, 400);
     await board.tool('v');
@@ -396,13 +414,13 @@ test.describe('сенсорное устройство', () => {
     await expect(nav.getByRole('button', { name: 'Советы' })).toBeVisible();
     await expect(settings.locator('.sd-content')).toHaveCount(0);
 
-    await nav.getByRole('button', { name: 'Дополнительные' }).tap();
-    await expect(settings.getByRole('heading', { name: 'Дополнительные' })).toBeVisible();
+    await nav.getByRole('button', { name: 'Доска', exact: true }).tap();
+    await expect(settings.getByRole('heading', { name: 'Доска', exact: true })).toBeVisible();
     await expect(nav).toHaveCount(0);
     const back = settings.getByRole('button', { name: 'Назад к разделам' });
     await expect(back).toBeFocused();
     await back.tap();
-    await expect(nav.getByRole('button', { name: 'Дополнительные' })).toBeFocused();
+    await expect(nav.getByRole('button', { name: 'Доска', exact: true })).toBeFocused();
     await expect(settings.locator('.sd-content')).toHaveCount(0);
 
     await nav.getByRole('button', { name: 'Профиль', exact: true }).tap();
@@ -443,13 +461,13 @@ test.describe('сенсорное устройство', () => {
   test('при смене ширины остаётся открытым текущий раздел', async ({ page }) => {
     const settings = dialog(page);
     await page.keyboard.press('Control+Comma');
-    await settings.getByRole('button', { name: 'Дополнительные' }).tap();
+    await settings.getByRole('button', { name: 'Доска', exact: true }).tap();
     await page.setViewportSize({ width: 1100, height: 844 });
     await expect(settings.getByRole('navigation', { name: 'Разделы настроек' })).toBeVisible();
-    await expect(settings.getByRole('heading', { name: 'Дополнительные' })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Доска', exact: true })).toBeVisible();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(settings.getByRole('button', { name: 'Назад к разделам' })).toBeVisible();
-    await expect(settings.getByRole('heading', { name: 'Дополнительные' })).toBeVisible();
+    await expect(settings.getByRole('heading', { name: 'Доска', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(settings.getByRole('heading', { name: 'Настройки', exact: true })).toBeVisible();
   });
