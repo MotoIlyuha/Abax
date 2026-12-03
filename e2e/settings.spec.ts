@@ -176,7 +176,7 @@ test.describe('окно «Все настройки»', () => {
     await page.locator('#settings-popover .settings-all').click();
     await expect(dialog(page)).toBeVisible();
     await expect(page.locator('#settings-popover')).toBeHidden();
-    await expect(page.locator('.sd-nav-item')).toHaveText(['Профиль', 'Подписка', 'Доска', 'Локальные ресурсы', 'Панель инструментов', 'Горячие клавиши', 'Советы', 'Конфиденциальность', 'О проекте']);
+    await expect(page.locator('.sd-nav-item')).toHaveText(['Профиль', 'Подписка', 'Доска', 'Панель инструментов', 'Горячие клавиши', 'Локальные ресурсы', 'Советы', 'Конфиденциальность', 'О проекте']);
     await expect(page.locator('#sd-title')).toHaveText('Доска');
 
     const general = dialog(page).locator('.sd-general');

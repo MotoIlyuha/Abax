@@ -446,7 +446,6 @@ export function openAllSettings(section?: string): void {
         };
       },
     },
-    { id: 'math-model', title: 'Локальные ресурсы', icon: ICONS.storage, render: renderLocalResourceSettings },
     { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host, toolbarDetachSetting) },
     {
       id: 'hotkeys',
@@ -461,6 +460,7 @@ export function openAllSettings(section?: string): void {
         editToolKeys: () => openAllSettings('toolbar'),
       }),
     },
+    { id: 'math-model', title: 'Локальные ресурсы', icon: ICONS.storage, render: renderLocalResourceSettings },
     { id: 'tips', title: 'Советы', icon: ICONS.help, render: host => tips?.renderSettings(host) },
     ...(analyticsAvailable() ? [{
       id: 'privacy', title: 'Конфиденциальность', icon: ICONS.privacy, render: renderAnalyticsSettings,
