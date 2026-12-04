@@ -150,7 +150,11 @@ test.describe('левый Drawer на узком экране', () => {
     await more.tap();
     const panel = page.getByRole('dialog', { name: 'Инструменты' });
     await expect(panel).toHaveClass(/drawer-left/);
-    await panel.getByRole('button', { name: 'Закрыть панель' }).tap();
+    await panel.getByRole('button', { name: 'Закрыть', exact: true }).tap();
+    await expect(panel).toBeHidden();
+    await expect(more).toBeFocused();
+    await more.tap();
+    await page.touchscreen.tap(365, 500);
     await expect(panel).toBeHidden();
     await expect(more).toBeFocused();
   });

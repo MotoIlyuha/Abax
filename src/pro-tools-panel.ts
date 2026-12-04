@@ -1,62 +1,173 @@
-import { changeSubject, PROFESSIONAL_TOOLS, SUBJECTS } from '../shared/pro-tools';
+import { changeSubject, PROFESSIONAL_TOOLS, SUBJECTS, type ProfessionalTool } from '../shared/pro-tools';
+import { CLOSE_ICON, ICON_CHECK, ICONS } from './icons';
 import type { PanelView } from './panel-types';
 import {
   onProfessionalPreferencesChange,
   professionalPreferences,
   saveProfessionalPreferences,
 } from './pro-tools-preferences';
-import { createToggleSwitch, setToggleChecked } from './toggle-switch';
+import { fitSolid, solidGeometry } from './solid';
+import { createSpoiler } from './spoiler';
 import { legacyProfessionalTools, toolDef } from './toolbar';
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function button(className: string, run: () => void, text?: string): HTMLButtonElement {
+  const control = el('button', className, text);
+  control.type = 'button';
+  control.addEventListener('click', () => {
+    if (control.getAttribute('aria-disabled') !== 'true') run();
+  });
+  return control;
+}
 
 function currentPreferences() {
   return professionalPreferences() ?? { subjects: [], tools: legacyProfessionalTools() };
 }
 
-export function mountProfessionalTools(host: HTMLElement): PanelView {
-  const root = document.createElement('div');
-  root.className = 'professional-tools';
-  const intro = document.createElement('p');
-  intro.textContent = 'Выберите предметы и инструменты для отдельного островка на панели.';
-  root.append(intro);
+/** Рёбра пирамиды из геометрии доски, КП с графиками y = x² − 1 и y = x − 1. */
+function mathIllustration(): HTMLElement {
+  const art = el('div', 'pt-math-art');
+  art.setAttribute('aria-hidden', 'true');
+  const pyramid = fitSolid('pyramid', 28, 14, 121, 94, { id: '', color: '', width: 2 });
+  const edges = solidGeometry(pyramid).prims.filter((edge) => edge.k === 'seg');
+  const edgePath = (hidden: boolean) =>
+    edges
+      .filter((edge) => edge.hidden === hidden)
+      .map((edge) => `M${edge.x0},${edge.y0} L${edge.x1},${edge.y1}`)
+      .join(' ');
+  art.innerHTML = `<svg viewBox="0 0 316 144" focusable="false">
+    <path d="M149 14h151v116H149z" class="pt-math-plot"/>
+    <path d="M153 27h144m-144 18h144m-144 18h144m-144 18h144m-144 18h144m-144 18h144
+      M171 15v114m18-114v114m18-114v114m18-114v114m18-114v114m18-114v114m18-114v114"
+      class="pt-math-grid"/>
+    <path d="M153 81h144m-4-3 4 3-4 3M225 128V17m-3 4 3-4 3 4" class="pt-math-axes"/>
+    <path d="M196 128l103-103" class="pt-math-line"/>
+    <path d="M186 14.5Q225 183.5 264 14.5" class="pt-math-curve"/>
+    <g class="pt-math-points">
+      <circle cx="207" cy="81" r="3"/><circle cx="225" cy="99" r="3.6"/><circle cx="243" cy="81" r="3.6"/>
+    </g>
+    <g class="pt-math-labels">
+      <text x="231" y="23">y</text><text x="288" y="93">x</text>
+      <text x="201" y="94">−1</text><text x="242" y="95">1</text>
+    </g>
+    <g class="pt-math-solid">
+      <path d="${edgePath(true)}" stroke-dasharray="3 4" opacity=".65"/><path d="${edgePath(false)}"/>
+    </g>
+    <text class="pt-math-formula" x="75" y="121" text-anchor="middle">
+      <tspan font-style="italic">y</tspan> = <tspan font-style="italic">x</tspan>² − 1
+    </text>
+  </svg>`;
+  return art;
+}
 
-  const subjects = SUBJECTS.map((subject) => {
-    const row = createToggleSwitch({
-      className: 'grid-switch',
-      label: subject.label,
-      checked: false,
-      onChange: (checked) => saveProfessionalPreferences(changeSubject(currentPreferences(), subject.id, checked)),
-    });
-    const details = document.createElement('p');
-    details.textContent = subject.description;
-    root.append(row, details);
-    return { id: subject.id, row };
+const illustrations: Partial<Record<string, () => HTMLElement>> = { math: mathIllustration };
+
+function toolRow(id: ProfessionalTool) {
+  const tool = PROFESSIONAL_TOOLS[id];
+  const row = el('li', 'pt-tool');
+  const icon = el('span', 'pt-tool-icon');
+  icon.innerHTML = toolDef(tool.tools[0]).icon;
+  const copy = el('div', 'pt-tool-copy');
+  copy.append(el('strong', 'pt-tool-name', tool.label), el('p', 'pt-tool-description', tool.description + '.'));
+  const toggle = button('pt-tool-toggle', () => {
+    const prefs = currentPreferences();
+    const tools = new Set(prefs.tools);
+    if (tools.has(id)) tools.delete(id);
+    else tools.add(id);
+    saveProfessionalPreferences({ ...prefs, tools: [...tools] });
   });
-  const tools = Object.entries(PROFESSIONAL_TOOLS).map(([id, tool]) => {
-    const row = createToggleSwitch({
-      className: 'grid-switch',
-      label: tool.label,
-      icon: toolDef(tool.tools[0]).icon,
-      checked: false,
-      onChange: (checked) => {
-        const prefs = currentPreferences();
-        const selected = new Set(prefs.tools);
-        if (checked) selected.add(id);
-        else selected.delete(id);
-        saveProfessionalPreferences({ ...prefs, tools: [...selected] });
-      },
-    });
-    root.append(row);
-    return { id, row };
-  });
+  toggle.dataset.tipSide = 'left';
+  row.append(icon, copy, toggle);
+  return {
+    row,
+    sync(selected: boolean) {
+      const label = `${selected ? 'Убрать' : 'Добавить'} «${tool.label}»`;
+      toggle.dataset.tip = label;
+      toggle.setAttribute('aria-label', label);
+      if (toggle.dataset.selected === String(selected)) return;
+      toggle.dataset.selected = String(selected);
+      toggle.innerHTML = selected ? ICON_CHECK : ICONS.plus;
+    },
+  };
+}
+
+function subjectSection(subject: (typeof SUBJECTS)[number]) {
+  function setAll(enabled: boolean): void {
+    const prefs = changeSubject(currentPreferences(), subject.id, enabled);
+    const tools = new Set(prefs.tools);
+    // Учитываем ручные изменения состава, даже если сам предмет уже был выбран или снят.
+    for (const id of subject.tools) {
+      if (enabled) tools.add(id);
+      else tools.delete(id);
+    }
+    saveProfessionalPreferences({ ...prefs, tools: [...tools] });
+  }
+
+  const content = el('div', 'pt-subject-content');
+  const art = illustrations[subject.id]?.();
+  if (art) content.append(art);
+  const list = el('ul', 'pt-tools');
+  const rows = subject.tools.map((id) => toolRow(id));
+  list.append(...rows.map(({ row }) => row));
+  const actions = el('div', 'pt-subject-actions');
+  const add = button('pt-add-all', () => setAll(true), 'Добавить все инструменты');
+  const remove = button('pt-remove-all', () => setAll(false), 'Убрать все инструменты');
+  actions.append(add, remove);
+  content.append(list, actions);
+
+  const details = createSpoiler({ className: 'pt-subject', summary: subject.label, content });
+  const summary = details.querySelector('summary')!;
+  const count = el('span', 'pt-subject-count');
+  summary.insertBefore(count, summary.lastElementChild);
+  details.open = true;
+  return {
+    details,
+    sync(prefs: ReturnType<typeof currentPreferences>) {
+      const selected = subject.tools.map((id) => prefs.tools.includes(id));
+      const total = selected.filter(Boolean).length;
+      const enabled = prefs.subjects.includes(subject.id);
+      count.textContent = `${total} из ${rows.length}`;
+      add.setAttribute('aria-disabled', String(enabled && total === rows.length));
+      remove.setAttribute('aria-disabled', String(!enabled && total === 0));
+      rows.forEach((row, i) => row.sync(selected[i]));
+    },
+  };
+}
+
+export function mountProfessionalTools(host: HTMLElement, closePanel: () => void): PanelView {
+  const actions = el('div', 'pt-header-actions');
+  const count = el('span', 'pt-total');
+  count.setAttribute('role', 'status');
+  const close = button('pt-close', closePanel);
+  close.innerHTML = CLOSE_ICON;
+  close.setAttribute('aria-label', 'Закрыть');
+  close.dataset.tip = 'Закрыть';
+  close.dataset.tipSide = 'bottom';
+  actions.append(count, close);
+
+  const root = el('div', 'professional-tools');
+  const subjects = SUBJECTS.map(subjectSection);
+  root.append(
+    el('p', 'pt-intro', 'Дополните рабочее пространство инструментами для ваших задач.'),
+    ...subjects.map(({ details }) => details),
+  );
   host.append(root);
 
   function sync(): void {
     const prefs = currentPreferences();
-    for (const { id, row } of subjects) setToggleChecked(row.querySelector('input')!, prefs.subjects.includes(id));
-    for (const { id, row } of tools) setToggleChecked(row.querySelector('input')!, prefs.tools.includes(id));
+    const added = Object.keys(PROFESSIONAL_TOOLS).filter((id) => prefs.tools.includes(id)).length;
+    count.textContent = `Добавлено: ${added}`;
+    for (const subject of subjects) subject.sync(prefs);
   }
   let unsubscribe: (() => void) | undefined;
   return {
+    actions,
     show() {
       sync();
       unsubscribe ??= onProfessionalPreferencesChange(sync);

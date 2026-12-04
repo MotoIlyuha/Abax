@@ -72,6 +72,10 @@ for (const colorScheme of ['light', 'dark'] as const) {
 }
 
 test('основные инструменты при пропуске и изменение состава после онбординга', async ({ page }) => {
+  const downloads: string[] = [];
+  page.on('request', (request) => {
+    if (/unimernet|\.onnx(?:$|\?)/i.test(request.url())) downloads.push(request.url());
+  });
   await page.goto('/');
   await page.locator('.ob-skip').click();
   await page.locator('.ob-continue').click();
@@ -93,12 +97,33 @@ test('основные инструменты при пропуске и изм�
   await expect(formula).toHaveCount(0);
   await expect(plane).toHaveCount(0);
   await expect(page.locator('#btn-solids')).toHaveCount(0);
-  await page.locator('#btn-more-tools').click();
-  await page.getByRole('switch', { name: 'Математика' }).check();
+  const more = page.locator('#btn-more-tools');
+  const panel = page.getByRole('complementary', { name: 'Инструменты' });
+  const category = panel.locator('summary');
+  const count = panel.getByRole('status');
+  const addAll = panel.getByRole('button', { name: 'Добавить все инструменты' });
+  const removeAll = panel.getByRole('button', { name: 'Убрать все инструменты' });
+  await more.click();
+  await expect(count).toHaveText('Добавлено: 0');
+  await expect(removeAll).toBeDisabled();
+  await addAll.click();
+  await expect(count).toHaveText('Добавлено: 3');
+  await expect(addAll).toBeDisabled();
   await expect(solids).toBeVisible();
   await expect(formula).toHaveCount(1);
   await expect(plane).toHaveCount(1);
-  await page.locator('#btn-more-tools').click();
+  await category.press('Space');
+  await expect(removeAll).toBeHidden();
+  await expect(category).toContainText('3 из 3');
+  await category.press('Enter');
+  await expect(removeAll).toBeVisible();
+  const close = panel.getByRole('button', { name: 'Закрыть', exact: true });
+  await close.hover();
+  await expect(page.locator('#tooltip')).toHaveText('Закрыть');
+  await close.click();
+  await expect(panel).toBeHidden();
+  await expect(more).toBeFocused();
+  expect(downloads).toEqual([]);
   await formula.click();
   const picker = page.locator('#formula-picker');
   await expect(picker.getByRole('button', { name: /Клавиатурный ввод/ })).toBeVisible();
@@ -111,10 +136,22 @@ test('основные инструменты при пропуске и изм�
     { x: 680, y: 480 },
   ]);
   expect(await board.count('solid')).toBe(1);
-  await page.locator('#btn-more-tools').click();
-  await page.getByRole('switch', { name: 'Стереометрия' }).uncheck();
-  await page.getByRole('switch', { name: 'Формулы' }).uncheck();
+  await more.click();
+  await panel.getByRole('button', { name: 'Убрать «Стереометрия»' }).click();
+  await panel.getByRole('button', { name: 'Убрать «Формулы»' }).click();
   await expect(solids).toHaveCount(0);
   await expect(formula).toHaveCount(0);
+  await expect(count).toHaveText('Добавлено: 1');
+  await addAll.click();
+  await expect(count).toHaveText('Добавлено: 3');
+  await removeAll.click();
+  await expect(count).toHaveText('Добавлено: 0');
+  await expect(plane).toHaveCount(0);
   expect(await board.count('solid')).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(more).toBeFocused();
+  await page.reload();
+  await more.click();
+  await expect(count).toHaveText('Добавлено: 0');
 });

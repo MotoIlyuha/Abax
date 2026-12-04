@@ -2,10 +2,19 @@
 export const PROFESSIONAL_TOOLS = {
   solids: {
     label: 'Стереометрия',
+    description: 'Создавайте объёмные геометрические фигуры',
     tools: ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'],
   },
-  formulas: { label: 'Формулы', tools: ['handwrittenMath'] },
-  'coordinate-plane': { label: 'Координатная плоскость', tools: ['coordinatePlane'] },
+  formulas: {
+    label: 'Формулы',
+    description: 'Пишите от руки или используйте математическую клавиатуру',
+    tools: ['handwrittenMath'],
+  },
+  'coordinate-plane': {
+    label: 'Координатная плоскость',
+    description: 'Стройте графики, исследуйте функции и анимируйте переменные',
+    tools: ['coordinatePlane'],
+  },
 } as const;
 
 export type ProfessionalTool = keyof typeof PROFESSIONAL_TOOLS;

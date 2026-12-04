@@ -2269,7 +2269,7 @@ function toolbarMoreButton(): HTMLButtonElement {
   button.setAttribute('aria-controls', 'side-panel');
   registerPanelMode({
     id: 'moreTools', label: 'Инструменты', icon: ICONS.plus, side: 'left', trigger: button,
-    mount: mountProfessionalTools,
+    mount: host => mountProfessionalTools(host, closeSidePanel),
   });
   const sync = () => {
     const active = sidePanelOpen() && sidePanelMode() === 'moreTools';

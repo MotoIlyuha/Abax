@@ -74,7 +74,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
       await expect(page.locator('#toolbar [data-tool="handwrittenMath"]')).toHaveCount(1);
       await expect(page.locator('#toolbar [data-tool="coordinatePlane"]')).toHaveCount(1);
       await page.locator('#btn-more-tools').click();
-      await page.getByRole('switch', { name: 'Формулы' }).uncheck();
+      await page.getByRole('button', { name: 'Убрать «Формулы»' }).click();
       await expect.poll(async () => (await me(page)).professionalTools).toEqual({
         subjects: ['math'], tools: ['solids', 'coordinate-plane'],
       });

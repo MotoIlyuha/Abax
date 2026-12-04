@@ -153,8 +153,7 @@ test('настройки, локальные жесты и экспорт пер
   const board = await openBoard(page, false);
   await expect(tool(page)).toHaveCount(0);
   await page.locator('#btn-more-tools').click();
-  const toggle = page.getByRole('switch', { name: 'Координатная плоскость' });
-  await toggle.check();
+  await page.getByRole('button', { name: 'Добавить «Координатная плоскость»' }).click();
   await page.locator('#btn-more-tools').click();
   await tool(page).click();
   await board.click({ x: 580, y: 440 });
@@ -278,7 +277,7 @@ test('настройки, локальные жесты и экспорт пер
   expect(ink?.planeId).toBe(panned.id);
 
   await page.locator('#btn-more-tools').click();
-  await toggle.uncheck();
+  await page.getByRole('button', { name: 'Убрать «Координатная плоскость»' }).click();
   await expect(tool(page)).toHaveCount(0);
   await page.locator('#btn-more-tools').click();
   await expect(controls(page)).toHaveCount(1);

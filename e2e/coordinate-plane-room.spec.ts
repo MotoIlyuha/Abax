@@ -5,7 +5,7 @@ import { expect, test } from './host';
 test('гость видит КП и полученные настройки, а редактирует только при наличии права', async ({ host, join }) => {
   const tool = host.page.locator('#toolbar [data-tool="coordinatePlane"]');
   await host.page.locator('#btn-more-tools').click();
-  await host.page.getByRole('switch', { name: 'Координатная плоскость' }).check();
+  await host.page.getByRole('button', { name: 'Добавить «Координатная плоскость»' }).click();
   await host.page.locator('#btn-more-tools').click();
   await tool.click();
   await host.board.click({ x: 620, y: 430 });
@@ -49,7 +49,7 @@ test('гость видит КП и полученные настройки, а 
 
 test('автор меняет график и точки заблокированной КП, редактор видит их и рисует внутри КП', async ({ host, join }) => {
   await host.page.locator('#btn-more-tools').click();
-  await host.page.getByRole('switch', { name: 'Координатная плоскость' }).check();
+  await host.page.getByRole('button', { name: 'Добавить «Координатная плоскость»' }).click();
   await host.page.locator('#btn-more-tools').click();
   await host.page.locator('#toolbar [data-tool="coordinatePlane"]').click();
   await host.board.click({ x: 620, y: 430 });
@@ -131,7 +131,7 @@ test('редактор видит график из формулы автора,
   const tool = host.page.locator('#toolbar [data-tool="handwrittenMath"]');
   if (!(await tool.isVisible())) {
     await host.page.locator('#btn-more-tools').click();
-    await host.page.getByRole('switch', { name: 'Формулы' }).check();
+    await host.page.getByRole('button', { name: 'Добавить «Формулы»' }).click();
     await host.page.locator('#btn-more-tools').click();
   }
   await tool.click();
