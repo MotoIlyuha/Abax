@@ -130,9 +130,9 @@ interface InkHold {
 
 export function initController(canvas: HTMLCanvasElement): void {
   initPlanePlayback(sendPlanePlayback);
-  initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && canManagePlaneGraphs());
-  initFormulaGraphs(canvas, canEditBoard);
   const formulaDrag = initFormulaDrag(canvas, canEditBoard);
+  initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && canManagePlaneGraphs(), formulaDrag.bindGraph);
+  initFormulaGraphs(canvas, canEditBoard);
   initTableUI(canvas, {
     canEditBoard,
     insideTextMenus,

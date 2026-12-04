@@ -253,6 +253,62 @@ async function grabFormula(board: Board, source: El) {
   await board.page.mouse.down();
 }
 
+test('перенос из панели графиков вставляет MathEl или строит график на другой КП', async ({ page }) => {
+  const board = await open(page);
+  const plane = {
+    ...dropPlane(),
+    graphs: [{ id: 'existing', latex: 'x^2', color: '#235ccc', width: 2, style: 'solid', visible: true }],
+  };
+  const target = createCoordinatePlane('second-plane', { x: 995, y: 240, w: 340, h: 350 });
+  await seedPlanes(board, plane, target);
+  await board.click(centerOf(plane));
+  await page.locator('.plane-graph-trigger[data-plane-id="drop-plane"]').click();
+  const panel = graphPanel(page);
+  const row = panel.getByRole('button', { name: /Изменить формулу/ });
+  await expect(row.locator('img')).toBeVisible();
+  const grab = async (item: typeof row) => {
+    const box = (await item.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+  };
+
+  await grab(row);
+  await board.move({ x: 340, y: 650 }, 12);
+  await expect(dropHint(page)).toHaveText('Вставить формулу');
+  await page.mouse.up();
+  await expect.poll(() => board.count('math')).toBe(1);
+  const before = await board.elements();
+  expect(before[2]).toMatchObject({ type: 'math', source: 'keyboard', latex: 'x^2' });
+  expect(before[0]).toEqual(plane);
+  expect(await board.count('image')).toBe(0);
+
+  await panel.getByRole('button', { name: 'Добавить график' }).click();
+  const field = panel.locator('math-field');
+  await expect(field).toBeFocused();
+  await page.evaluate(() => navigator.clipboard.writeText('a+x'));
+  await page.keyboard.press('Control+v');
+  const grip = panel.locator('.plane-graph-formula-grip');
+  await expect(grip).toBeVisible();
+  await grab(grip);
+  await board.move(centerOf(target), 18);
+  await expect(dropHint(page)).toHaveText('Построить график');
+  await page.keyboard.press('Escape');
+  await expect(dropHint(page)).toBeHidden();
+  await page.mouse.up();
+  expect(await board.elements()).toEqual(before);
+  await expect(field).toBeVisible();
+
+  await grab(grip);
+  await board.move(centerOf(target), 18);
+  await expect(dropHint(page)).toHaveText('Построить график');
+  await page.mouse.up();
+  const after = await board.elements();
+  expect(after[0]).toEqual(plane);
+  expect(after[1]).toMatchObject({ graphs: [{ latex: 'a+x' }], parameters: { a: DEFAULT_PARAMETER } });
+  expect(after.slice(2)).toEqual(before.slice(2));
+  await expect(field).toBeVisible();
+});
+
 test('перенос формулы, предпросмотр, отклонение и одна запись добавления', async ({ page }) => {
   const board = await open(page);
   const plane = { ...dropPlane(), locked: true };

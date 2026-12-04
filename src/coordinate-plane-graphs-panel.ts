@@ -1,4 +1,5 @@
 import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs, withPointOptions } from './coordinate-plane-graphs';
+import type { BindGraphDrag } from './coordinate-plane-formula-drag';
 import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
 import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
 import { createPlaneParameterPanel } from './coordinate-plane-parameter-panel';
@@ -103,7 +104,11 @@ function showHeading(): HTMLElement {
   return node('h3', 'plane-graph-divider', 'Показать');
 }
 
-export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () => boolean) {
+export function createPlaneGraphsPanel(
+  canvas: HTMLCanvasElement,
+  canEdit: () => boolean,
+  bindGraphDrag: BindGraphDrag,
+) {
   const wrap = canvas.parentElement!;
   const panel = node('section', 'popup-menu coordinate-plane-menu plane-graphs-panel');
   panel.id = 'coordinate-plane-graphs';
@@ -131,6 +136,20 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
   const list = node('div', 'plane-graph-list');
   const editor = node('div', 'plane-graph-editor');
   const fieldSlot = node('div', 'plane-graph-field');
+  const fieldGrip = node('span', 'plane-graph-formula-grip');
+  fieldGrip.innerHTML = ICONS.grip;
+  fieldGrip.title = 'Перетащить формулу';
+  bindGraphDrag(fieldGrip, () => {
+    const active = draft;
+    const plane = current();
+    if (!active?.field || !plane) return;
+    const value = active.field.getValue('latex');
+    return {
+      latex: draftLatex(active, value),
+      planeId: plane.id,
+      current: () => draft === active && active.field?.getValue('latex') === value && current()?.id === plane.id,
+    };
+  });
   const fieldHint = node('span', 'plane-graph-placeholder', FORMULA_HINT);
   fieldHint.setAttribute('aria-hidden', 'true');
   const inkSlot = node('div', 'plane-graph-ink');
@@ -455,6 +474,7 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
         if (row.graph?.latex !== graph.latex) return;
         const thumbnail = image.cloneNode() as HTMLImageElement;
         thumbnail.alt = '';
+        thumbnail.draggable = false;
         labelButton(row.formula, 'Изменить формулу «' + math + '»');
         row.image.replaceChildren(thumbnail);
       },
@@ -474,6 +494,21 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
       if (graph) void startDraft(graph);
     });
     formula.classList.add('plane-graph-formula');
+    bindGraphDrag(formula, () => {
+      const plane = current();
+      const graph = planeGraphs(plane).find((item) => item.id === id);
+      if (!plane || !graph) return;
+      return {
+        latex: graph.latex,
+        planeId: plane.id,
+        current: () => {
+          const latest = current();
+          return (
+            latest?.id === plane.id && planeGraphs(latest).some((item) => item.id === id && item.latex === graph.latex)
+          );
+        },
+      };
+    });
     const image = node('span', 'plane-graph-math');
     formula.replaceChildren(image);
     const remove = button(
@@ -611,6 +646,17 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     status.classList.toggle('plane-graph-error', error);
   }
 
+  function draftLatex(active: Draft, value: string): string {
+    const unchanged = value === active.initialValue ? active.original : undefined;
+    const recognized = value === active.recognizedFieldValue ? active.recognizedLatex : undefined;
+    return unchanged?.latex ?? canonicalMathLatex(recognized ?? value);
+  }
+
+  function refreshFieldDrag(value: string) {
+    fieldGrip.hidden = !value.trim();
+    fieldHint.hidden = !fieldGrip.hidden;
+  }
+
   async function validate(saving: boolean): Promise<void> {
     const active = draft;
     const field = active?.field;
@@ -619,10 +665,8 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     clearTimeout(timer);
     save.disabled = true;
     const value = field.getValue('latex');
-    fieldHint.hidden = !!value.trim();
-    const unchanged = value === active.initialValue ? active.original : undefined;
-    const recognized = value === active.recognizedFieldValue ? active.recognizedLatex : undefined;
-    const latex = unchanged?.latex ?? canonicalMathLatex(recognized ?? value);
+    refreshFieldDrag(value);
+    const latex = draftLatex(active, value);
     if (!latex.trim() || field.errors.length || /\\placeholder\b/.test(latex)) {
       setPlaneGraphPreview();
       if (latex.trim()) report('Проверьте запись формулы', true);
@@ -787,12 +831,12 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
       field.setAttribute('aria-placeholder', FORMULA_HINT);
       field.value = graph.latex;
       active.field = field;
-      fieldSlot.append(field, fieldHint);
-      fieldHint.hidden = !!graph.latex.trim();
+      fieldSlot.append(field, fieldHint, fieldGrip);
+      refreshFieldDrag(graph.latex);
       modes.el.hidden = !!original;
       active.initialValue = field.getValue('latex');
       field.addEventListener('input', () => {
-        fieldHint.hidden = !!field.getValue('latex').trim();
+        refreshFieldDrag(field.getValue('latex'));
         active.revision++;
         clearTimeout(timer);
         save.disabled = true;

@@ -25,7 +25,7 @@ const MENU = 'formulaGraphTarget';
 const CAPACITY = 'Достигнут предел графиков в этой плоскости';
 type Mode = 'new' | 'existing';
 
-export function formulaGraphExpression(formula: MathEl) {
+export function formulaGraphExpression(formula: Pick<MathEl, 'latex'>) {
   const source = mathExpression(formula);
   // Сохраняем лимит исходной строки, в том числе у импортированных формул.
   return graphExpressionResource(source.length > GRAPH_LIMITS.latexLength ? source : canonicalMathLatex(source));

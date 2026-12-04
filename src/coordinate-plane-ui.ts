@@ -1,4 +1,5 @@
 import { createPlaneGraphsPanel } from './coordinate-plane-graphs-panel';
+import type { BindGraphDrag } from './coordinate-plane-formula-drag';
 import { GRAPH_LIMITS } from './coordinate-plane-graphs';
 import {
   defaultPlaneSettings,
@@ -99,6 +100,7 @@ export function initCoordinatePlaneUI(
   canvas: HTMLCanvasElement,
   canEdit: () => boolean,
   canManageGraphs: () => boolean,
+  bindGraphDrag: BindGraphDrag,
 ): void {
   const wrap = canvas.parentElement!;
   const layer = node('div', 'plane-controls');
@@ -111,7 +113,7 @@ export function initCoordinatePlaneUI(
 
   const controls = new Map<string, ReturnType<typeof makeControls>>();
   const graphTriggers = new Map<string, HTMLButtonElement>();
-  const graphPanel = createPlaneGraphsPanel(canvas, canManageGraphs);
+  const graphPanel = createPlaneGraphsPanel(canvas, canManageGraphs, bindGraphDrag);
   const touch = matchMedia('(any-pointer: coarse)');
   let pointer: { x: number; y: number; planeId?: string } | undefined;
   let planes: CoordinatePlaneEl[] = [];

@@ -7908,6 +7908,7 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
 .plane-graph-formula.plane-menu-button {
   display: flex; align-items: center; min-width: 0; min-height: 34px;
   text-align: left; padding: 4px 6px; border: 0; background: transparent;
+  cursor: grab; touch-action: none;
 }
 .plane-graph-formula.plane-menu-button:hover { background: var(--surface-muted); }
 .plane-graph-row > [hidden] { display: none; }
@@ -7918,6 +7919,15 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
   display: grid; gap: 8px; min-width: 0; padding: 2px 0 4px;
 }
 .plane-graph-field { position: relative; min-width: 0; padding: 2px 0; }
+.plane-graph-field:has(.plane-graph-formula-grip:not([hidden])) { padding-inline-end: 28px; }
+.plane-graph-formula-grip {
+  position: absolute; inset: 2px 0 2px auto; width: 26px; display: grid; place-items: center;
+  color: var(--fg-secondary); border-radius: 6px; cursor: grab; touch-action: none;
+}
+.plane-graph-formula-grip[hidden] { display: none; }
+.plane-graph-formula-grip:hover { background: var(--surface-muted); }
+.plane-graph-formula-grip svg { width: 16px; height: 16px; }
+.plane-graph-formula-grip:active, .plane-graph-formula.plane-menu-button:active { cursor: grabbing; }
 .plane-graph-field math-field {
   display: block; box-sizing: border-box; width: 100%; min-height: 35px; padding: 2px 4px;
   background: var(--panel); color: var(--fg); border: 1px solid var(--border); border-radius: 7px;
