@@ -486,7 +486,8 @@ test('значимые точки: фильтры, подсказки, исто�
   await edit(first.id);
   await add(page, 'y=x^2-2');
   await expect(option('Пересечения графиков')).toBeHidden();
-  await expect(option('Показывать координаты точек')).toBeHidden();
+  await expect(option('Показывать координаты точек')).toBeVisible();
+  await expect(option('Показывать координаты точек')).toBeDisabled();
   await add(page, 'y=1');
   expect((await planes(board))[0].significantPoints).toBeUndefined();
   await ownButtons.first().click();
@@ -526,6 +527,7 @@ test('значимые точки: фильтры, подсказки, исто�
   await axis.uncheck();
   await axis.check();
   await expect(coords).toBeVisible();
+  await expect(coords).toBeEnabled();
   await expect(shared).not.toHaveAttribute('data-switches-hidden', 'true');
   await expect(panel(page)).not.toHaveClass(/mm-morph|mm-in/);
   await page.screenshot({ path: info.outputPath('significant-points-panel.png'), animations: 'disabled' });
@@ -735,12 +737,20 @@ test('переменные общие для графиков одной КП, �
   await expect(value).toHaveValue('2');
   expect((await parameter(second.id))?.value).toBe(1);
   const slider = ui.getByRole('slider', { name: 'Ползунок a' });
+  const range = ui.getByRole('group', { name: 'Диапазон a' });
+  const min = range.getByRole('spinbutton', { name: 'Минимум' });
+  const max = range.getByRole('spinbutton', { name: 'Максимум' });
+  const settings = ui.getByRole('button', { name: 'Настройки переменной a' });
+  const play = ui.getByRole('button', { name: 'Запустить анимацию a' });
+  expect((await value.boundingBox())!.y).toBeLessThan((await slider.boundingBox())!.y);
+  expect((await settings.boundingBox())!.x).toBe((await play.boundingBox())!.x);
+  await expect(ui.getByRole('button', { name: /Остановить анимацию/ })).toHaveCount(0);
   const bounds = (await slider.boundingBox())!;
   await page.mouse.move(bounds.x + bounds.width * 0.69, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 12 });
   expect((await parameter())?.value).toBe(2);
-  const dragged = Number(await value.inputValue());
+  const dragged = Number((await value.inputValue()).replace(',', '.'));
   expect(dragged).toBeLessThan(0);
   await page.mouse.up();
   await expect.poll(async () => (await parameter())?.value).toBe(dragged);
@@ -750,14 +760,30 @@ test('переменные общие для графиков одной КП, �
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await parameter())?.value).toBe(dragged);
   await clickGraph(board, first.id);
-  const settings = ui.getByRole('button', { name: 'Настройки переменной a' });
+  const joystick = range.locator('.range-input-joystick').first();
+  await joystick.hover();
+  const grip = (await joystick.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 20, grip.y + grip.height / 2);
+  await expect(min).not.toHaveValue('-5');
+  expect((await parameter())?.min).toBe(-5);
+  await page.mouse.up();
+  await expect.poll(async () => (await parameter())?.min).toBeLessThan(-5);
+  await min.fill('-3');
+  await min.press('Enter');
+  await max.fill('-4');
+  await max.press('Enter');
+  await expect(max).toHaveValue('5');
+  await max.fill('4');
+  await max.press('Enter');
+  await expect.poll(parameter).toMatchObject({ min: -3, max: 4 });
+
   await settings.click();
   const options = ui.getByRole('form', { name: 'Настройки a' });
-  await options.getByLabel('Максимум').fill('-6');
+  await options.getByLabel('Шаг', { exact: true }).fill('8');
   await options.getByRole('button', { name: 'Применить' }).click();
   await expect(ui.getByText('Проверьте диапазон', { exact: false })).toBeVisible();
-  await options.getByLabel('Минимум').fill('-3');
-  await options.getByLabel('Максимум').fill('4');
   await options.getByLabel('Шаг', { exact: true }).fill('0.25');
   await options.getByLabel('Время прохода, с').fill('1');
   await options.getByLabel('Повтор').selectOption('loop');
@@ -779,8 +805,9 @@ test('переменные общие для графиков одной КП, �
   expect(await value.inputValue()).toBe(paused);
   await ui.getByRole('button', { name: 'Продолжить анимацию a' }).click();
   await expect(value).not.toHaveValue(paused);
-  await ui.getByRole('button', { name: 'Остановить анимацию b', exact: true }).click();
-  await ui.getByRole('button', { name: 'Остановить анимацию a', exact: true }).click();
+  await ui.getByRole('slider', { name: 'Ползунок b' }).press('End');
+  await slider.press('End');
+  await expect.poll(async () => (await parameter())?.value).toBe(4);
   const stopped = (await parameter())?.value;
   expect(stopped).not.toBe(0);
   await page.keyboard.press('Escape');
@@ -813,8 +840,10 @@ test('остановка возвращает актуальные точки, �
   await expect(tooltip).toContainText('Нуль функции');
   await clickGraph(board, plane.id);
   const options = ui.getByRole('form', { name: 'Настройки a' });
+  const max = ui.getByRole('group', { name: 'Диапазон a' }).getByRole('spinbutton', { name: 'Максимум' });
+  await max.fill('2');
+  await max.press('Enter');
   await ui.getByRole('button', { name: 'Настройки переменной a' }).click();
-  await options.getByLabel('Максимум').fill('2');
   await options.getByLabel('Время прохода, с').fill('0.5');
   await options.getByLabel('Повтор').selectOption('once');
   await options.getByRole('button', { name: 'Применить' }).click();
@@ -986,7 +1015,7 @@ test('две КП по 12 графиков одновременно анимир
     () =>
       new Promise<{ frames: number; maxGapMs: number; updates: number }>((resolve) => {
         const start = performance.now();
-        const field = document.querySelector<HTMLInputElement>('.plane-parameter-value')!;
+        const field = document.querySelector<HTMLInputElement>('.plane-parameter-value input')!;
         let last = start,
           frames = 0,
           maxGap = 0,

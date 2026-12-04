@@ -1,15 +1,17 @@
 import { DEFAULT_PARAMETER, PARAMETER_LIMITS, readPlaneParameters } from './coordinate-plane-parameters';
 import {
+  finishPlaneParameterDrag,
   onPlanePlaybackChange,
   pausePlaneParameter,
   planePlaybackMotion,
   planePlaybackSnapshot,
   setPlaneParameterSettings,
   setPlaneParameterValue,
-  stopPlaneParameter,
   togglePlaneParameter,
 } from './coordinate-plane-playback';
 import { ICONS } from './icons';
+import { createNumberInput } from './number-input';
+import { createRangeInput } from './range-input';
 import { createSpoiler } from './spoiler';
 import { state } from './state';
 import type { CoordinatePlaneEl, PlaneParameter } from './types';
@@ -68,19 +70,51 @@ export function createPlaneParameterPanel(
   section.classList.add('spoiler-on');
   section.hidden = true;
 
-  function makeRow(name: string) {
+  function makeRow(name: string, initial: PlaneParameter, ownerId: string) {
+    const pageId = state.pageId;
     const [symbol, index] = name.split('_');
     const glyph = greek[symbol] ?? symbol;
     const label = index ? glyph + ' ' + index : glyph;
     const notation = node('span', 'plane-parameter-symbol', glyph);
     if (index) notation.append(node('sub', '', index));
-    const slider = node('input');
-    slider.type = 'range';
-    slider.setAttribute('aria-label', 'Ползунок ' + label);
-    const numberField = node('input', 'plane-parameter-value');
-    numberField.type = 'number';
-    numberField.step = 'any';
-    numberField.setAttribute('aria-label', 'Значение ' + label);
+    notation.append(' =');
+    let { min, max, step } = initial;
+    const numberField = createNumberInput({
+      min,
+      max,
+      step,
+      value: initial.value,
+      label: 'Значение ' + label,
+      onChange: (value) => {
+        const plane = current();
+        if (plane?.id === ownerId) setPlaneParameterValue(plane, name, value);
+      },
+    });
+    const [lowerLimit, upperLimit] = PARAMETER_LIMITS.value;
+    const range = createRangeInput({
+      ...initial,
+      lowerLimit,
+      upperLimit,
+      label: 'Диапазон ' + label,
+      valueLabel: 'Ползунок ' + label,
+      onDragEnd: () => finishPlaneParameterDrag(pageId, ownerId, name),
+      onChange: (next, { field, dragging }) => {
+        const plane = current();
+        if (plane?.id !== ownerId) return;
+        if (field === 'value') {
+          setPlaneParameterValue(plane, name, next.value, dragging);
+          return;
+        }
+        const parameter = planePlaybackSnapshot(plane, pageId).parameters?.[name];
+        if (!parameter) return;
+        const valid = readPlaneParameters({ [name]: { ...parameter, ...next } });
+        if (!valid) {
+          range.setValues(parameter);
+          return;
+        }
+        setPlaneParameterSettings(plane, name, valid[name], dragging);
+      },
+    });
     const settings = node('form', 'plane-parameter-options');
     settings.hidden = true;
     settings.setAttribute('aria-label', 'Настройки ' + label);
@@ -89,8 +123,6 @@ export function createPlaneParameterPanel(
     error.setAttribute('aria-live', 'polite');
     error.hidden = true;
     const inputs = [
-      ['min', 'Минимум'],
-      ['max', 'Максимум'],
       ['step', 'Шаг'],
       ['duration', 'Время прохода, с'],
     ].map(([key, title]) => {
@@ -101,7 +133,7 @@ export function createPlaneParameterPanel(
       input.required = true;
       field.append(node('span', '', title), input);
       values.append(field);
-      return [key as 'min' | 'max' | 'step' | 'duration', input] as const;
+      return [key as 'step' | 'duration', input] as const;
     });
     const modes = node('select');
     for (const [mode, title] of [
@@ -125,32 +157,6 @@ export function createPlaneParameterPanel(
     actions.append(reset, apply);
     settings.append(values, modeField, error, actions);
 
-    function setValue(value: number, dragging = false): void {
-      const plane = current();
-      if (plane) setPlaneParameterValue(plane, name, value, dragging);
-    }
-    slider.addEventListener('input', () => setValue(slider.valueAsNumber, true));
-    const finishSlider = () => setValue(slider.valueAsNumber);
-    slider.addEventListener('change', finishSlider);
-    slider.addEventListener('pointercancel', finishSlider);
-    slider.addEventListener('blur', () => {
-      const plane = current();
-      if (plane && planePlaybackMotion(plane, name) === 'held') finishSlider();
-    });
-    function commitNumber(): void {
-      const plane = current();
-      if (!plane) return;
-      if (Number.isFinite(numberField.valueAsNumber)) setValue(numberField.valueAsNumber);
-      numberField.value = String(
-        planePlaybackSnapshot(current() ?? plane, state.pageId).parameters?.[name]?.value ?? '',
-      );
-    }
-    numberField.addEventListener('change', commitNumber);
-    numberField.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      commitNumber();
-    });
     const play = button(
       'Запустить анимацию ' + label,
       () => {
@@ -159,16 +165,6 @@ export function createPlaneParameterPanel(
       },
       ICONS.play,
     );
-    const stop = button(
-      'Остановить анимацию ' + label,
-      () => {
-        const plane = current();
-        if (plane) stopPlaneParameter(plane, name);
-        play.focus({ preventScroll: true });
-      },
-      ICONS.stop,
-    );
-    stop.hidden = true;
     const configure = button(
       'Настройки переменной ' + label,
       () => {
@@ -197,8 +193,7 @@ export function createPlaneParameterPanel(
       const parameter = plane && planePlaybackSnapshot(plane, state.pageId).parameters?.[name];
       if (!plane || !parameter) return;
       const options = Object.fromEntries(inputs.map(([key, input]) => [key, input.valueAsNumber]));
-      const value = Math.max(options.min, Math.min(options.max, parameter.value));
-      const valid = readPlaneParameters({ [name]: { ...options, value, mode: modes.value } });
+      const valid = readPlaneParameters({ [name]: { ...parameter, ...options, mode: modes.value } });
       if (!valid) {
         error.textContent =
           'Проверьте диапазон, шаг и время прохода от ' + PARAMETER_LIMITS.duration.join(' до ') + ' с.';
@@ -211,27 +206,33 @@ export function createPlaneParameterPanel(
       configure.focus({ preventScroll: true });
     });
     const controls = node('div', 'plane-parameter-row');
-    controls.append(notation, slider, numberField, play, stop, configure);
+    const header = node('div', 'plane-parameter-header');
+    const value = node('div', 'plane-parameter-value');
+    value.append(notation, numberField.el);
+    header.append(value, configure);
+    const footer = node('div', 'plane-parameter-range');
+    footer.append(range.el, play);
+    controls.append(header, footer);
     const row = node('div');
     row.append(controls, settings);
     let motion: ReturnType<typeof planePlaybackMotion>;
     return {
       row,
       update(parameter: PlaneParameter, next: typeof motion) {
-        if (document.activeElement !== slider || next === 'playing') {
-          slider.min = String(parameter.min);
-          slider.max = String(parameter.max);
-          slider.step = String(parameter.step);
-          slider.value = String(parameter.value);
+        range.setValues(parameter);
+        if (min !== parameter.min || max !== parameter.max || step !== parameter.step) {
+          ({ min, max, step } = parameter);
+          numberField.setConstraints({ min, max, step });
         }
-        if (document.activeElement !== numberField) {
+        if (!numberField.el.hasAttribute('data-editing')) {
           const value = parameter.value;
-          numberField.value =
+          const shown =
             next === 'playing'
               ? Math.abs(value) >= 1000
-                ? value.toExponential(2)
-                : String(Number(value.toFixed(3)))
-              : String(value);
+                ? Number(value.toExponential(2))
+                : Number(value.toFixed(3))
+              : value;
+          if (numberField.value !== shown) numberField.setValue(shown, true);
         }
         if (motion === next) return;
         motion = next;
@@ -243,7 +244,6 @@ export function createPlaneParameterPanel(
         else play.title = labelText;
         play.setAttribute('aria-label', labelText);
         play.innerHTML = next === 'playing' ? ICONS.pause : ICONS.play;
-        stop.hidden = next !== 'playing' && next !== 'paused';
       },
     };
   }
@@ -254,14 +254,14 @@ export function createPlaneParameterPanel(
     const parameters = plane?.parameters;
     section.hidden = !parameters;
     if (!plane || !parameters) return;
+    const snapshot = planePlaybackSnapshot(plane, state.pageId).parameters!;
     const names = Object.keys(parameters);
     if (plane.id !== planeId || names.length !== rows.size || names.some((name) => !rows.has(name))) {
       planeId = plane.id;
-      rows = new Map(names.map((name) => [name, makeRow(name)]));
+      rows = new Map(names.map((name) => [name, makeRow(name, snapshot[name], plane.id)]));
       list.replaceChildren(...Array.from(rows.values(), (item) => item.row));
     }
-    const snapshot = planePlaybackSnapshot(plane, state.pageId);
-    for (const [name, item] of rows) item.update(snapshot.parameters![name], planePlaybackMotion(plane, name));
+    for (const [name, item] of rows) item.update(snapshot[name], planePlaybackMotion(plane, name));
   }
   onPlanePlaybackChange(() => {
     if (!section.hidden) update(current());

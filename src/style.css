@@ -5527,6 +5527,86 @@ body:not(.no-motion) .ss-hl, body.no-ui-anim .ss-hl { transition: none; }
   body.no-motion:not(.no-ui-anim) .number-input-step-down:active:enabled svg { translate: 0 2px; }
 }
 
+/* Диапазон с двумя контроллерами границ (range-input.ts). */
+.range-input {
+  display: grid;
+  grid-template-columns: minmax(0, 76px) minmax(0, 1fr) minmax(0, 76px);
+  gap: 6px;
+  width: 376px;
+  max-width: 100%;
+}
+.range-input .number-input { width: 100%; }
+.range-input-track {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 30px;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  padding-inline: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+.range-input-slider {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.range-input-slider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.range-input-slider::-webkit-slider-runnable-track { background: transparent; }
+.range-input-slider::-moz-range-track { background: transparent; }
+.range-input-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 6px;
+  height: 22px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.range-input-slider::-moz-range-thumb {
+  width: 6px;
+  height: 22px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.range-input-joystick {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.range-input-joystick span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 30px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--fg-secondary);
+  pointer-events: none;
+}
+.range-input-joystick svg { width: 12px; height: 12px; }
+.range-input-joystick:hover span { border-color: var(--border-strong); }
+.range-input-joystick[data-dragging] span {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+@media (max-width: 360px) {
+  .range-input { grid-template-columns: minmax(0, 60px) minmax(0, 1fr) minmax(0, 60px); }
+}
+
 /* сегменты (segmented.ts) */
 .seg { position: relative; flex: none; display: inline-flex; padding: 2px; border-radius: 9px; background: var(--segment-track); }
 .seg-opt, .seg-ghost { position: relative; z-index: 1; padding: 4px 10px; border: 0; background: transparent; font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; line-height: 18px; }
@@ -7940,29 +8020,35 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
   .qm-math-graph .qm-math-formats button, .plane-graph-handwriting button, .formula-graph-guide button { min-height: 40px; }
 }
 
+.plane-graph-toggle:has(input:disabled) { opacity: .48; cursor: default; }
 .plane-point-settings { border-top: 1px solid var(--border); }
 .plane-point-settings > summary { cursor: pointer; min-height: 32px; font-size: 13px; font-weight: 600; }
-.plane-parameter-list { display: grid; gap: 4px; padding-block-end: 4px; }
-.plane-parameter-row {
-  display: grid; grid-template-columns: minmax(20px, auto) minmax(25px, 1fr) minmax(52px, 64px) repeat(3, auto);
-  align-items: center; gap: 3px; min-height: 34px;
+.plane-parameter-list { display: grid; gap: 8px; padding-block-end: 4px; }
+.plane-parameter-row { display: grid; gap: 4px; }
+.plane-parameter-header, .plane-parameter-value, .plane-parameter-range {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
 }
-.plane-parameter-symbol { font: italic 17px Georgia, serif; text-align: center; }
-.plane-parameter-row input[type="range"] { width: 100%; min-width: 0; margin: 0; height: 30px; accent-color: var(--accent); }
-.plane-parameter-value {
-  width: 100%; min-width: 0; min-height: 30px; padding-inline: 5px;
-  border: 1px solid var(--border); border-radius: 7px; color: var(--fg);
-  background: var(--surface-sunken); font-variant-numeric: tabular-nums;
+.plane-parameter-header { justify-content: space-between; }
+.plane-parameter-value .number-input { width: 92px; }
+.plane-parameter-symbol { font: italic 17px Georgia, serif; white-space: nowrap; }
+.plane-parameter-range .range-input {
+  flex: 1;
+  grid-template-columns: minmax(0, 68px) minmax(64px, 1fr) minmax(0, 68px);
+  gap: 4px;
 }
+.plane-parameter-range .range-input-track {
+  grid-template-columns: 24px minmax(0, 1fr) 24px;
+  padding-inline: 5px;
+  gap: 3px;
+}
+.plane-parameter-range .range-input-joystick span { width: 24px; }
+.plane-parameter-range .number-input-arrows { flex-basis: 18px; }
 .plane-parameter-options {
   display: grid; gap: 8px; padding: 8px; margin-block: 4px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--surface-sunken);
 }
 .plane-parameter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .plane-parameter-settings [hidden] { display: none; }
-@media (pointer: coarse) {
-  .plane-parameter-row input[type="range"], .plane-parameter-value { min-height: 40px; }
-}
 .plane-point-flags { display: grid; }
 .plane-point-shared { display: grid; gap: 4px; }
 .plane-point-shared[hidden], .plane-point-flags > [hidden] { display: none; }

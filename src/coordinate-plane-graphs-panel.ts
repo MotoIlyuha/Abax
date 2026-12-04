@@ -355,11 +355,10 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const hasPointSources =
       (options?.intersections && visible.length > 1) ||
       visible.some(({ id }) => options?.graphs && Object.hasOwn(options.graphs, id));
-    // Пока холст пересчитывает точки, сохраняем видимость переключателя, если остались источники точек.
     hasPoints = hasPointSources && (planePointPresence(planePlaybackSnapshot(plane, pageId), view) ?? hasPoints);
     const showIntersections = graphs.length >= 2;
     intersections.parentElement!.toggleAttribute('hidden', !showIntersections);
-    coordinates.parentElement!.toggleAttribute('hidden', !hasPoints);
+    coordinates.disabled = !hasPoints;
     shared.hidden = graphs.length === 0;
     setToggleChecked(legend, !!plane.graphLegend, false);
     setToggleChecked(intersections, !!options?.intersections, false);

@@ -112,9 +112,9 @@ test('автор меняет график и точки заблокирова�
   await expect.poll(async () => (await curveY()) - initialY).toBeGreaterThan(4);
   expect((await guest.board.elements())[0].parameters.a.value).toBe(1);
   await panel.getByRole('button', { name: 'Приостановить анимацию a' }).click();
-  await panel.getByRole('button', { name: 'Остановить анимацию a', exact: true }).click();
-  const finalValue = (await host.board.elements())[0].parameters.a.value;
-  await expect.poll(async () => (await guest.board.elements())[0].parameters.a.value).toBe(finalValue);
+  await panel.getByRole('slider', { name: 'Ползунок a' }).press('End');
+  await expect.poll(async () => (await host.board.elements())[0].parameters.a.value).toBe(5);
+  await expect.poll(async () => (await guest.board.elements())[0].parameters.a.value).toBe(5);
   await guest.board.tool('p');
   await guest.board.drag([
     { x: 570, y: 420 },

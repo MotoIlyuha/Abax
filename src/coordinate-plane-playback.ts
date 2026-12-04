@@ -284,11 +284,10 @@ export function togglePlaneParameter(plane: CoordinatePlaneEl, name: string): vo
   publish(session);
 }
 
-export function stopPlaneParameter(plane: CoordinatePlaneEl, name: string): void {
-  if (!planePlaybackMotion(plane, name)) return;
-  const session = editSession(plane, name);
-  if (!session) return;
-  session.tracks[name].motion = 'held';
+export function finishPlaneParameterDrag(pageId: string, elId: string, name: string): void {
+  const session = sessions.get(key(pageId, elId));
+  if (!session || session.remote || session.dragging !== name) return;
+  session.dragging = undefined;
   publish(session);
 }
 
@@ -307,12 +306,19 @@ export function pausePlaneParameter(plane: CoordinatePlaneEl, name: string): voi
   if (planePlaybackMotion(plane, name) === 'playing') togglePlaneParameter(plane, name);
 }
 
-export function setPlaneParameterSettings(plane: CoordinatePlaneEl, name: string, parameter: PlaneParameter): void {
+export function setPlaneParameterSettings(
+  plane: CoordinatePlaneEl,
+  name: string,
+  parameter: PlaneParameter,
+  dragging?: boolean,
+): void {
   const session = editSession(plane, name);
   if (!session) return;
   const previous = session.tracks[name];
   const ascending = (parameter.value - parameter.min) / (parameter.max - parameter.min);
   const phase = parameter.mode === 'alternate' && previous && trackPhase(previous, 0) > 1 ? 2 - ascending : ascending;
-  session.tracks[name] = { parameter, phase, motion: previous?.motion === 'paused' ? 'paused' : 'held' };
-  publish(session);
+  const motion = dragging === undefined && previous?.motion === 'paused' ? 'paused' : 'held';
+  session.tracks[name] = { parameter, phase, motion };
+  session.dragging = dragging ? name : undefined;
+  publish(session, dragging);
 }

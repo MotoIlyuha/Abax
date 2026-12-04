@@ -24,6 +24,7 @@ export interface NumberInput {
   readonly value: number;
   /** Устанавливает значение извне без вызова onChange. */
   setValue(value: number, instant?: boolean): void;
+  setConstraints(options: Pick<NumberInputOptions, 'min' | 'max' | 'step'>): void;
 }
 
 const DRAG_PIXELS_PER_STEP = 6;
@@ -84,11 +85,19 @@ function stepButton(label: string, direction: 'up' | 'down'): HTMLButtonElement 
   return button;
 }
 
-export function createNumberInput(options: NumberInputOptions): NumberInput {
-  const { min = -Infinity, max = Infinity, step: increment = 1 } = options;
+function readConstraints({
+  min = -Infinity,
+  max = Infinity,
+  step: increment = 1,
+}: Pick<NumberInputOptions, 'min' | 'max' | 'step'>) {
   if (!(min <= max) || min === Infinity || max === -Infinity || !Number.isFinite(increment) || increment <= 0) {
     throw new RangeError('Для NumberInput нужны допустимые границы и конечный положительный шаг');
   }
+  return { min, max, increment };
+}
+
+export function createNumberInput(options: NumberInputOptions): NumberInput {
+  let { min, max, increment } = readConstraints(options);
   const places = options.precision;
   if (places !== undefined && (!Number.isInteger(places) || places < 0 || places > 100)) {
     throw new RangeError('Для NumberInput точность должна быть целым числом от 0 до 100');
@@ -104,8 +113,6 @@ export function createNumberInput(options: NumberInputOptions): NumberInput {
   input.spellcheck = false;
   input.setAttribute('role', 'spinbutton');
   input.setAttribute('aria-label', options.label);
-  if (Number.isFinite(min)) input.setAttribute('aria-valuemin', String(min));
-  if (Number.isFinite(max)) input.setAttribute('aria-valuemax', String(max));
 
   const valueArea = document.createElement('div');
   valueArea.className = 'number-input-value';
@@ -130,7 +137,7 @@ export function createNumberInput(options: NumberInputOptions): NumberInput {
       : new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: places });
   const normalize = (next: number) => limit(rounding ? Number(rounding.format(next)) : next);
   let value = normalize(Number.isFinite(options.value) ? options.value : 0);
-  const stepPrecision = decimalPlaces(increment);
+  let stepPrecision = decimalPlaces(increment);
   let precision = Math.max(stepPrecision, decimalPlaces(value));
   const counter = createValueCounter(
     display,
@@ -138,6 +145,13 @@ export function createNumberInput(options: NumberInputOptions): NumberInput {
     Math.min(increment, 0.02) / 2 || Number.MIN_VALUE,
     value,
   );
+
+  function syncConstraints(): void {
+    if (Number.isFinite(min)) input.setAttribute('aria-valuemin', String(min));
+    else input.removeAttribute('aria-valuemin');
+    if (Number.isFinite(max)) input.setAttribute('aria-valuemax', String(max));
+    else input.removeAttribute('aria-valuemax');
+  }
 
   function syncField(): void {
     const text = formatNumber(value);
@@ -318,6 +332,7 @@ export function createNumberInput(options: NumberInputOptions): NumberInput {
     prefix.addEventListener('lostpointercapture', endDrag);
   }
 
+  syncConstraints();
   syncField();
   return {
     el,
@@ -327,6 +342,12 @@ export function createNumberInput(options: NumberInputOptions): NumberInput {
     },
     setValue(next, instant) {
       apply(next, instant);
+    },
+    setConstraints(next) {
+      ({ min, max, increment } = readConstraints(next));
+      stepPrecision = decimalPlaces(increment);
+      syncConstraints();
+      apply(value, true);
     },
   };
 }
