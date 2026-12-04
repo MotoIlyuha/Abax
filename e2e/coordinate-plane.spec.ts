@@ -163,6 +163,15 @@ test('настройки, локальные жесты и экспорт пер
   await controls(page).click();
   const menu = settings(page);
   await expect(menu).toBeVisible();
+  await expect(menu.locator('.number-input-prefix:visible')).toHaveText(['X', 'Y']);
+  await expect(menu.getByRole('spinbutton')).toHaveCount(4);
+  await setNumber(menu, 'Масштаб X', '59,65');
+  const scaleX = menu.getByRole('spinbutton', { name: 'Масштаб X' });
+  const scaleY = menu.getByRole('spinbutton', { name: 'Масштаб Y' });
+  await expect(scaleY).toHaveValue('59,7');
+  await scaleX.press('ArrowUp');
+  await expect(scaleY).toHaveValue('60,2');
+  expect((await planes(board))[0].settings).toMatchObject({ scaleX: 60.2, scaleY: 60.2 });
   await setNumber(menu, 'Масштаб X', '60');
   await expect(menu.getByRole('spinbutton', { name: 'Масштаб Y' })).toHaveValue('60');
   await menu.getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
@@ -176,6 +185,7 @@ test('настройки, локальные жесты и экспорт пер
   await menu.getByRole('checkbox', { name: 'Числа' }).uncheck();
   await menu.getByRole('checkbox', { name: 'Стрелки' }).uncheck();
   await menu.getByRole('tab', { name: 'Оформление' }).click();
+  await expect(menu.getByRole('spinbutton')).toHaveCount(3);
   await setNumber(menu, 'Толщина осей', '2');
   await setNumber(menu, 'Непрозрачность, %', '45');
   await menu.getByLabel('Цвет фона КП').fill('#192a3c');

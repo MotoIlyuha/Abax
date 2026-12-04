@@ -138,8 +138,8 @@ function apply(i: Inst, value: number, instant: boolean): void {
   i.built = true;
   if (i.kind === 'count') {
     i.count.t = value;
-    if (instant) { i.count.x = value; snap(i.count); }
-    writeText(i, i.format(instant ? value : i.count.x));
+    if (instant || settled(i)) snap(i.count);
+    writeText(i, i.format(i.count.x));
   } else {
     snap(Object.assign(i.count, { x: value, t: value }));
     writeText(i, i.format(value));
@@ -168,7 +168,8 @@ function render(): void {
       const done = settled(i);
       for (const w of i.wheels) { if (done) snap(w.p); drawWheel(w); }
     } else if (i.kind === 'count') {
-      writeText(i, i.format(settled(i) ? i.count.t : i.count.x));
+      if (settled(i)) snap(i.count);
+      writeText(i, i.format(i.count.x));
     }
   }
 }

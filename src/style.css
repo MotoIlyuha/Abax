@@ -3337,10 +3337,8 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
 .coordinate-plane-menu fieldset:disabled { opacity: .58; }
 .plane-settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .plane-number { display: grid; gap: 3px; min-width: 0; color: var(--fg-secondary); font-size: 12px; }
-.plane-number input {
-  color: var(--fg); background: var(--surface-sunken); border: 1px solid var(--border);
-  width: 100%; min-width: 0; padding: 5px 7px; border-radius: 7px; font: inherit; font-variant-numeric: tabular-nums;
-}
+.plane-number .number-input { width: 100%; background: var(--surface-sunken); }
+.coordinate-plane-menu fieldset:disabled .number-input { pointer-events: none; }
 .plane-flag { display: flex; align-items: center; gap: 6px; min-height: 27px; font-size: 12px; cursor: pointer; }
 .plane-flag input { margin: 0; accent-color: var(--accent); }
 .plane-hint { color: var(--fg-secondary); font-size: 12px; line-height: 1.35; margin: 1px 0 0; }
@@ -3362,7 +3360,7 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
 @media (any-pointer: coarse) {
   :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { width: 40px; height: 40px; }
   .plane-view-button { width: 40px; height: 38px; }
-  .plane-flag, .plane-number input, .plane-menu-button, .plane-color input { min-height: 40px; }
+  .plane-flag, .plane-number .number-input, .plane-menu-button, .plane-color input { min-height: 40px; }
 }
 .an-pin {
   position: absolute;
@@ -5409,6 +5407,104 @@ body:not(.no-motion) .ss-hl, body.no-ui-anim .ss-hl { transition: none; }
 .stp-num:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .stp-num > span { position: absolute; inset: 0; display: grid; place-items: center; }
 .stp-num > span.stp-fade { animation: ui-fade .16s ease-out; }
+
+/* Числовое поле с префиксом и кнопками шага (number-input.ts). */
+.number-input {
+  display: inline-flex;
+  align-items: stretch;
+  width: 108px;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.number-input:hover { border-color: var(--border-strong); }
+.number-input:is(:focus-within, [data-dragging]) { border-color: var(--accent); }
+.number-input-prefix {
+  display: grid;
+  place-items: center;
+  flex: none;
+  min-width: 25px;
+  max-width: 40%;
+  padding-inline: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--fg-secondary);
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: pan-y;
+}
+.number-input[data-dragging], .number-input[data-dragging] .number-input-field { cursor: ew-resize; }
+.number-input-value { position: relative; display: flex; flex: 1; min-width: 0; }
+.number-input-field, .number-input-counter {
+  padding-inline: 7px 2px;
+  font: inherit;
+  font-variant-numeric: inherit;
+}
+.number-input-prefix + .number-input-value :is(.number-input-field, .number-input-counter) { padding-inline-start: 0; }
+.number-input-field {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+}
+.number-input-counter {
+  position: absolute;
+  inset: 0;
+  align-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.number-input[data-editing] .number-input-field { color: inherit; caret-color: auto; }
+.number-input[data-editing] .number-input-counter { visibility: hidden; }
+.number-input-arrows {
+  display: grid;
+  flex: 0 0 25px;
+  grid-template-rows: 1fr 1fr;
+  padding: 1px;
+}
+.number-input-step {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.number-input-step:hover:enabled { color: var(--fg); background: var(--hover); }
+.number-input-step:active:enabled { background: var(--pressed); }
+.number-input-step:disabled { opacity: .4; cursor: default; }
+.number-input-step svg { display: block; width: 12px; height: 12px; }
+.number-input-step-down svg { rotate: 180deg; }
+@media (hover: hover) and (pointer: fine) {
+  .number-input-arrows { visibility: hidden; opacity: 0; transform: translateX(3px); }
+  .number-input:is(:hover, :focus-within, [data-dragging]) .number-input-arrows {
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .number-input-arrows { padding: 0; }
+  .number-input-step { min-height: 24px; }
+  .number-input-field, .number-input-counter { font-size: 16px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.no-ui-anim) .number-input-arrows { transition: opacity .16s ease, transform .16s ease, visibility .16s; }
+  body.no-motion:not(.no-ui-anim) .number-input-step svg { transition: translate .1s ease; }
+  body.no-motion:not(.no-ui-anim) .number-input-step-up:active:enabled svg { translate: 0 -2px; }
+  body.no-motion:not(.no-ui-anim) .number-input-step-down:active:enabled svg { translate: 0 2px; }
+}
 
 /* сегменты (segmented.ts) */
 .seg { position: relative; flex: none; display: inline-flex; padding: 2px; border-radius: 9px; background: var(--segment-track); }

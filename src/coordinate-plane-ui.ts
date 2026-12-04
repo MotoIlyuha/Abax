@@ -3,6 +3,7 @@ import { defaultPlaneSettings, navigatePlane, PLANE_LIMITS, readPlaneSettings } 
 import { planeColors } from './coordinate-plane-render';
 import { ICONS, svg } from './icons';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
+import { createNumberInput } from './number-input';
 import { onBoardFrame } from './renderer';
 import { canTouchElement, onChange, pushHistory, replaceElements, state } from './state';
 import { createTabPill } from './tab-pill';
@@ -63,7 +64,7 @@ export function initCoordinatePlaneUI(
   let anchor: HTMLButtonElement | undefined;
   let openId: string | undefined;
   let shownPlane: CoordinatePlaneEl | undefined;
-  const fields: ((plane: CoordinatePlaneEl, force: boolean) => void)[] = [];
+  const fields: ((plane: CoordinatePlaneEl, force: boolean, instant: boolean) => void)[] = [];
 
   function editablePlane(id: string): CoordinatePlaneEl | undefined {
     if (pageId !== state.pageId || projectId !== state.project.id || !canEdit()) return;
@@ -84,7 +85,7 @@ export function initCoordinatePlaneUI(
     );
   }
 
-  function edit(changes: (plane: CoordinatePlaneEl) => Partial<Settings>): void {
+  function edit(changes: (plane: CoordinatePlaneEl) => Partial<Settings>, instant = false): void {
     const plane = current();
     if (!plane || plane.locked) return;
     const patch = changes(plane);
@@ -92,37 +93,48 @@ export function initCoordinatePlaneUI(
     if (settings && (Object.keys(patch) as (keyof Settings)[]).some((key) => settings[key] !== plane.settings[key])) {
       replace(plane, { ...plane, settings });
     }
-    syncControls(true);
+    syncControls(true, instant);
   }
 
-  function numberField(key: NumberField, title: string, factor = 1): HTMLLabelElement {
-    const label = node('label', 'plane-number');
-    const input = node('input');
-    input.type = 'number';
-    input.inputMode = 'decimal';
-    input.step = 'any';
+  function numberField(
+    key: NumberField,
+    title: string,
+    {
+      step = 1,
+      factor = 1,
+      prefix,
+      precision,
+    }: { step?: number; factor?: number; prefix?: string; precision?: number } = {},
+  ): HTMLDivElement {
+    const row = node('div', 'plane-number');
     const [min, max] = PLANE_LIMITS.numbers[key];
-    input.min = String(min * factor);
-    input.max = String(max * factor);
-    label.append(node('span', '', title), input);
-    fields.push(({ settings }, force) => {
-      if (force || document.activeElement !== input)
-        input.value = String(Number((settings[key] * factor).toPrecision(10)));
+    const field = createNumberInput({
+      label: title,
+      value: min * factor,
+      min: min * factor,
+      max: max * factor,
+      step,
+      prefix,
+      precision,
+      clampOnInput: false,
+      onChange: (number, instant) => {
+        const value = number / factor;
+        edit(({ settings }) => {
+          if (settings.linkedScales && (key === 'scaleX' || key === 'scaleY')) return { scaleX: value, scaleY: value };
+          return { [key]: value };
+        }, instant);
+      },
     });
-    input.addEventListener('change', () => {
-      const value = input.valueAsNumber / factor;
-      edit(({ settings }) => {
-        if (settings.linkedScales && (key === 'scaleX' || key === 'scaleY')) return { scaleX: value, scaleY: value };
-        return { [key]: value };
-      });
+    const label = node('label', '', title);
+    field.input.id = `plane-setting-${key}`;
+    label.htmlFor = field.input.id;
+    row.append(label, field.el);
+    fields.push(({ settings }, force, instant) => {
+      if (!force && document.activeElement === field.input) return;
+      const value = Number((settings[key] * factor).toPrecision(10));
+      if (field.value !== value) field.setValue(value, instant || menu.hidden);
     });
-    input.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        input.blur();
-      }
-    });
-    return label;
+    return row;
   }
 
   function flag(key: Flag, title: string): HTMLLabelElement {
@@ -178,7 +190,10 @@ export function initCoordinatePlaneUI(
   const heading = node('h2', '', 'Координатная плоскость');
   const coordinates = node('fieldset');
   coordinates.append(
-    pair(numberField('scaleX', 'Масштаб X'), numberField('scaleY', 'Масштаб Y')),
+    pair(
+      numberField('scaleX', 'Масштаб X', { prefix: 'X', step: 0.5, precision: 1 }),
+      numberField('scaleY', 'Масштаб Y', { prefix: 'Y', step: 0.5, precision: 1 }),
+    ),
     flag('linkedScales', 'Связать масштабы X и Y'),
     pair(numberField('gridStep', 'Шаг сетки'), numberField('labelStep', 'Шаг делений')),
     pair(flag('showGrid', 'Сетка'), flag('showAxes', 'Оси')),
@@ -187,11 +202,17 @@ export function initCoordinatePlaneUI(
   );
   const appearance = node('fieldset');
   appearance.append(
-    styleGroup('Оси', pair(color('axisColor', 'Цвет осей', 'Авто'), numberField('axisWidth', 'Толщина осей'))),
+    styleGroup(
+      'Оси',
+      pair(color('axisColor', 'Цвет осей', 'Авто'), numberField('axisWidth', 'Толщина осей', { step: 0.1 })),
+    ),
     styleGroup(
       'Сетка',
       color('gridColor', 'Цвет сетки', 'Авто'),
-      pair(numberField('gridWidth', 'Толщина сетки'), numberField('gridOpacity', 'Непрозрачность, %', 100)),
+      pair(
+        numberField('gridWidth', 'Толщина сетки', { step: 0.1 }),
+        numberField('gridOpacity', 'Непрозрачность, %', { factor: 100 }),
+      ),
     ),
     styleGroup('Фон', color('backgroundColor', 'Цвет фона КП')),
   );
@@ -229,7 +250,7 @@ export function initCoordinatePlaneUI(
   footer.append(reset);
   menu.append(heading, tabs.el, coordinateTab, appearanceTab, footer);
 
-  function syncControls(force = false): void {
+  function syncControls(force = false, instant = false): void {
     const plane = current();
     if (!plane) {
       close(false, true);
@@ -237,7 +258,7 @@ export function initCoordinatePlaneUI(
     }
     if (plane === shownPlane && !force) return;
     shownPlane = plane;
-    for (const apply of fields) apply(plane, force);
+    for (const apply of fields) apply(plane, force, instant);
     coordinates.disabled = appearance.disabled = reset.disabled = !!plane.locked;
   }
 

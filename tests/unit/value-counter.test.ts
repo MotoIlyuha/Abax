@@ -40,6 +40,14 @@ describe('число у ползунка', () => {
     expect(el.textContent).toBe('12');
   });
 
+  it('«обычные»: изменение меньше порога остановки тоже обновляет число', () => {
+    document.body.classList.add('no-motion');
+    const el = mount();
+    const c = createValueCounter(el, String, 0.05, 1);
+    c.set(1.001);
+    expect(el.textContent).toBe('1.001');
+  });
+
   it('«улучшенные»: цифры - колёсики, запятая и «%» стоят на месте, textContent - значение', () => {
     const frames: ((t: number) => void)[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: (t: number) => void) => { frames.push(cb); return frames.length; });
