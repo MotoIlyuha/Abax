@@ -5,9 +5,9 @@ import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
 import { hasPlanePlayback, onPlanePlaybackChange, planePlaybackSnapshot } from './coordinate-plane-playback';
 import { preparePlanePoints } from './coordinate-plane-point-render';
-import { drawCoordinatePlane, planeLegendGraphs, planeLegendLayout } from './coordinate-plane-render';
+import { drawCoordinatePlane, planeLegendGraphs, planeLegendLayout, type PlaneDropPreview } from './coordinate-plane-render';
 import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
-import type { Camera, CoordinatePlaneEl, CoordinatePlaneGraph, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
+import type { Camera, CoordinatePlaneEl, CoordinatePlaneGraph, Element, GridMode, ImageEl, LaserPt, MathEl, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_FOOT_H, TASK_HEAD_H, TASK_H, TASK_STATUS_LABEL, TASK_W, taskCardTitle, taskFipiSource, taskStatus } from './task-element';
 import { foreignSelections, readOnly } from './collab';
@@ -41,6 +41,8 @@ function refreshGraphResources(): void {
 }
 
 let graphPreview: { plane: Extract<Element, { type: 'coordinatePlane' }>; replacement: Element } | undefined;
+let planeDropPreview: PlaneDropPreview | undefined;
+let formulaMovePreview: { source: MathEl; moved: MathEl } | undefined;
 let legendResize: { plane: CoordinatePlaneEl; scale: number } | undefined;
 
 export function setPlaneLegendResize(preview?: typeof legendResize): void {
@@ -57,6 +59,27 @@ export function setPlaneGraphPreview(plane?: Extract<Element, { type: 'coordinat
 
 export function planeGraphPreviewActive(el: Element): boolean {
   return graphPreview?.plane === el;
+}
+
+export function setPlaneDropPreview(next?: PlaneDropPreview): void {
+  if (next?.id === planeDropPreview?.id && next?.outline === planeDropPreview?.outline
+    && next?.graph === planeDropPreview?.graph) return;
+  planeDropPreview = next;
+  mainCache.invalidate(true);
+  requestRender();
+}
+
+export function setFormulaMovePreview(source?: MathEl, moved?: MathEl): void {
+  if (source && moved && formulaMovePreview?.source === source
+    && formulaMovePreview.moved.x === moved.x && formulaMovePreview.moved.y === moved.y) return;
+  if (!formulaMovePreview && (!source || !moved)) return;
+  formulaMovePreview = source && moved ? { source, moved } : undefined;
+  mainCache.invalidate(true);
+  requestRender();
+}
+
+function withFormulaMove(el: Element): Element {
+  return formulaMovePreview?.source === el ? formulaMovePreview.moved : el;
 }
 
 const formulaResources = new WeakMap<Element, ReturnType<typeof mathPicture>>();
@@ -468,6 +491,7 @@ function drawSolidEl(ctx: CanvasRenderingContext2D, el: SolidEl): void {
 function drawElement(
   ctx: CanvasRenderingContext2D, el: Element,
   vx0: number, vy0: number, vx1: number, vy1: number,
+  drop?: PlaneDropPreview,
 ): void {
   const c = cacheOf(el);
   if (c.aabb.x1 < vx0 || c.aabb.x0 > vx1 || c.aabb.y1 < vy0 || c.aabb.y0 > vy1) return;
@@ -475,7 +499,7 @@ function drawElement(
   const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table'
     && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' ? el.opacity ?? 1 : 1;
   if (alpha < 1) ctx.globalAlpha = alpha;
-  drawElementBody(ctx, el, c, vx0, vy0, vx1, vy1);
+  drawElementBody(ctx, el, c, vx0, vy0, vx1, vy1, drop?.id === el.id ? drop : undefined);
   if (alpha < 1) ctx.globalAlpha = 1;
 }
 
@@ -494,13 +518,13 @@ function drawActivePlaneOutline(ctx: CanvasRenderingContext2D, plane: Coordinate
   ctx.restore();
 }
 
-function drawSceneElements(ctx: CanvasRenderingContext2D, elements: readonly Element[], view: AABB, exclude?: Set<string>, reference = elements): void {
+function drawSceneElements(ctx: CanvasRenderingContext2D, elements: readonly Element[], view: AABB, exclude?: Set<string>, reference = elements, drop?: PlaneDropPreview): void {
   const { x0, y0, x1, y1 } = view;
   const ordered = planeLayerOrder(elements);
   const orphans = reference === elements ? [] : elements.filter(el => isPlaneContent(el) && !planeById(elements, el.planeId));
   for (const el of orphans.length ? [...ordered, ...orphans] : ordered) {
     if (exclude?.has(el.id)) continue;
-    if (!isPlaneContent(el)) { drawElement(ctx, el, x0, y0, x1, y1); continue; }
+    if (!isPlaneContent(el)) { drawElement(ctx, el, x0, y0, x1, y1, drop); continue; }
     const plane = planeById(reference, el.planeId);
     if (!plane || exclude?.has(plane.id)) continue;
     ctx.save();
@@ -548,11 +572,12 @@ function drawStikyNotePaper(ctx: CanvasRenderingContext2D, note: { x: number; y:
 function drawElementBody(
   ctx: CanvasRenderingContext2D, el: Element, c: ElCacheEntry,
   x0: number, y0: number, x1: number, y1: number,
+  drop?: PlaneDropPreview,
 ): void {
   switch (el.type) {
     case 'coordinatePlane': {
       const m = ctx.getTransform();
-      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 }, refreshGraphResources, legendPicture);
+      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 }, refreshGraphResources, legendPicture, drop);
       break;
     }
     case 'reactionStamp':
@@ -1038,6 +1063,7 @@ export function renderScene(
   cam: Camera, wCss: number, hCss: number, dpr: number, grid: GridMode,
   exclude?: Set<string>, transparent = false, backgroundColor = '#ffffff', coordLabels = true,
   reference = elements,
+  drop?: PlaneDropPreview,
 ): void {
   drawDpr = dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1057,7 +1083,7 @@ export function renderScene(
   // честный z-порядок: элементы рисуются строго по порядку массива,
   // слои (выше/ниже) работают одинаково для всех типов
   if (elements.some(isPlaneContent)) {
-    drawSceneElements(ctx, elements, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 }, exclude, reference);
+    drawSceneElements(ctx, elements, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 }, exclude, reference, drop);
     return;
   }
   let candidates: readonly Element[] = elements;
@@ -1073,7 +1099,7 @@ export function renderScene(
   }
   for (const el of candidates) {
     if (!exclude?.has(el.id)) {
-      drawElement(ctx, el, vx0, vy0, vx1, vy1);
+      drawElement(ctx, el, vx0, vy0, vx1, vy1, drop);
     }
   }
 }
@@ -1139,6 +1165,7 @@ class SceneCache {
   private recursionEnabled = false;
   private links: unknown[] = [];
   private stale = false;
+  private immediate = false;
   /** Страница, которую рисует кэш: обычно активная, а у окна демонстрации при черновике — «замороженная». */
   private board: Page = state.board;
   private pageId = state.pageId;
@@ -1147,8 +1174,9 @@ class SceneCache {
   private morphing = false;
   private drawnPlayback = new Map<string, CoordinatePlaneEl>();
 
-  invalidate(): void {
+  invalidate(immediate = false): void {
     this.stale = true;
+    this.immediate ||= immediate;
   }
 
   private playbackInView(cam: Camera, w: number, h: number): Map<string, CoordinatePlaneEl> {
@@ -1180,12 +1208,13 @@ class SceneCache {
     if (this.held) return elements;
     const preview = this === mainCache ? graphPreview : undefined;
     const resize = this === mainCache ? legendResize : undefined;
-    if (!preview && !resize && !playback.size) return elements;
+    const move = this === mainCache ? formulaMovePreview : undefined;
+    if (!preview && !resize && !playback.size && !move) return elements;
     let result: Element[] | undefined;
     for (let i = 0; i < elements.length; i++) {
       const el = elements[i];
-      if (el.type !== 'coordinatePlane') continue;
-      let next = playback.get(el.id) ?? (preview?.plane === el ? preview.replacement : el);
+      if (el.type !== 'coordinatePlane' && el !== move?.source) continue;
+      let next = el === move?.source ? move.moved : playback.get(el.id) ?? (preview?.plane === el ? preview.replacement : el);
       if (resize?.plane === el && next.type === 'coordinatePlane') next = { ...next, graphLegendScale: resize.scale };
       if (next !== el) {
         result ??= elements.slice();
@@ -1224,7 +1253,7 @@ class SceneCache {
       else this.stale = true;
     }
     if (!this.stale) return;
-    if (camSettled || !this.cam) this.rebuild(cam, w, h, dpr);
+    if (camSettled || !this.cam || this.immediate) this.rebuild(cam, w, h, dpr);
     else scheduleSettleRender(); // камера ещё движется: резкая перерисовка после остановки
   }
 
@@ -1240,7 +1269,8 @@ class SceneCache {
       if (state.dragHidden?.pageId === this.pageId) for (const id of state.dragHidden.ids) excl.add(id);
     }
     this.drawnPlayback = this.playbackInView(cam, w, h);
-    renderScene(this.ctx!, this.elementsToDraw(this.drawnPlayback), cam, w, h, dpr, this.board.grid, excl.size ? excl : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
+    const elements = this.elementsToDraw(this.drawnPlayback);
+    renderScene(this.ctx!, elements, cam, w, h, dpr, this.board.grid, excl.size ? excl : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false, elements, this === mainCache ? planeDropPreview : undefined);
     this.cam = { ...cam };
     this.w = w;
     this.h = h;
@@ -1259,6 +1289,7 @@ class SceneCache {
     this.recursionEnabled = state.settings.recursionEnabled;
     this.links = linkStamp(this.board.elements);
     this.stale = false;
+    this.immediate = false;
   }
 
   /** Дописывает только новые элементы поверх существующего кэша. */
@@ -1315,7 +1346,8 @@ class SceneCache {
         if (state.hideElId) exclude.add(state.hideElId);
         if (state.dragHidden?.pageId === this.pageId) for (const id of state.dragHidden.ids) exclude.add(id);
       }
-      renderScene(ctx, this.elementsToDraw(this.playbackInView(cam, w, h)), cam, w, h, dpr, this.board.grid, exclude.size ? exclude : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
+      const elements = this.elementsToDraw(this.playbackInView(cam, w, h));
+      renderScene(ctx, elements, cam, w, h, dpr, this.board.grid, exclude.size ? exclude : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false, elements, this === mainCache ? planeDropPreview : undefined);
       ctx.restore();
     }
   }
@@ -1606,7 +1638,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       const ex1 = cam.x + w / cam.zoom, ey1 = cam.y + h / cam.zoom;
       for (const el of state.board.elements) {
         if (!state.selection.has(el.id) || el.id === state.hideElId) continue;
-        drawElement(ctx, withCurrentPlayback(el), ex0, ey0, ex1, ey1);
+        drawElement(ctx, withCurrentPlayback(cache === mainCache ? withFormulaMove(el) : el), ex0, ey0, ex1, ey1);
       }
     }
   }
@@ -1737,7 +1769,7 @@ function strokeSelectionBox(ctx: CanvasRenderingContext2D, cam: Camera, box: AAB
 
 function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: number): void {
   const selected = state.selection.size
-    ? state.board.elements.filter(el => state.selection.has(el.id)).map(el => fromPlane(el, state.board.elements))
+    ? state.board.elements.filter(el => state.selection.has(el.id)).map(el => fromPlane(withFormulaMove(el), state.board.elements))
     : [];
   const grouped = selected.length > 1;
   const stamp = !grouped && selected[0]?.type === 'reactionStamp' ? selected[0] : null;

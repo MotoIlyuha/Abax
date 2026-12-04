@@ -161,9 +161,11 @@ export function drawPlaneGraphs(
   zoom: number,
   view: View,
   onReady?: () => void,
+  draft?: CoordinatePlaneGraph,
 ): void {
   const active = movingPlaneParameters(plane)?.names;
-  for (const graph of plane.graphs ?? []) {
+  const graphs = plane.graphs ?? [];
+  for (const graph of draft ? [...graphs, draft] : graphs) {
     if (!graph.visible) continue;
     const resource = resourceForGraph(graph);
     if (!resource.result) {
@@ -213,7 +215,12 @@ export function drawPlaneGraphs(
     ctx.setLineDash(
       graph.style === 'dashed' ? [4 * width, 2.5 * width] : graph.style === 'dotted' ? [0, 3 * width] : [],
     );
-    ctx.stroke(cached.path);
+    if (graph === draft) {
+      ctx.save();
+      ctx.globalAlpha *= 0.45;
+      ctx.stroke(cached.path);
+      ctx.restore();
+    } else ctx.stroke(cached.path);
   }
   ctx.setLineDash([]);
 }

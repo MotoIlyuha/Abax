@@ -3,6 +3,7 @@ import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
 import { initFormulaGraphs } from './coordinate-plane-formula';
+import { initFormulaDrag } from './coordinate-plane-formula-drag';
 import { initPlanePlayback } from './coordinate-plane-playback';
 import { fromPlane, intoPlane, isPlaneContent, planeAt, planeById, planeContains, planeLayerOrder, withPlaneContents } from './coordinate-plane-content';
 import { visibleElementBox } from './geom';
@@ -15,7 +16,7 @@ import { initTableUI, tableUI } from './tables/ui';
 import { createTable } from './tables/model';
 import { stickyTool } from './sticky-tool';
 import { geometricFoundationFor, rebindAttachment, reattachMoved, withAttached } from './attachment';
-import type { Camera, CoordinatePlaneEl, Element, FadeStroke, Handle, ImageEl, Pt, ShapeEl, ToolId } from './types';
+import type { Camera, CoordinatePlaneEl, Element, FadeStroke, Handle, ImageEl, MathEl, Pt, ShapeEl, ToolId } from './types';
 import {
   state, update, onChange, cloneBoardElement, registerFormulaToolPicker, setTool, beginStroke, extendStroke, endStroke, pushHistory, replaceElements,
   addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly, DEFAULT_HANDWRITING_PRESET,
@@ -34,7 +35,7 @@ import { isNativeApp } from './native';
 import { myAvatar, myCursorId, onProfileChange } from './profile';
 import { fxForget, fxMove } from './cursor-fx';
 import { settingsDialogOpen } from './settings-dialog';
-import { animateInkRecognition, mathPicture, onBoardFrame, planeGraphPreviewActive, presenting, requestRender, renderScene } from './renderer';
+import { animateInkRecognition, mathPicture, onBoardFrame, planeGraphPreviewActive, presenting, requestRender, renderScene, setFormulaMovePreview } from './renderer';
 import { animateCameraTo, cancelCameraAnim, clampZoom, motionReduced } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { cancelActiveInteraction, onCancelInteraction } from './interaction';
@@ -94,6 +95,7 @@ type Action = { pid: number } & (
     /** Нажали на страницу на холсте: отпустили не сдвинув — переход на неё. */
     link: ImageEl | null;
     editText?: string;
+    formulaMove?: { source: MathEl; page: typeof state.board; moved?: MathEl };
   }
   | { kind: 'shape' }
   | { kind: 'solid' }
@@ -130,6 +132,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   initPlanePlayback(sendPlanePlayback);
   initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && canManagePlaneGraphs());
   initFormulaGraphs(canvas, canEditBoard);
+  const formulaDrag = initFormulaDrag(canvas, canEditBoard);
   initTableUI(canvas, {
     canEditBoard,
     insideTextMenus,
@@ -187,12 +190,13 @@ export function initController(canvas: HTMLCanvasElement): void {
       : undefined;
     if (!transfer && !inTray && !link) return false;
     if (!transfer) {
-      const original = a.pre;
+      const original = a.formulaMove ? state.board.elements : a.pre;
       const roots = new Set(a.source.map(el => el.id));
       if (a.source.some(el => isPlaneContent(el) && !roots.has(el.planeId))) return false;
       const ids = withPlaneContents(roots, original);
       const source = original.filter(el => ids.has(el.id));
       if (!a.duplicate && source.some(el => !canTouchElement(el) || isElementLocked(el))) return false;
+      clearFormulaMove();
       state.board.elements = original;
       state.selection = new Set();
       state.guides = [];
@@ -205,7 +209,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       renderScene(ghost.getContext('2d')!,source,{x:bounds.x0,y:bounds.y0,zoom:scale},w,h,1,'none');
       document.body.appendChild(ghost);
       transfer={sourceId:state.pageId,sourcePage:state.board,source,original,copy:a.duplicate,ghost,hover:null,timer:null,transition:null};
-      update(true);
+      update(!a.formulaMove);
     }
     const tr=transfer;
     tr.copy=a.duplicate || (e.altKey && canCopyCurrentBoard());
@@ -426,12 +430,26 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (orig.size === 0) { if (deselectOnUp) setSelection([]); return; }
     const others = guideTargets(new Set(orig.keys()));
     const box = others && orig.size > 0 ? [...orig.values()].map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion) : null;
+    const source = orig.size === 1 && state.selection.size === 1 ? orig.values().next().value : undefined;
     action = {
       pid: e.pointerId, kind: 'move', pre: state.board.elements, start, orig, moved: false,
       deselectOnUp: editText ? false : deselectOnUp, box, others, link, editText, duplicate, source: [...orig.values()],
+      formulaMove: !duplicate && source?.type === 'math' ? { source, page: state.board } : undefined,
     };
     // При невыделенных прикреплённых элементах нужен полный рендер всех слоёв.
     state.liveEdit = orig.size === state.selection.size;
+  }
+
+  function clearFormulaMove(): void {
+    formulaDrag.clear();
+    setFormulaMovePreview();
+    canvas.parentElement?.classList.remove('formula-dragging');
+  }
+
+  function formulaMoveCurrent(move: NonNullable<Extract<Action, { kind: 'move' }>['formulaMove']>): boolean {
+    return state.view === 'board' && state.tool === 'select' && move.page === state.board
+      && state.selection.size === 1 && state.selection.has(move.source.id)
+      && state.board.elements.includes(move.source) && canTouchElement(move.source);
   }
 
   /** Плавный масштаб: событие колеса сдвигает цель, кадры подтягивают к ней текущий масштаб вокруг курсора. */
@@ -749,7 +767,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     }, INK_HOLD_MS);
   }
 
-  function finishAction(): void {
+  function finishAction(drop?: PointerEvent): void {
     stopAutoPan();
     state.drawingPlaneId = null;
     const a = action;
@@ -781,6 +799,20 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'move':
         state.attachmentPreview = null;
         state.liveEdit = false;
+        if (a.formulaMove) {
+          const move = a.formulaMove;
+          if (drop && formulaMoveCurrent(move)) {
+            if (a.moved && move.moved && !formulaDrag.drop(drop) && canEditBoard()
+              && (move.moved.x !== move.source.x || move.moved.y !== move.source.y)) {
+              const elements = state.board.elements;
+              pushHistory(elements);
+              replaceElements(elements.map(el => el === move.source ? move.moved! : el));
+            } else if (!a.moved && a.deselectOnUp) setSelection([]);
+          }
+          clearFormulaMove();
+          update();
+          break;
+        }
         if (a.moved) {
           // Перенесли сам объект — его основа пересчитывается по новому месту.
           // Привязанные к нему элементы ехали вместе с ним и связь сохраняют.
@@ -1400,11 +1432,12 @@ export function initController(canvas: HTMLCanvasElement): void {
         break;
       }
       case 'move': {
-        if ((a.moved || Math.hypot(lp.x/state.camera.zoom + state.camera.x-a.start.x,lp.y/state.camera.zoom + state.camera.y-a.start.y)*state.camera.zoom >= MOVE_THRESHOLD_PX) && updateTransfer(e,a)) { a.moved=true; stopAutoPan(); break; }
-        const s = toScene(lp.x, lp.y);
-        let dx = s.x - a.start.x;
-        let dy = s.y - a.start.y;
+        let dx = scene.x - a.start.x;
+        let dy = scene.y - a.start.y;
         if (!a.moved && Math.hypot(dx, dy) * state.camera.zoom < MOVE_THRESHOLD_PX) break;
+        if (a.formulaMove && !transfer && !formulaMoveCurrent(a.formulaMove)) { finishAction(); break; }
+        if (!a.moved && e.altKey && canCopyCurrentBoard()) a.formulaMove = undefined;
+        if (updateTransfer(e, a)) { a.moved = true; stopAutoPan(); break; }
         if (!a.moved && (a.duplicate || (e.altKey && canCopyCurrentBoard()))) {
           const roots = new Set(a.orig.keys());
           const sourceIds = withPlaneContents(roots, a.pre);
@@ -1429,8 +1462,10 @@ export function initController(canvas: HTMLCanvasElement): void {
           a.link = null;
         }
         a.moved = true;
+        if (a.formulaMove) canvas.parentElement?.classList.add('formula-dragging');
+        const overPlane = !!a.formulaMove && formulaDrag.track(a.formulaMove.source, e);
         // зажатый Ctrl (Cmd) временно отключает привязку к сетке и направляющие — как в Figma и Miro
-        const free = e.ctrlKey || e.metaKey;
+        const free = overPlane || e.ctrlKey || e.metaKey;
         const step = free ? 0 : snapStepNow();
         if (step > 0 && a.orig.size > 0) {
           // дельта привязки считается по опорному элементу, взаимное расположение сохраняется
@@ -1451,6 +1486,14 @@ export function initController(canvas: HTMLCanvasElement): void {
           if (sy !== null) dy += sy;
           const box = shifted(a.box);
           showGuides(box, boxAnchors(box, 'x'), boxAnchors(box, 'y'), a.others);
+        }
+        if (a.formulaMove) {
+          const { source } = a.formulaMove;
+          const moved = { ...source, x: source.x + dx, y: source.y + dy };
+          a.formulaMove.moved = moved;
+          setFormulaMovePreview(source, moved);
+          updateAutoPan(e);
+          break;
         }
         const moved = state.board.elements.map(el => (a.orig.has(el.id) ? editInBoard(a.orig.get(el.id)!, item => translateElement(item, dx, dy)) : el));
         // Основа, едущая вместе с элементом, связь сохраняет — новую не ищем.
@@ -1559,7 +1602,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (transfer && a?.kind === 'move') {
       const tr=transfer;
       if (tr.transition) { void tr.transition.then(() => { if (transfer === tr && action === a) onPointerUp(e); }); return; }
-      if (e.type !== 'pointercancel') {
+      if (e.type === 'pointerup') {
         const p=toScene(localPos(e).x,localPos(e).y);
         const roots = tr.source.filter(el => !isPlaneContent(el));
         const bounds=roots.map(elementAABB).reduce(aabbUnion);
@@ -1583,7 +1626,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       clearTransfer(); action=null; state.liveEdit=false; state.guides=[]; update(true);
       return;
     }
-    finishAction();
+    finishAction(e.type === 'pointerup' ? e : undefined);
     if (a?.kind === 'move' && !a.moved && a.link) openPageLink(a.link);
     if (e.type === 'pointerup' && a?.kind === 'move' && !a.moved && a.editText) {
       const text = state.board.elements.find(el => el.id === a.editText);
@@ -1756,6 +1799,11 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   function onKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Escape' && action?.kind === 'move' && action.formulaMove) {
+      e.preventDefault();
+      finishAction();
+      return;
+    }
     if (mathEditorTarget(e.target)) return;
     if (e.key === 'Escape' && formulaPicker.escape()) {
       e.preventDefault();
@@ -1966,6 +2014,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (action?.kind === 'draw') clearInkHold(action);
     // содержимое страницы не трогаем: следом приходит проект хаба, а правка здесь ушла бы ему патчем
     action = null;
+    clearFormulaMove();
     gesture = null;
     pointers.clear();
     state.commentHoverId = null;
@@ -1987,7 +2036,8 @@ export function initController(canvas: HTMLCanvasElement): void {
     resetEraser();
     update();
   });
-  addGestureProbe(() => (action !== null && action.kind !== 'pan' && action.kind !== 'marquee' && action.kind !== 'fade') || nudge !== null);
+  addGestureProbe(() => (action !== null && action.kind !== 'pan' && action.kind !== 'marquee' && action.kind !== 'fade'
+    && (action.kind !== 'move' || !action.formulaMove || !!transfer)) || nudge !== null);
   // любой жест пользователя прерывает плавный перелёт камеры (SPEC_NIGHT5 §8)
   canvas.addEventListener('pointerdown', () => { cancelCameraAnim(); stopZoomGlide(); stopPanGlide(); }, { capture: true });
   canvas.addEventListener('wheel', () => { cancelCameraAnim(); stopPanGlide(); }, { capture: true, passive: true });
@@ -1996,6 +2046,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('lostpointercapture', e => {
+    if (action?.kind === 'move' && action.formulaMove && action.pid === e.pointerId) onPointerUp(e);
     if ((gesture?.plane && pointers.has(e.pointerId)) || (action?.kind === 'coordinatePlanePan' && action.pid === e.pointerId)) onPointerUp(e);
     if (action?.kind === 'math-ink' && action.pid === e.pointerId) onPointerUp(e);
     if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote' || action?.kind === 'reactionStamp' || action?.kind === 'coordinatePlane') && action.pid === e.pointerId) onPointerUp(e);
@@ -2016,6 +2067,7 @@ export function initController(canvas: HTMLCanvasElement): void {
   window.addEventListener('blur', stopAutoPan);
   window.addEventListener('blur', () => {
     if (action?.kind === 'draw') clearInkHold(action);
+    if (action?.kind === 'move' && action.formulaMove) finishAction();
   });
 }
 

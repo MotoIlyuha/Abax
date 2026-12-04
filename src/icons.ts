@@ -26,6 +26,8 @@ export const ICONS = {
   chevronDown: svg('<path d="M6 9l6 6 6-6"/>'),
   keyboard: svg('<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6"/>'),
   graph: svg('<path d="M4 4v16h16M7 15c2.5 0 3-7 6-7 2 0 2.5 4 5 4h2"/>'),
+  clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  ban: svg('<circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/>'),
   image: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5L5 19"/>'),
   undo: svg('<path d="M4 10h9a5 5 0 0 1 0 10h-3"/><path d="M8 6l-4 4 4 4"/>'),
   rescheduled: svg('<path d="M5 5v5a5 5 0 0 0 5 5h9M15 11l4 4-4 4"/>'),

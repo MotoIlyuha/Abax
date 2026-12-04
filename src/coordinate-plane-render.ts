@@ -158,6 +158,12 @@ function drawPlaneLegend(
   ctx.restore();
 }
 
+export interface PlaneDropPreview {
+  id: string;
+  outline: string;
+  graph?: CoordinatePlaneGraph;
+}
+
 export function drawCoordinatePlane(
   ctx: CanvasRenderingContext2D,
   plane: CoordinatePlaneEl,
@@ -165,6 +171,7 @@ export function drawCoordinatePlane(
   view?: Viewport,
   onGraphsReady?: () => void,
   legendPicture?: (graph: CoordinatePlaneGraph) => MathPicture | undefined,
+  drop?: PlaneDropPreview,
 ): void {
   const { x, y, w, h, settings: s } = plane;
   if (!Number.isFinite(zoom) || zoom <= 0 || !(w > 0 && h > 0)) return;
@@ -303,16 +310,21 @@ export function drawCoordinatePlane(
       if (vertical) printLabel('Y', ox + (ox + 20 * u <= w ? 8 : -15) * u, 12 * u);
     }
   }
+  const graphView = { minX, maxX, minY, maxY };
+  if (plane.graphs?.length || drop?.graph) drawPlaneGraphs(ctx, plane, zoom, graphView, onGraphsReady, drop?.graph);
   if (plane.graphs?.length) {
-    const view = { minX, maxX, minY, maxY };
-    drawPlaneGraphs(ctx, plane, zoom, view, onGraphsReady);
-    drawPlanePoints(ctx, plane, zoom, view, onGraphsReady, axisLabels);
+    drawPlanePoints(ctx, plane, zoom, graphView, onGraphsReady, axisLabels);
     if (legendPicture) drawPlaneLegend(ctx, plane, zoom, legendPicture);
   }
   if (plane.color && plane.width) {
     ctx.strokeStyle = plane.color;
     ctx.lineWidth = plane.width * 2;
     ctx.strokeRect(0, 0, w, h);
+  }
+  if (drop) {
+    ctx.strokeStyle = drop.outline;
+    ctx.lineWidth = 2 * u;
+    ctx.strokeRect(u, u, w - 2 * u, h - 2 * u);
   }
   ctx.restore();
 }

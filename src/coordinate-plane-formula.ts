@@ -25,6 +25,28 @@ const MENU = 'formulaGraphTarget';
 const CAPACITY = 'Достигнут предел графиков в этой плоскости';
 type Mode = 'new' | 'existing';
 
+export function formulaGraphExpression(formula: MathEl) {
+  const source = mathExpression(formula);
+  // Сохраняем лимит исходной строки, в том числе у импортированных формул.
+  return graphExpressionResource(source.length > GRAPH_LIMITS.latexLength ? source : canonicalMathLatex(source));
+}
+
+export function appendFormulaGraph(plane: CoordinatePlaneEl, latex: string, names: readonly string[]): void {
+  const elements = state.board.elements;
+  const graphs = planeGraphs(plane);
+  if (!elements.includes(plane) || !canManagePlaneGraphs() || !canTouchElement(plane)) return;
+  if (graphs.length >= GRAPH_LIMITS.count || names.length > PARAMETER_LIMITS.count) return;
+  const next = withPlaneParameters(
+    withPlaneGraphs(plane, [...graphs, newPlaneGraph(uid(), graphs.length, latex)]),
+    names,
+  );
+  pushHistory(elements);
+  replaceElements(
+    elements.map((el) => (el === plane ? next : el)),
+    plane.id,
+  );
+}
+
 let run: ((formula: MathEl, mode: Mode) => void) | undefined;
 
 export function graphFromFormula(formula: MathEl, mode: Mode): void {
@@ -191,14 +213,9 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
         status.textContent = 'Достигнут предел переменных в этой плоскости';
         return;
       }
+      if (!available(latest)) return;
       stop();
-      pushHistory(state.board.elements);
-      replaceElements(
-        state.board.elements.map((el) =>
-          el === latest ? withPlaneParameters(withPlaneGraphs(latest, next), names) : el,
-        ),
-        plane.id,
-      );
+      appendFormulaGraph(latest, active.latex!, names);
       selectInserted(plane.id);
     },
     { capture: true },
@@ -219,10 +236,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     const active: Request = { formula, project: state.project.id, page: state.pageId, tool: state.tool };
     request = active;
     if (!current(active)) return stop();
-    const source = mathExpression(formula);
-    // Проверяем входную строку первой, чтобы сохранить лимит сложности и для импортированных формул.
-    const input = source.length > GRAPH_LIMITS.latexLength ? source : canonicalMathLatex(source);
-    const result = await graphExpressionResource(input).promise;
+    const result = await formulaGraphExpression(formula).promise;
     if (!current(active)) return;
     if (!('function' in result)) {
       stop();

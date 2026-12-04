@@ -144,18 +144,35 @@ test('редактор видит график из формулы автора,
   await expect.poll(() => guest.board.count()).toBe(2);
   const [formula, plane] = await guest.board.elements();
   expect(plane.graphs).toMatchObject([{ latex: 'x' }]);
+  const from = { x: formula.x + formula.w / 2, y: formula.y + formula.h / 2 };
+  const to = { x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 };
+  await host.board.move(from);
+  await host.page.mouse.down();
+  await host.board.move(to, 10);
+  await expect(host.page.locator('.formula-drop-hint')).toHaveText('Построить график');
+  expect(await guest.board.elements()).toEqual([formula, plane]);
+  await host.page.mouse.up();
+  await expect.poll(async () => (await guest.board.elements())[1].graphs).toHaveLength(2);
+  const updatedPlane = (await guest.board.elements())[1];
 
   await guest.board.tool('v');
-  await guest.board.click({ x: formula.x + formula.w / 2, y: formula.y + formula.h / 2 });
+  await guest.board.click(from);
   await expect.poll(async () => (await guest.board.state()).selection).toEqual([formula.id]);
   await expect(guest.board.quickMenu.getByRole('button', { name: 'Построить график' })).toHaveCount(0);
+  await guest.board.move(from);
+  await guest.page.mouse.down();
+  await guest.board.move(to, 10);
+  await expect(guest.page.locator('.formula-drop-hint')).toHaveText('Только автор доски может добавлять графики');
+  await guest.page.mouse.up();
+  await expect(guest.page.locator('.formula-drop-hint')).toBeHidden();
+  expect(await guest.board.elements()).toEqual([formula, updatedPlane]);
   await guest.page.evaluate((source) => {
     const data = new DataTransfer();
     data.setData('application/x-doska-elements', JSON.stringify({ elements: [source] }));
     document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
-  }, plane);
+  }, updatedPlane);
   await expect.poll(() => host.board.count('coordinatePlane')).toBe(2);
   const copies = (await host.board.elements()).filter((el) => el.type === 'coordinatePlane');
-  expect(copies[0].graphs).toEqual(plane.graphs);
+  expect(copies[0].graphs).toEqual(updatedPlane.graphs);
   expect(copies[1]).not.toHaveProperty('graphs');
 });

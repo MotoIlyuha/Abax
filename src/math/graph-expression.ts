@@ -18,7 +18,7 @@ export interface GraphFunction {
   closedBoundaryAt?: (x: number) => boolean;
 }
 type GraphError =
-  'empty' | 'syntax' | 'complexity' | 'equation' | 'variable' | 'unsupported' | 'domain' | 'unavailable';
+  'empty' | 'syntax' | 'complexity' | 'equation' | 'variable' | 'parameters' | 'unsupported' | 'domain' | 'unavailable';
 export type GraphExpression =
   | {
       latex: string;
@@ -34,6 +34,7 @@ const messages: Record<GraphError, string> = {
   complexity: 'Выражение слишком сложное',
   equation: 'Введите явную функцию: y = f(x), f(x) = выражение или выражение от x',
   variable: 'Это обозначение нельзя использовать как переменную графика',
+  parameters: 'Достигнут лимит переменных',
   domain: 'Функция не имеет действительного значения',
   unsupported: 'Эта операция пока не поддерживается',
   unavailable: 'Не удалось загрузить математический модуль',
@@ -161,7 +162,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
       if (!PARAMETER_SYMBOL.test(symbol)) throw new Rejected('variable');
       const index = parameters.get(symbol) ?? parameters.size;
       parameters.set(symbol, index);
-      if (parameters.size > PARAMETER_LIMITS.count) throw new Rejected('complexity');
+      if (parameters.size > PARAMETER_LIMITS.count) throw new Rejected('parameters');
       return { at: (_, values) => values[index], range: (_, values) => [values[index], values[index]] };
     }
     const op = operands(node);
@@ -180,15 +181,24 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
       return [a, b];
     }
     function withDomain(term: Term): Term {
+      if (term.constant !== undefined && !Number.isFinite(term.constant)) throw new Rejected('domain');
       guards.push(term.range);
       return term;
     }
     const increasing =
       (fn: Fn): Range =>
       ([lo, hi]) => [fn(lo), fn(hi)];
-    const log = (fn: Fn) => withDomain(unary(one(), fn, ([lo, hi]) => (lo > 0 ? [fn(lo), fn(hi)] : invalidDomain())));
-    const divide = (left: Term, right: Term) =>
-      withDomain(
+    // Проверяем только невозможность на всей оси. Для настраиваемых
+    // коэффициентов граница остаётся неизвестной до подстановки значений.
+    const upperBound = (term: Term) => term.range([-Infinity, Infinity], [])[1];
+    const log = (fn: Fn) => {
+      const argument = one();
+      if (upperBound(argument) <= 0) throw new Rejected('domain');
+      return withDomain(unary(argument, fn, ([lo, hi]) => (lo > 0 ? [fn(lo), fn(hi)] : invalidDomain())));
+    };
+    const divide = (left: Term, right: Term) => {
+      if (right.constant === 0) throw new Rejected('domain');
+      return withDomain(
         binary(
           left,
           right,
@@ -196,6 +206,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
           (x, y) => (containsZero(y) ? invalidDomain() : product(x, [1 / y[1], 1 / y[0]])),
         ),
       );
+    };
     const power = (left: Term, right: Term) => {
       if (!Number.isInteger(right.constant))
         closedBoundaries.push((x, values) => left.at(x, values) === 0 && right.at(x, values) > 0);
@@ -233,6 +244,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
         return power(one(), constant(2));
       case 'Sqrt': {
         const radicand = one();
+        if (upperBound(radicand) < 0) throw new Rejected('domain');
         closedBoundaries.push((x, values) => radicand.at(x, values) === 0);
         return withDomain(unary(radicand, Math.sqrt, increasing(Math.sqrt)));
       }

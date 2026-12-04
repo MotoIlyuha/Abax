@@ -55,6 +55,10 @@ describe('явная функция из LaTeX', () => {
     ['g(x)=x', 'equation'],
     ['x!', 'unsupported'],
     ['1/0', 'domain'],
+    ['x/0', 'domain'],
+    ['x+\\sqrt{-1}', 'domain'],
+    ['\\sqrt{-x^2-1}', 'domain'],
+    [Array.from({ length: 17 }, (_, i) => `a_{${i}}`).join('+'), 'parameters'],
     ['x'.repeat(513), 'complexity'],
     ['('.repeat(25) + 'x' + ')'.repeat(25), 'complexity'],
   ])('возвращает диагностику и исходный текст для %s', async (latex, code) => {
@@ -209,8 +213,8 @@ describe('новая КП из формулы', () => {
     expect(point.y).toBeLessThan(frame.h);
   });
 
-  it('не создаёт вид без действительного участка', async () => {
-    expect(planeForFunction('p', frame, await fn('\\sqrt{-x^2-1}'))).toBeNull();
+  it('не создаёт вид, когда действительный участок вне диапазонов начального поиска', async () => {
+    expect(planeForFunction('p', frame, await fn('\\sqrt{x-100000}'))).toBeNull();
   });
 
   it('обходит объекты справа от формулы в видимой области', () => {

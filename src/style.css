@@ -7903,6 +7903,19 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
   box-shadow: var(--shadow); color: var(--fg); background: var(--panel); font-size: 13px;
 }
 .formula-graph-target[hidden], .formula-graph-guide[hidden], .plane-graph-editor [hidden] { display: none; }
+.formula-dragging #quick-menu { visibility: hidden; }
+.formula-drop-hint {
+  position: fixed; inset: 0 auto auto 0; z-index: 20; pointer-events: none;
+  display: flex; align-items: center; gap: 7px; width: max-content;
+  padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--panel); color: var(--fg); box-shadow: var(--shadow);
+  font-size: 13px; overflow-wrap: anywhere;
+}
+.formula-drop-hint[hidden] { display: none; }
+.formula-drop-icon { display: flex; flex: 0 0 16px; height: 16px; color: var(--accent); }
+.formula-drop-icon svg { width: 100%; height: 100%; }
+.formula-drop-hint[data-kind="blocked"] { background: var(--warn-soft); color: var(--warn-ink); }
+.formula-drop-hint[data-kind="blocked"] .formula-drop-icon { color: var(--warn); }
 .plane-graph-ink-surface { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
 .plane-graph-ink-footer {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
