@@ -37,6 +37,18 @@ async function drawPlane(board: Board, x: number, y: number): Promise<Coordinate
   return (await planes(board)).at(-1)!;
 }
 
+async function clickGraph(board: Board, id: string): Promise<void> {
+  const plane = (await planes(board)).find((candidate) => candidate.id === id)!;
+  if (!plane.locked && !(await board.state()).selection.includes(id)) {
+    await board.tool('v');
+    await board.click({ x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 });
+  }
+  const trigger = graphButton(board.page, id);
+  const box = (await trigger.boundingBox())!;
+  await board.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await trigger.click();
+}
+
 async function input(page: Page, latex: string): Promise<void> {
   await formula(page).evaluate((el, text) => {
     (el as HTMLElement & { value: string }).value = text;
@@ -77,7 +89,7 @@ test('черновик, проверка ввода, оформление, бл�
   const trigger = graphButton(page, plane.id);
   const triggerPos = (await trigger.boundingBox())!;
   expect(triggerPos.y).toBeGreaterThan((await board.screen({ x: plane.x, y: plane.y + plane.h / 2 })).y);
-  await trigger.click();
+  await clickGraph(board, plane.id);
   await expect(panel(page)).toBeVisible();
   await expect
     .poll(async () => (await panel(page).boundingBox())!.y)
@@ -98,7 +110,7 @@ test('черновик, проверка ввода, оформление, бл�
   await expect(panel(page).getByRole('button', { name: 'Изменить формулу' })).toHaveCount(2);
   await expect(panel(page).locator('img')).toHaveCount(2);
 
-  await trigger.click();
+  await clickGraph(board, plane.id);
   await board.move({ x: 450, y: 335 });
   await page.getByRole('button', { name: 'Заблокировать', exact: true }).click();
   await board.move({ x: 450, y: 335 });
@@ -107,7 +119,7 @@ test('черновик, проверка ввода, оформление, бл�
   await page.keyboard.up('Control');
   await board.settleCamera();
   expect((await planes(board))[0].settings).toEqual(plane.settings);
-  await trigger.click();
+  await clickGraph(board, plane.id);
   await panel(page).getByRole('button', { name: 'Изменить формулу' }).first().click();
   await input(page, 'y=x^2-3');
   await panel(page).getByLabel('Цвет', { exact: true }).fill('#136c45');
@@ -125,7 +137,7 @@ test('черновик, проверка ввода, оформление, бл�
   await panel(page).getByRole('button', { name: 'Показать график' }).click();
   await panel(page).getByRole('button', { name: 'Изменить формулу' }).last().click();
   await panel(page).getByRole('button', { name: 'Удалить график' }).click();
-  await trigger.click();
+  await clickGraph(board, plane.id);
   expect((await planes(board))[0].graphs).toHaveLength(1);
   await page.keyboard.press('Control+z');
   expect((await planes(board))[0].graphs).toEqual(locked.graphs);
@@ -183,17 +195,16 @@ test('несколько КП, разрывы, различные масштаб
     [second, ['y=\\tan(x)', 'y=\\sin(x)']],
     [third, ['f(x)=x^2-3', 'y=2^x']],
   ] as const) {
-    await board.move({ x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 });
-    await graphButton(page, plane.id).click();
+    await clickGraph(board, plane.id);
     for (const latex of expressions) await add(page, latex);
     await expect.poll(() => page.locator('#canvas-wrap').evaluate((el) => el.scrollTop)).toBe(0);
-    await graphButton(page, plane.id).click({ timeout: 5000 });
+    await clickGraph(board, plane.id);
   }
   expect((await planes(board)).map((plane) => plane.graphs?.length)).toEqual([2, 2, 2]);
   const reciprocal = first.settings.originX + first.x;
   await expect.poll(() => coloredAt(board, { x: reciprocal, y: first.y + 42 }, '#235ccc')).toBe(false);
   await expect.poll(() => coloredAt(board, mathToBoard(first, { x: 1, y: 1 }), '#235ccc')).toBe(true);
-  await board.move({ x: 725, y: 260 });
+  await board.click({ x: 725, y: 260 });
   await page.locator('.plane-trigger[data-plane-id="' + second.id + '"]').click();
   await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
   await settings(page).getByRole('spinbutton', { name: 'Масштаб Y' }).fill('26');
@@ -244,8 +255,7 @@ test('несколько КП, разрывы, различные масштаб
   expect(counts[0]).toBeGreaterThan(100);
   expect(counts[1]).toBeGreaterThan(100);
 
-  await board.move({ x: 728, y: 270 });
-  await graphButton(page, second.id).click();
+  await clickGraph(board, second.id);
   await expect(panel(page).locator('img')).toHaveCount(2);
   await expect(panel(page)).not.toHaveClass(/mm-morph|mm-in/);
   await page.screenshot({ path: info.outputPath('graphs-board.png'), animations: 'disabled' });
@@ -291,9 +301,7 @@ test('значимые точки: фильтры, подсказки, исто�
   const second = await drawPlane(board, 770, 280);
   const third = await drawPlane(board, 325, 615);
   async function edit(id: string) {
-    const plane = (await planes(board)).find((candidate) => candidate.id === id)!;
-    await board.move({ x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 });
-    await graphButton(page, id).click();
+    await clickGraph(board, id);
   }
   const option = (name: string) => panel(page).getByRole('checkbox', { name, exact: true });
   const tooltip = page.locator('.plane-point-tooltip');
@@ -396,15 +404,17 @@ test('значимые точки: фильтры, подсказки, исто�
   expect(moved.settings.originX).not.toBe(second.settings.originX);
   await board.move(mathToBoard(moved, { x: 0, y: 0 }));
   await expect(tooltip).toContainText('Нуль функции');
+  await board.click({ x: moved.x + 24, y: moved.y + 26 });
   await page.locator('.plane-trigger[data-plane-id="' + second.id + '"]').click();
   await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
   const scaleY = settings(page).getByRole('spinbutton', { name: 'Масштаб Y' });
   await scaleY.fill('29');
   await scaleY.press('Enter');
   await page.keyboard.press('Escape');
-  await board.click({ x: moved.x + 24, y: moved.y + 26 });
+  await expect(settings(page)).toBeHidden();
+  expect((await board.state()).selection).toContain(second.id);
   await board.drag([
-    { x: moved.x + moved.w, y: moved.y + moved.h },
+    { x: moved.x + moved.w + 1, y: moved.y + moved.h + 1 },
     { x: moved.x + moved.w + 45, y: moved.y + moved.h + 27 },
   ]);
   const resized = (await planes(board))[1];
@@ -483,7 +493,7 @@ test.describe('значимые точки на сенсорном экране'
   test('касание маркера показывает подсказку и сохраняет обычное выделение', async ({ page }) => {
     const board = await open(page);
     const plane = await drawPlane(board, 380, 310);
-    await graphButton(page, plane.id).click();
+    await clickGraph(board, plane.id);
     await add(page, 'y=x^2');
     await panel(page).getByText('Значимые точки', { exact: true }).click();
     await panel(page).getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
@@ -507,11 +517,10 @@ test('переменные общие для графиков одной КП, �
   const board = await open(page);
   const first = await drawPlane(board, 425, 350);
   const second = await drawPlane(board, 950, 350);
-  await graphButton(page, second.id).click();
+  await clickGraph(board, second.id);
   await add(page, 'y=ax');
   await page.keyboard.press('Escape');
-  await board.move({ x: 425, y: 350 });
-  await graphButton(page, first.id).click();
+  await clickGraph(board, first.id);
   await add(page, 'y=x^2-a');
   const ui = panel(page);
   const value = ui.getByRole('spinbutton', { name: 'Значение a' });
@@ -537,8 +546,7 @@ test('переменные общие для графиков одной КП, �
   await expect.poll(async () => (await parameter())?.value).toBe(2);
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await parameter())?.value).toBe(dragged);
-  await board.move({ x: 425, y: 350 });
-  await graphButton(page, first.id).click();
+  await clickGraph(board, first.id);
   const settings = ui.getByRole('button', { name: 'Настройки переменной a' });
   await settings.click();
   const options = ui.getByRole('form', { name: 'Настройки a' });
@@ -587,9 +595,8 @@ test('переменные общие для графиков одной КП, �
 test('остановка возвращает актуальные точки, а копия и экспорт сохраняют переменные', async ({ page }, info) => {
   const board = await open(page);
   const plane = await drawPlane(board, 455, 355);
-  const trigger = graphButton(page, plane.id);
   const ui = panel(page);
-  await trigger.click();
+  await clickGraph(board, plane.id);
   await add(page, 'y=x^2-a');
   await ui.getByText('Значимые точки', { exact: true }).click();
   await ui.getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
@@ -600,7 +607,7 @@ test('остановка возвращает актуальные точки, �
   await board.tool('v');
   await board.move(root);
   await expect(tooltip).toContainText('Нуль функции');
-  await trigger.click();
+  await clickGraph(board, plane.id);
   const options = ui.getByRole('form', { name: 'Настройки a' });
   await ui.getByRole('button', { name: 'Настройки переменной a' }).click();
   await options.getByLabel('Максимум').fill('2');
@@ -615,7 +622,7 @@ test('остановка возвращает актуальные точки, �
   await expect(tooltip).toBeHidden();
   await board.move(mathToBoard(plane, { x: 0, y: 2 }));
   await expect(tooltip).toContainText('Локальный минимум');
-  await trigger.click();
+  await clickGraph(board, plane.id);
   await ui.getByRole('button', { name: 'Запустить анимацию a' }).click();
   await expect(value).toHaveValue('2');
   await expect(ui.getByRole('button', { name: 'Запустить анимацию a' })).toBeVisible();
@@ -753,8 +760,7 @@ test('две КП по 12 графиков одновременно анимир
   await board.tool('v');
   await board.settleCamera();
   for (const plane of await planes(board)) {
-    await board.move(mathToBoard(plane, { x: 0, y: 0 }));
-    await graphButton(page, plane.id).click();
+    await clickGraph(board, plane.id);
     for (const name of ['a', 'b'])
       await panel(page)
         .getByRole('button', { name: 'Запустить анимацию ' + name })

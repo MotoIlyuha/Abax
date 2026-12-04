@@ -21,7 +21,7 @@ test('гость видит КП и полученные настройки, а 
   await expect(guest.page.locator('.plane-trigger')).toHaveCount(0);
   await host.setRight('Редактор КП', 0, 'edit');
   await expect(guest.page.locator('body')).not.toHaveClass(/readonly-mode/);
-  await guest.board.move({ x: 620, y: 430 });
+  await guest.board.click({ x: 620, y: 430 });
   await guest.page.locator('.plane-trigger').click();
   const menu = guest.page.getByRole('dialog', { name: 'Настройки координатной плоскости' });
   const scale = menu.getByRole('spinbutton', { name: 'Масштаб X' });

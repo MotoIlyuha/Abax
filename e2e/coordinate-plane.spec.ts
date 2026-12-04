@@ -34,6 +34,66 @@ async function setNumber(menu: ReturnType<typeof settings>, name: string, value:
   await control.press('Enter');
 }
 
+test('кнопки вида КП появляются при выделении и наведении, сброс сохраняет оформление', async ({ page }) => {
+  const board = await openBoard(page);
+  const center = { x: 620, y: 430 };
+  await tool(page).click();
+  await board.click(center);
+  const [original] = await planes(board);
+  const view = page.locator('.plane-view');
+  const graph = page.locator('.plane-graph-trigger');
+  const lock = page.locator('.plane-lock');
+  const settingsButton = controls(page);
+  const planeControls = [graph, view, lock, settingsButton];
+  for (const control of planeControls) await expect(control).toHaveCSS('opacity', '1');
+  await expect(view.getByRole('button')).toHaveCount(3);
+  await expect(view.getByRole('button', { name: 'Уменьшить масштаб' })).toHaveAttribute('title', 'Уменьшить масштаб');
+  await expect(view.getByRole('button', { name: 'Увеличить масштаб' })).toHaveAttribute('title', 'Увеличить масштаб');
+  expect((await graph.boundingBox())!.x).toBeLessThan((await view.boundingBox())!.x);
+  expect((await graph.boundingBox())!.y).toBe((await view.boundingBox())!.y);
+
+  await board.move({ x: 1000, y: 680 });
+  expect((await board.state()).selection).toContain(original.id);
+  for (const control of planeControls) await expect(control).toHaveCSS('opacity', '0');
+  await board.move(center);
+  await expect(view).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Escape');
+  for (const control of planeControls) await expect(control).toHaveCSS('opacity', '0');
+  await board.click(center);
+
+  await graph.click();
+  const graphs = page.getByRole('dialog', { name: 'Графики', exact: true });
+  await graphs.hover();
+  await expect(graph).toHaveCSS('opacity', '0');
+  await expect(graphs).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(board.canvas).toBeFocused();
+  await board.move(center);
+  await settingsButton.click();
+  await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
+  await setNumber(settings(page), 'Масштаб Y', '30');
+  await setNumber(settings(page), 'Шаг сетки', '2');
+  await page.keyboard.press('Escape');
+  await board.move(center);
+  await view.getByRole('button', { name: 'Увеличить масштаб' }).click();
+  expect((await planes(board))[0].settings).toMatchObject({ scaleX: 48, scaleY: 36 });
+  await view.getByRole('button', { name: 'Уменьшить масштаб' }).click();
+  expect((await planes(board))[0].settings).toMatchObject({ scaleX: 40, scaleY: 30 });
+  await board.move({ x: center.x + 45, y: center.y + 35 });
+  await page.keyboard.down('Control');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Control');
+  await expect.poll(async () => (await planes(board))[0].settings.originX).not.toBe(original.settings.originX);
+  const [beforeReset] = await planes(board);
+  await view.getByRole('button', { name: 'Сброс' }).click();
+  expect((await planes(board))[0]).toEqual({
+    ...original,
+    settings: { ...original.settings, linkedScales: false, gridStep: 2 },
+  });
+  await page.keyboard.press('Control+z');
+  expect((await planes(board))[0]).toEqual(beforeReset);
+});
+
 test('клик и протягивание создают независимые КП; рамка, привязка и история работают как у объектов', async ({
   page,
 }) => {
@@ -118,6 +178,7 @@ test('настройки, локальные жесты и экспорт пер
   await menu.getByLabel('Цвет фона КП').fill('#192a3c');
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
+  await board.move({ x: 580, y: 440 });
   await page.getByRole('button', { name: 'Заблокировать', exact: true }).click();
   const [locked] = await planes(board);
   expect(locked).toMatchObject({
@@ -230,7 +291,8 @@ test('настройки, локальные жесты и экспорт пер
   expect((await planes(board))[0]).toEqual(panned);
   if (await page.locator('#side-panel').isVisible()) await page.locator('#side-panel-close').click();
 
-  await board.move({ x: panned.x + 120, y: panned.y + 90 });
+  await board.tool('v');
+  await board.click({ x: panned.x + 100, y: panned.y + 80 });
   await controls(page).click();
   await settings(page).getByRole('button', { name: 'Сбросить', exact: true }).click();
   expect((await planes(board))[0].settings).toEqual(original.settings);
@@ -280,7 +342,7 @@ test('фон страницы, группировка, слои и копиро�
   expect((await board.state()).project.pages.map((item) => item.count)).toEqual([2, 2]);
 });
 
-test('ЦТ меняет только рамку, а шестерёнка появляется при наведении', async ({ page }) => {
+test('ЦТ меняет только рамку, а шестерёнка появляется при выделении и наведении', async ({ page }) => {
   const board = await openBoard(page);
   await tool(page).click();
   await board.click({ x: 470, y: 440 });
@@ -297,6 +359,8 @@ test('ЦТ меняет только рамку, а шестерёнка поя�
   await board.click({ x: 950, y: 660 });
   await expect(controls(page)).toHaveCSS('pointer-events', 'none');
   await board.move({ x: 470, y: 440 });
+  await expect(controls(page)).toHaveCSS('pointer-events', 'none');
+  await board.click({ x: 470, y: 440 });
   await expect(controls(page)).toHaveCSS('pointer-events', 'auto');
   await controls(page).click();
   const menu = settings(page);
@@ -418,6 +482,8 @@ test.describe('сенсорный экран', () => {
     expect((await board.state()).camera).toEqual(camera);
     expect(await board.count('stroke')).toBe(0);
 
+    await board.tool('v');
+    await page.touchscreen.tap(at.x, at.y);
     await controls(page).tap();
     await expect(settings(page)).toBeVisible();
     await expect.poll(() => settings(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);

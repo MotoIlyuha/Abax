@@ -3299,19 +3299,28 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
 /* ----- Плашки объектов: реакции и комментарии (src/annot-layer.ts, SPEC_COMMENTS §1–4) ----- */
 #annot-layer { position: absolute; inset: 0; pointer-events: none; z-index: 8; overflow: hidden; }
 .plane-controls { position: absolute; inset: 0; z-index: 7; overflow: hidden; pointer-events: none; }
-:is(.plane-trigger, .plane-lock, .plane-graph-trigger) {
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view) {
   position: absolute; top: 0; left: 0;
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  width: 32px; height: 32px; padding: 0;
-  border: 1px solid var(--border); border-radius: 9px;
-  background: var(--panel); color: var(--fg); box-shadow: var(--shadow);
-  cursor: pointer; pointer-events: none; opacity: 0;
+  pointer-events: none; opacity: 0;
   transition: opacity .16s ease;
 }
-:is(.plane-trigger, .plane-lock, .plane-graph-trigger) svg { width: 16px; height: 16px; flex: none; }
-:is(.plane-trigger, .plane-lock, .plane-graph-trigger):is(.plane-trigger-shown, :hover, :focus-visible) { opacity: 1; pointer-events: auto; }
-.no-ui-anim :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { transition: none; }
-@media (prefers-reduced-motion: reduce) { :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { transition: none; } }
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view-button) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: 32px; height: 32px; padding: 0;
+  color: var(--fg); cursor: pointer;
+}
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view) {
+  border: 1px solid var(--border); border-radius: 9px;
+  background: var(--panel); box-shadow: var(--shadow);
+}
+.plane-view { display: flex; overflow: hidden; }
+.plane-view-button { height: 30px; border: 0; border-radius: 0; background: transparent; }
+.plane-view-button + .plane-view-button { border-inline-start: 1px solid var(--border); }
+.plane-view-button:focus-visible { outline-offset: -2px; }
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view-button) svg { width: 16px; height: 16px; flex: none; }
+:is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view).plane-trigger-shown { opacity: 1; pointer-events: auto; }
+.no-ui-anim :is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view) { transition: none; } }
 .coordinate-plane-menu.popup-menu {
   position: absolute; z-index: 144; display: grid; width: min(320px, calc(100% - 16px));
   padding: 14px; gap: 10px; overflow: auto; overscroll-behavior: contain;
@@ -3344,14 +3353,15 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
   padding: 5px 7px; border: 1px solid var(--border); border-radius: 7px; color: var(--fg);
   background: var(--panel); font: inherit; font-size: 12px; cursor: pointer;
 }
-.plane-menu-button[aria-pressed="true"], .plane-menu-button:hover:enabled, .plane-lock:hover, :is(.plane-trigger, .plane-graph-trigger):is(:hover, [aria-expanded="true"]) {
+.plane-menu-button[aria-pressed="true"], .plane-menu-button:hover:enabled, :is(.plane-lock, .plane-view-button):hover, :is(.plane-trigger, .plane-graph-trigger):is(:hover, [aria-expanded="true"]) {
   background: var(--surface-muted);
 }
 .plane-menu-button:disabled { opacity: .5; cursor: default; }
 .plane-settings-footer { display: flex; justify-content: space-between; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
 @media (any-pointer: coarse) {
-  .plane-trigger, .plane-lock, .plane-graph-trigger { width: 40px; }
-  .plane-trigger, .plane-lock, .plane-graph-trigger, .plane-flag, .plane-number input, .plane-menu-button, .plane-color input { min-height: 40px; }
+  :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { width: 40px; height: 40px; }
+  .plane-view-button { width: 40px; height: 38px; }
+  .plane-flag, .plane-number input, .plane-menu-button, .plane-color input { min-height: 40px; }
 }
 .an-pin {
   position: absolute;

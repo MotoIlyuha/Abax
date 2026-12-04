@@ -82,6 +82,7 @@ export const ICONS = {
   fullscreenEnter: svg('<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>'),
   zoomOut: svg('<path d="M5 12h14"/>'),
   zoomIn: svg('<path d="M5 12h14M12 5v14"/>'),
+  resetView: svg('<path d="M4 10a8 8 0 1 1 1.8 7.3M4 5v5h5"/>'),
   grip: GRIP_ICON,
   eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
   eyeOff: svg('<path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.8 9.8 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/>'),

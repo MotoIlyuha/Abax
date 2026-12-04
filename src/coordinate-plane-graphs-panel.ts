@@ -47,7 +47,8 @@ function button(label: string, action: () => void, icon?: string): HTMLButtonEle
   return element;
 }
 
-export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean) {
+export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () => boolean) {
+  const wrap = canvas.parentElement!;
   const panel = node('section', 'popup-menu coordinate-plane-menu plane-graphs-panel');
   panel.id = 'coordinate-plane-graphs';
   panel.hidden = panel.inert = true;
@@ -639,7 +640,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     panel.inert = true;
     releaseMenu(MENU);
     closeMenu(panel, !focus);
-    if (focus) trigger.focus({ preventScroll: true });
+    if (focus) (trigger.inert ? canvas : trigger).focus({ preventScroll: true });
   }
 
   function open(trigger: HTMLButtonElement): void {
@@ -702,7 +703,6 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
 
   return {
     open,
-    active: (id: string) => anchor?.dataset.planeId === id,
     closeFor(id: string) {
       if (anchor?.dataset.planeId === id) close(false);
     },

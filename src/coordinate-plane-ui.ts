@@ -1,5 +1,5 @@
 import { createPlaneGraphsPanel } from './coordinate-plane-graphs-panel';
-import { defaultPlaneSettings, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
+import { defaultPlaneSettings, navigatePlane, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
 import { planeColors } from './coordinate-plane-render';
 import { ICONS, svg } from './icons';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
@@ -16,6 +16,7 @@ const CLOSED_LOCK = svg(
   '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
 );
 const OPEN_LOCK = svg('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/>');
+const ZOOM_STEP = 1.2;
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -29,6 +30,11 @@ function button(text: string, action: () => void): HTMLButtonElement {
   el.type = 'button';
   el.addEventListener('click', action);
   return el;
+}
+
+function showControl(control: HTMLElement, shown: boolean): void {
+  control.classList.toggle('plane-trigger-shown', shown);
+  control.inert = !shown;
 }
 
 export function initCoordinatePlaneUI(
@@ -45,12 +51,11 @@ export function initCoordinatePlaneUI(
   menu.setAttribute('aria-label', 'Настройки координатной плоскости');
   wrap.append(layer, menu);
 
-  const triggers = new Map<string, HTMLButtonElement>();
-  const locks = new Map<string, HTMLButtonElement>();
+  const controls = new Map<string, ReturnType<typeof makeControls>>();
   const graphTriggers = new Map<string, HTMLButtonElement>();
-  const graphPanel = createPlaneGraphsPanel(wrap, canManageGraphs);
+  const graphPanel = createPlaneGraphsPanel(canvas, canManageGraphs);
   const touch = matchMedia('(any-pointer: coarse)');
-  let pointer: { x: number; y: number } | undefined;
+  let pointer: { x: number; y: number; planeId?: string } | undefined;
   let planes: CoordinatePlaneEl[] = [];
   let elements: typeof state.board.elements | undefined;
   let pageId = state.pageId;
@@ -60,11 +65,15 @@ export function initCoordinatePlaneUI(
   let shownPlane: CoordinatePlaneEl | undefined;
   const fields: ((plane: CoordinatePlaneEl, force: boolean) => void)[] = [];
 
-  function current(): CoordinatePlaneEl | undefined {
-    if (!openId || pageId !== state.pageId || projectId !== state.project.id || !canEdit()) return;
+  function editablePlane(id: string): CoordinatePlaneEl | undefined {
+    if (pageId !== state.pageId || projectId !== state.project.id || !canEdit()) return;
     return state.board.elements.find(
-      (el): el is CoordinatePlaneEl => el.type === 'coordinatePlane' && el.id === openId && canTouchElement(el),
+      (el): el is CoordinatePlaneEl => el.type === 'coordinatePlane' && el.id === id && canTouchElement(el),
     );
+  }
+
+  function current(): CoordinatePlaneEl | undefined {
+    return openId ? editablePlane(openId) : undefined;
   }
 
   function replace(plane: CoordinatePlaneEl, next: CoordinatePlaneEl, unlock = false): void {
@@ -264,7 +273,7 @@ export function initCoordinatePlaneUI(
     menu.inert = true;
     releaseMenu('coordinatePlane');
     closeMenu(menu, immediate);
-    if (focus) trigger.focus({ preventScroll: true });
+    if (focus) (trigger.inert ? canvas : trigger).focus({ preventScroll: true });
   }
 
   function open(id: string, trigger: HTMLButtonElement): void {
@@ -289,7 +298,7 @@ export function initCoordinatePlaneUI(
     tabs.tab('coordinates')?.focus({ preventScroll: true });
   }
 
-  function makeTrigger(id: string): HTMLButtonElement {
+  function makeControls(id: string) {
     const trigger = node('button', 'plane-trigger');
     trigger.type = 'button';
     trigger.dataset.planeId = id;
@@ -302,20 +311,58 @@ export function initCoordinatePlaneUI(
     trigger.addEventListener('click', () => open(id, trigger));
     const lock = node('button', 'plane-lock');
     lock.type = 'button';
+    lock.dataset.planeId = id;
     lock.addEventListener('click', () => {
-      if (!canEdit()) return;
-      const plane = state.board.elements.find(
-        (el): el is CoordinatePlaneEl => el.type === 'coordinatePlane' && el.id === id,
-      );
-      if (!plane || !canTouchElement(plane)) return;
+      const plane = editablePlane(id);
+      if (!plane) return;
       const next = { ...plane };
       if (plane.locked) delete next.locked;
       else next.locked = true;
       replace(plane, next, !!plane.locked);
     });
-    locks.set(id, lock);
-    layer.append(lock, trigger);
-    return trigger;
+    const view = node('div', 'plane-view');
+    view.dataset.planeId = id;
+    view.setAttribute('role', 'group');
+    view.setAttribute('aria-label', 'Вид координатной плоскости');
+    function viewButton(label: string, icon: string, action: (plane: CoordinatePlaneEl) => void): HTMLButtonElement {
+      const control = node('button', 'plane-view-button');
+      control.type = 'button';
+      control.title = label;
+      control.setAttribute('aria-label', label);
+      control.innerHTML = icon;
+      control.addEventListener('click', () => {
+        const plane = editablePlane(id);
+        if (plane && !plane.locked) action(plane);
+      });
+      return control;
+    }
+
+    function zoom(plane: CoordinatePlaneEl, factor: number): void {
+      const center = { x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 };
+      const settings = navigatePlane(plane, center, center, factor);
+      if (settings !== plane.settings) replace(plane, { ...plane, settings });
+    }
+
+    function resetView(plane: CoordinatePlaneEl): void {
+      const { originX, originY, scaleX, scaleY } = defaultPlaneSettings(plane);
+      const settings = plane.settings;
+      if (
+        settings.originX === originX &&
+        settings.originY === originY &&
+        settings.scaleX === scaleX &&
+        settings.scaleY === scaleY
+      )
+        return;
+      replace(plane, { ...plane, settings: { ...settings, originX, originY, scaleX, scaleY } });
+    }
+
+    view.append(
+      viewButton('Уменьшить масштаб', ICONS.zoomOut, (plane) => zoom(plane, 1 / ZOOM_STEP)),
+      viewButton('Увеличить масштаб', ICONS.zoomIn, (plane) => zoom(plane, ZOOM_STEP)),
+      viewButton('Сброс', ICONS.resetView, resetView),
+    );
+    layer.append(lock, trigger, view);
+    return { trigger, lock, view };
   }
 
   function layout(cam: Camera): void {
@@ -340,13 +387,13 @@ export function initCoordinatePlaneUI(
         const right = left + plane.w * cam.zoom,
           bottom = top + plane.h * cam.zoom;
         if (right < 0 || left >= width || bottom < 0 || top >= height || !canTouchElement(plane)) continue;
-        const trigger = triggers.get(plane.id) ?? makeTrigger(plane.id);
-        triggers.set(plane.id, trigger);
+        const group = controls.get(plane.id) ?? makeControls(plane.id);
+        controls.set(plane.id, group);
+        const { trigger, lock, view } = group;
         visible.add(plane.id);
-        const lock = locks.get(plane.id)!;
         const size = touch.matches ? 40 : 32;
         const x = Math.max(size + 12, Math.min(width - size - 8, right - size - 8));
-        const y = Math.max(8, Math.min(height - 46, top + 8));
+        const y = Math.max(8, Math.min(height - 2 * size - 12, top + 8));
         trigger.style.translate = `${x}px ${y}px`;
         lock.style.translate = `${x - size - 4}px ${y}px`;
         const label = plane.locked ? 'Разблокировать' : 'Заблокировать';
@@ -355,14 +402,26 @@ export function initCoordinatePlaneUI(
           lock.setAttribute('aria-label', label);
           lock.innerHTML = plane.locked ? CLOSED_LOCK : OPEN_LOCK;
         }
-        const shown =
-          touch.matches ||
-          state.selection.has(plane.id) ||
-          openId === plane.id ||
-          (!!pointer && pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom);
-        trigger.classList.toggle('plane-trigger-shown', shown);
-        lock.classList.toggle('plane-trigger-shown', shown || !!plane.locked);
-        if (canManageGraphs()) {
+        const hovered =
+          !!pointer &&
+          (pointer.planeId === plane.id ||
+            (pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom));
+        const selected = state.selection.has(plane.id);
+        const pointed = hovered || touch.matches;
+        const shown = selected && pointed;
+        const lockShown = (selected || !!plane.locked) && pointed;
+        showControl(trigger, shown);
+        showControl(lock, lockShown);
+        showControl(view, shown && !plane.locked);
+
+        const bottomY = Math.min(height - size - 8, Math.max(y + size + 4, bottom - size - 8));
+        const viewWidth = 3 * size + 2;
+        const graphsAllowed = canManageGraphs();
+        const graphX = Math.max(8, Math.min(left + 8, width - viewWidth - size - 12));
+        const viewLeft = graphsAllowed ? graphX + size + 4 : 8;
+        const viewX = Math.max(viewLeft, Math.min(width - viewWidth - 8, right - viewWidth - 8));
+        view.style.translate = `${viewX}px ${bottomY}px`;
+        if (graphsAllowed) {
           let graph = graphTriggers.get(plane.id);
           if (!graph) {
             graph = node('button', 'plane-graph-trigger');
@@ -380,20 +439,18 @@ export function initCoordinatePlaneUI(
             layer.append(graph);
           }
           graphVisible.add(plane.id);
-          const bottomY = Math.max(8, Math.min(height - size - 8, Math.max(top, bottom - size - 8)));
-          const graphX = bottomY < y + size + 4 ? Math.max(8, x - 2 * (size + 4)) : x;
-          graph.style.translate = graphX + 'px ' + bottomY + 'px';
-          graph.classList.toggle('plane-trigger-shown', shown || graphPanel.active(plane.id));
+          graph.style.translate = `${graphX}px ${bottomY}px`;
+          showControl(graph, lockShown);
         }
       }
     }
-    for (const [id, trigger] of triggers) {
+    for (const [id, { trigger, lock, view }] of controls) {
       if (visible.has(id)) continue;
       if (anchor === trigger) close(false);
       trigger.remove();
-      locks.get(id)?.remove();
-      locks.delete(id);
-      triggers.delete(id);
+      lock.remove();
+      view.remove();
+      controls.delete(id);
     }
     for (const [id, trigger] of graphTriggers) {
       if (graphVisible.has(id)) continue;
@@ -417,11 +474,13 @@ export function initCoordinatePlaneUI(
     { capture: true },
   );
   menu.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      close(true);
-    }
+    if (event.key !== 'Escape') event.stopPropagation();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !anchor) return;
+    event.preventDefault();
     event.stopPropagation();
+    close(true);
   });
   onChange(() => {
     if (openId) syncControls();
@@ -430,7 +489,9 @@ export function initCoordinatePlaneUI(
   onBoardFrame(layout);
   wrap.addEventListener('pointermove', (event) => {
     const bounds = wrap.getBoundingClientRect();
-    pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+    const control =
+      event.target instanceof Element ? event.target.closest<HTMLElement>('.plane-controls [data-plane-id]') : null;
+    pointer = { x: event.clientX - bounds.left, y: event.clientY - bounds.top, planeId: control?.dataset.planeId };
     layout(state.camera);
   });
   wrap.addEventListener('pointerleave', () => {
