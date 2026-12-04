@@ -160,8 +160,7 @@ test('черновик, проверка ввода, оформление, бл�
   await panel(page).getByRole('button', { name: 'Скрыть график' }).first().click();
   expect((await planes(board))[0].graphs?.[0].visible).toBe(false);
   await panel(page).getByRole('button', { name: 'Показать график' }).click();
-  await panel(page).getByRole('button', { name: 'Изменить формулу' }).last().click();
-  await panel(page).getByRole('button', { name: 'Удалить график' }).click();
+  await panel(page).getByRole('button', { name: 'Удалить график' }).last().click();
   await clickGraph(board, plane.id);
   expect((await planes(board))[0].graphs).toHaveLength(1);
   await page.keyboard.press('Control+z');

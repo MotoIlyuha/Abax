@@ -135,22 +135,6 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     styles.append(field);
     input.addEventListener('change', () => void validate(false));
   }
-  const remove = button(
-    'Удалить график',
-    () => {
-      const plane = current();
-      if (!plane || !draft?.original) return;
-      const id = draft.original.id;
-      finishDraft();
-      void commitGraphs(
-        plane,
-        planeGraphs(plane).filter((g) => g.id !== id),
-      );
-      add.focus({ preventScroll: true });
-    },
-    ICONS.trash,
-  );
-  remove.classList.add('plane-graph-remove');
   const cancel = button('Отмена', () => {
     finishDraft();
     add.focus({ preventScroll: true });
@@ -158,7 +142,7 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
   const save = button('Сохранить', () => void validate(true));
   save.classList.add('plane-graph-save');
   const actions = node('div', 'plane-graph-actions');
-  actions.append(remove, cancel, save);
+  actions.append(cancel, save);
   const entry = node('div', 'plane-graph-entry');
   entry.append(fieldSlot, keyboard);
   editor.append(modes.el, inkSlot, entry, status, styles, actions);
@@ -346,20 +330,20 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
         const row = node('div', 'plane-graph-row');
         row.dataset.graphId = graph.id;
         row.style.order = String(index * 2);
+        const remove = button('Удалить график', () => void removeGraph(plane.id, graph.id), ICONS.zoomOut);
+        remove.classList.add('plane-graph-remove');
         const formula = button('Изменить формулу', () => {
           if (draft?.original?.id === graph.id) finishDraft();
           else void startDraft(graph);
         });
         formula.classList.add('plane-graph-formula');
         formula.setAttribute('aria-expanded', String(draft?.original?.id === graph.id));
-        const swatch = node('span', 'plane-graph-swatch');
-        swatch.style.borderColor = graph.color;
-        swatch.style.borderTopStyle = graph.style;
-        swatch.setAttribute('aria-hidden', 'true');
+        formula.style.setProperty('--graph-line-color', graph.color);
+        formula.style.setProperty('--graph-line-style', graph.style);
         const image = node('span', 'plane-graph-math');
         formula.setAttribute('aria-label', 'Изменить формулу');
         showFormula(image, formula, graph);
-        formula.replaceChildren(swatch, image);
+        formula.replaceChildren(image);
         const visibility = button(
           graph.visible ? 'Скрыть график' : 'Показать график',
           () => {
@@ -371,20 +355,21 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
             commit(latest, next);
             Array.from(list.children)
               .find((item) => (item as HTMLElement).dataset.graphId === graph.id)
-              ?.querySelector<HTMLButtonElement>('.plane-graph-icon')
+              ?.querySelector<HTMLButtonElement>('.plane-graph-visibility')
               ?.focus({ preventScroll: true });
           },
           graph.visible ? ICONS.eye : ICONS.eyeOff,
         );
+        visibility.classList.add('plane-graph-visibility');
         row.classList.toggle('plane-graph-hidden', !graph.visible);
-        row.append(formula, visibility);
+        row.append(remove, formula, visibility);
         list.append(row);
       }
     }
     editor.style.order = String((graphs?.length ?? 0) * 2);
     for (const row of list.querySelectorAll<HTMLElement>('.plane-graph-row')) {
       const expanded = row.dataset.graphId === draft?.original?.id;
-      row.firstElementChild?.setAttribute('aria-expanded', String(expanded));
+      row.querySelector('.plane-graph-formula')?.setAttribute('aria-expanded', String(expanded));
       if (expanded) editor.style.order = String(Number(row.style.order) + 1);
     }
     empty.hidden = !!graphs?.length || !!draft;
@@ -400,15 +385,24 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     commitPlane(plane, withPlaneGraphs(plane, graphs));
   }
 
-  async function commitGraphs(plane: CoordinatePlaneEl, graphs: Graph[]): Promise<void> {
+  async function removeGraph(planeId: string, graphId: string): Promise<void> {
+    if (draft?.original?.id === graphId) finishDraft();
+    add.focus({ preventScroll: true });
     try {
-      const names = await graphParameterNames(graphs);
-      const latest = current();
-      if (latest?.id === plane.id && latest.graphs === plane.graphs) {
-        commitPlane(latest, withPlaneParameters(withPlaneGraphs(latest, graphs), names));
+      let plane = current();
+      while (plane?.id === planeId && planeGraphs(plane).some((graph) => graph.id === graphId)) {
+        const graphs = planeGraphs(plane).filter((graph) => graph.id !== graphId);
+        const names = await graphParameterNames(graphs);
+        const latest = current();
+        if (latest?.id === planeId && latest.graphs === plane.graphs) {
+          if (draft?.original?.id === graphId) finishDraft();
+          commitPlane(latest, withPlaneParameters(withPlaneGraphs(latest, graphs), names));
+          return;
+        }
+        plane = latest;
       }
     } catch (error) {
-      if (current() === plane && error instanceof Error) report(error.message, true);
+      if (current()?.id === planeId && error instanceof Error) report(error.message, true);
     }
   }
 
@@ -611,7 +605,6 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     width.value = String(graph.width);
     style.value = graph.style;
     keyboard.disabled = save.disabled = true;
-    remove.hidden = !original;
     editor.hidden = false;
     report('Загрузка редактора…');
     render();
