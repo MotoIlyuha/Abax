@@ -252,6 +252,11 @@ export function planePointViewport(
   };
 }
 
+export function planePointPresence(plane: CoordinatePlaneEl, view: GraphPointRange): boolean | undefined {
+  const points = pointEntry(plane, view, 'read')?.points;
+  return points && markers(plane, points, view).length > 0;
+}
+
 export interface PointLabelBox {
   x: number;
   y: number;

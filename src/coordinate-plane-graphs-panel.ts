@@ -2,37 +2,67 @@ import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs, withPointOpt
 import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
 import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
 import { createPlaneParameterPanel } from './coordinate-plane-parameter-panel';
+import { planePlaybackSnapshot } from './coordinate-plane-playback';
+import { planePointPresence, planePointViewport } from './coordinate-plane-point-render';
 import { hitTest } from './geom';
-import { ICONS } from './icons';
+import { ICONS, ICON_CHECK, WIDTH_ICON } from './icons';
 import { configureMathfield } from './math/field';
 import { canonicalMathLatex } from './math/expression';
 import { createHandwritingPad } from './math/handwriting-pad';
 import type { MathfieldElement } from './math/mathlive';
 import { claimMenu, closeMenu, openMenu, releaseMenu } from './menu-motion';
+import { attachOverlayScroll } from './overlay-scroll';
 import { mathPicture, setPlaneGraphPreview } from './renderer';
 import { pushHistory, replaceElements, state, uid } from './state';
-import { createSpoiler } from './spoiler';
 import { createTabPill } from './tab-pill';
-import type {
-  Camera,
-  CoordinatePlaneEl,
-  CoordinatePlaneGraph,
-  PlaneGraphPointOptions,
-  PlanePointOptions,
-} from './types';
+import { createToggleSwitch, setToggleChecked } from './toggle-switch';
+import { buildDropSlider } from './width-slider';
+import type { Camera, CoordinatePlaneEl, CoordinatePlaneGraph, PlaneGraphPointOptions } from './types';
 
 const MENU = 'coordinatePlaneGraphs';
+const SETTINGS_WIDTH = 232;
+const FORMULA_HINT = 'Введите выражение от x';
+const COLORS = [
+  ['#1f2329', 'Чёрный'],
+  ['#595959', 'Серый'],
+  ['#ffffff', 'Белый'],
+  ['#bd0a0a', 'Красный'],
+  ['#a65308', 'Оранжевый'],
+  ['#af7e04', 'Жёлтый'],
+  ['#147959', 'Зелёный'],
+  ['#087681', 'Бирюзовый'],
+  ['#659df2', 'Голубой'],
+  ['#235ccc', 'Синий'],
+  ['#7047a8', 'Фиолетовый'],
+  ['#b33468', 'Розовый'],
+] as const;
+const STYLES = [
+  ['solid', 'Сплошная'],
+  ['dashed', 'Штриховая'],
+  ['dotted', 'Точечная'],
+] as const;
+
 type Graph = CoordinatePlaneGraph;
 interface Draft {
   original?: Graph;
   graph: Graph;
+  automatic: boolean;
   field?: MathfieldElement;
   initialValue?: string;
-  keyboardValue?: string;
   handwriting?: ReturnType<typeof createHandwritingPad>;
   recognizedLatex?: string;
   recognizedFieldValue?: string;
+  flags?: PlaneGraphPointOptions;
   revision: number;
+}
+interface Row {
+  group: HTMLDivElement;
+  row: HTMLDivElement;
+  formula: HTMLButtonElement;
+  image: HTMLSpanElement;
+  visibility: HTMLButtonElement;
+  settings: HTMLButtonElement;
+  graph?: Graph;
 }
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
@@ -42,16 +72,35 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return element;
 }
 
+function labelButton(element: HTMLButtonElement, label: string): void {
+  element.title = label;
+  element.setAttribute('aria-label', label);
+}
+
 function button(label: string, action: () => void, icon?: string): HTMLButtonElement {
   const element = node('button', icon ? 'plane-graph-icon' : 'plane-menu-button', icon ? undefined : label);
   element.type = 'button';
   if (icon) {
     element.innerHTML = icon;
-    element.title = label;
-    element.setAttribute('aria-label', label);
+    labelButton(element, label);
   }
   element.addEventListener('click', action);
   return element;
+}
+
+function flag(parent: HTMLElement, text: string, change: (enabled: boolean) => void): HTMLInputElement {
+  const label = createToggleSwitch({
+    label: text,
+    checked: false,
+    onChange: change,
+    className: 'grid-switch plane-graph-toggle',
+  });
+  parent.append(label);
+  return label.querySelector('input')!;
+}
+
+function showHeading(): HTMLElement {
+  return node('h3', 'plane-graph-divider', 'Показать');
 }
 
 export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () => boolean) {
@@ -67,14 +116,23 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
   let camera = state.camera;
   let pageId: string;
   let projectId: string;
-  let shown: readonly Graph[] | undefined;
   let shownPlane: CoordinatePlaneEl | undefined;
   let draft: Draft | undefined;
+  let settingsId: string | undefined;
+  let shownDraftGraph: Graph | undefined;
+  let shownSettingsId: string | undefined;
+  let settingsGraph: Graph | undefined;
+  let settingsFlags: PlaneGraphPointOptions | undefined;
+  let pointRangeKey = '';
+  let hasPoints = false;
   let timer: ReturnType<typeof setTimeout>;
   let Mathfield: typeof MathfieldElement | undefined;
+  const rows = new Map<string, Row>();
   const list = node('div', 'plane-graph-list');
   const editor = node('div', 'plane-graph-editor');
   const fieldSlot = node('div', 'plane-graph-field');
+  const fieldHint = node('span', 'plane-graph-placeholder', FORMULA_HINT);
+  fieldHint.setAttribute('aria-hidden', 'true');
   const inkSlot = node('div', 'plane-graph-ink');
   inkSlot.hidden = true;
   const modes = createTabPill({
@@ -100,152 +158,110 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
       const virtual = window.mathVirtualKeyboard;
       if (virtual.visible) virtual.hide();
       else {
+        if (draft?.handwriting) {
+          modes.setValue('keyboard');
+          changeMode('keyboard');
+        }
         draft?.field?.focus();
         virtual.show();
       }
     },
     ICONS.keyboard,
   );
+  keyboard.classList.add('plane-graph-keyboard');
+  keyboard.setAttribute('aria-pressed', 'false');
 
-  const color = node('input');
-  color.type = 'color';
-  const width = node('input');
-  width.type = 'number';
-  width.min = String(GRAPH_LIMITS.width[0]);
-  width.max = String(GRAPH_LIMITS.width[1]);
-  width.step = 'any';
-  const style = node('select');
-  for (const [value, label] of [
-    ['solid', 'Сплошная'],
-    ['dashed', 'Штриховая'],
-    ['dotted', 'Точечная'],
-  ]) {
-    const option = node('option', '', label);
-    option.value = value;
-    style.append(option);
-  }
-  const styles = node('div', 'plane-graph-styles');
-  for (const [label, input] of [
-    ['Цвет', color],
-    ['Толщина', width],
-    ['Линия', style],
-  ] as const) {
-    const field = node('label', 'plane-number');
-    field.append(node('span', '', label), input);
-    styles.append(field);
-    input.addEventListener('change', () => void validate(false));
-  }
-  const cancel = button('Отмена', () => {
-    finishDraft();
-    add.focus({ preventScroll: true });
-  });
-  const save = button('Сохранить', () => void validate(true));
+  const cancel = button(
+    'Отмена',
+    () => {
+      finishDraft();
+      add.focus({ preventScroll: true });
+    },
+    ICONS.del,
+  );
+  const save = button('Сохранить', () => void validate(true), ICON_CHECK);
   save.classList.add('plane-graph-save');
-  const actions = node('div', 'plane-graph-actions');
-  actions.append(cancel, save);
-  const entry = node('div', 'plane-graph-entry');
-  entry.append(fieldSlot, keyboard);
-  editor.append(modes.el, inkSlot, entry, status, styles, actions);
-  editor.hidden = true;
-  list.append(editor);
-  const pointControls = node('div', 'plane-point-controls');
-  const pointGraph = node('select');
-  const pointGraphField = node('label', 'plane-number');
-  pointGraphField.append(node('span', '', 'График'), pointGraph);
-  pointControls.append(pointGraphField);
+  const controls = node('div', 'plane-graph-editor-controls');
+  controls.append(modes.el, cancel, save);
+  editor.append(controls, inkSlot, status);
+
+  const settings = node('section', 'plane-graph-settings');
+  settings.id = 'plane-graph-settings';
+  settings.hidden = true;
+  settings.tabIndex = -1;
+  settings.setAttribute('role', 'dialog');
+  settings.setAttribute('aria-label', 'Параметры графика');
+  wrap.append(settings);
+
+  const widthRow = node('div', 'ctx-range ctx-width');
+  const widthIcon = node('span', 'ctx-range-icon');
+  widthIcon.innerHTML = WIDTH_ICON;
+  widthIcon.title = 'Толщина';
+  const slider = node('div', 'ctx-drop-slider');
+  const widthValue = node('span', 'ctx-range-val');
+  const setWidth = buildDropSlider(slider, 2.4, GRAPH_LIMITS.width[0], GRAPH_LIMITS.width[1], (width, first) =>
+    changeStyle({ width }, first),
+  );
+  const widthFormat = new Intl.NumberFormat('ru', { maximumFractionDigits: 2 });
+  widthRow.append(widthIcon, slider, widthValue);
+  const colors = node('div', 'plane-graph-colors');
+  colors.setAttribute('role', 'group');
+  colors.setAttribute('aria-label', 'Цвет');
+  const swatches = COLORS.map(([color, label]) => {
+    const control = button(label, () => changeStyle({ color }));
+    control.className = 'ctx-swatch';
+    control.textContent = '';
+    labelButton(control, label);
+    control.style.setProperty('--sw', color);
+    colors.append(control);
+    return { color, control };
+  });
+  const lineStyles = node('div', 'plane-graph-line-styles');
+  lineStyles.setAttribute('role', 'group');
+  lineStyles.setAttribute('aria-label', 'Линия');
+  const lineButtons = STYLES.map(([style, label]) => {
+    const control = button(label, () => changeStyle({ style }));
+    const sample = node('span');
+    sample.style.borderTopStyle = style;
+    control.replaceChildren(sample);
+    labelButton(control, label);
+    lineStyles.append(control);
+    return { style, control };
+  });
   const ownFlags = node('div', 'plane-point-flags');
-  const graphFlag = (key: keyof PlaneGraphPointOptions, label: string) => {
-    const input = flag(ownFlags, label, (plane, options, enabled) => {
-      const id = pointGraph.value;
-      if (!planeGraphs(plane).some((graph) => graph.id === id)) return;
-      const previous = options.graphs && Object.hasOwn(options.graphs, id) ? options.graphs[id] : {};
-      const next = { ...previous, [key]: enabled ? (true as const) : undefined };
-      commitPlane(plane, withPointOptions(plane, { ...options, graphs: { ...options.graphs, [id]: next } }));
-    });
-    return { key, input };
-  };
-  const graphFlags = [
-    graphFlag('roots', 'Нули функции'),
-    graphFlag('yIntercept', 'Пересечение с осью Y'),
-    graphFlag('extrema', 'Экстремумы'),
-  ];
-  pointControls.append(ownFlags);
-  const planeFlags = node('div', 'plane-point-flags plane-point-shared');
+  const graphFlags = (
+    [
+      ['roots', 'Нули функции'],
+      ['yIntercept', 'Пересечение с осью Y'],
+      ['extrema', 'Экстремумы'],
+    ] as const
+  ).map(([key, label]) => ({ key, input: flag(ownFlags, label, (enabled) => changeGraphFlag(key, enabled)) }));
+  const settingsScroller = node('div', 'plane-graph-scroll');
+  const settingsContent = node('div', 'plane-graph-settings-content');
+  settingsContent.append(widthRow, colors, lineStyles, showHeading(), ownFlags);
+  settingsScroller.append(settingsContent);
+  settings.append(settingsScroller);
+  attachOverlayScroll(settingsScroller, { axis: 'y', host: settings });
+
+  const shared = node('section', 'plane-point-shared');
+  const planeFlags = node('div', 'plane-point-flags');
   const planeFlag = (key: 'intersections' | 'coordinates', label: string) =>
-    flag(planeFlags, label, (plane, options, enabled) => {
-      commitPlane(plane, withPointOptions(plane, { ...options, [key]: enabled ? true : undefined }));
+    flag(planeFlags, label, (enabled) => {
+      const plane = current();
+      if (plane)
+        commitPlane(plane, withPointOptions(plane, { ...plane.significantPoints, [key]: enabled ? true : undefined }));
     });
   const intersections = planeFlag('intersections', 'Пересечения графиков');
   const coordinates = planeFlag('coordinates', 'Показывать координаты точек');
-  pointControls.append(planeFlags);
-  const significantPoints = createSpoiler({
-    className: 'plane-point-settings',
-    summary: 'Значимые точки',
-    content: pointControls,
-    onToggle: () => requestAnimationFrame(position),
-  });
-  let shownPointGraphs: readonly Graph[] | undefined;
-  let shownOptionsKey = '';
+  shared.append(showHeading(), planeFlags);
   const variables = createPlaneParameterPanel(current, position, button);
-  panel.append(title, empty, list, variables.section, significantPoints);
+  const scroller = node('div', 'plane-graph-scroll');
+  const content = node('div', 'plane-graphs-content');
+  content.append(title, empty, list, shared, variables.section);
+  scroller.append(content);
+  panel.append(scroller);
+  attachOverlayScroll(scroller, { axis: 'y', host: panel });
   new ResizeObserver(position).observe(panel);
-  pointGraph.addEventListener('change', () => {
-    const plane = current();
-    if (plane) updatePointSettings(plane);
-  });
-
-  function flag(
-    parent: HTMLElement,
-    text: string,
-    change: (plane: CoordinatePlaneEl, options: PlanePointOptions, enabled: boolean) => void,
-  ): HTMLInputElement {
-    const label = node('label', 'plane-flag', text);
-    const input = node('input');
-    input.type = 'checkbox';
-    input.addEventListener('change', () => {
-      const plane = current();
-      if (plane) change(plane, plane.significantPoints ?? {}, input.checked);
-    });
-    label.prepend(input);
-    parent.append(label);
-    return input;
-  }
-
-  function updatePointSettings(plane: CoordinatePlaneEl): void {
-    const graphs = planeGraphs(plane);
-    significantPoints.hidden = !graphs.length || !!draft;
-    const options = plane.significantPoints;
-    const key =
-      shownPointGraphs === plane.graphs
-        ? shownOptionsKey
-        : JSON.stringify(graphs.map(({ id, latex, visible }) => [id, latex, visible]));
-    shownPointGraphs = plane.graphs;
-    if (key !== shownOptionsKey) {
-      const selected = pointGraph.value;
-      shownOptionsKey = key;
-      pointGraph.replaceChildren(
-        ...graphs.map((graph, index) => {
-          const name = 'График ' + (index + 1);
-          const suffix = graph.visible ? '' : ' (скрыт)';
-          const option = node('option', '', name + suffix);
-          option.value = graph.id;
-          void mathPicture(graph.latex, '#1f2329').promise.then(
-            ({ math }) => {
-              option.textContent = name + ' · ' + math + suffix;
-            },
-            () => {},
-          );
-          return option;
-        }),
-      );
-      if (graphs.some(({ id }) => id === selected)) pointGraph.value = selected;
-    }
-    const selected = pointGraph.value;
-    const flags = options?.graphs && Object.hasOwn(options.graphs, selected) ? options.graphs[selected] : undefined;
-    for (const { key, input } of graphFlags) input.checked = !!flags?.[key];
-    intersections.checked = !!options?.intersections;
-    coordinates.checked = !!options?.coordinates;
-  }
 
   function current(): CoordinatePlaneEl | undefined {
     if (!anchor || state.view !== 'board' || !canEdit() || state.project.id !== projectId || state.pageId !== pageId)
@@ -260,25 +276,15 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const bounds = wrap.getBoundingClientRect();
     const buttonBounds = anchor.getBoundingClientRect();
     const margin = 8;
+    const gap = 6;
     const keyboardTop =
       draft?.field && window.mathVirtualKeyboard.visible
         ? window.mathVirtualKeyboard.boundingRect.top - bounds.top
         : wrap.clientHeight;
     const available = Math.max(0, Math.min(wrap.clientHeight, keyboardTop));
-    const below = buttonBounds.bottom - bounds.top + 6;
-    const above = Math.min(buttonBounds.top - bounds.top - 6, available - margin);
+    const below = buttonBounds.bottom - bounds.top + gap;
+    const above = Math.min(buttonBounds.top - bounds.top - gap, available - margin);
     const spaceBelow = available - below - margin;
-    const preferredHeight = draft?.handwriting
-      ? 390
-      : draft
-        ? 230
-        : significantPoints.open
-          ? 380
-          : variables.section.open && !variables.section.hidden
-            ? 240
-            : 100;
-    const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
-    const space = Math.max(0, useBelow ? spaceBelow : above - margin);
     const planeLeft = (shownPlane.x - camera.x) * camera.zoom;
     const planeRight = planeLeft + shownPlane.w * camera.zoom;
     const rightLimit = wrap.clientWidth - margin;
@@ -287,30 +293,214 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const right = Math.min(rightLimit, Math.max(left + minWidth, planeRight));
     panel.style.left = px(left);
     panel.style.width = px(right - left);
+
+    const row = settingsId && rows.get(settingsId);
+    const beside = row && right + gap + SETTINGS_WIDTH <= rightLimit;
+    if (row) {
+      const parent = beside ? wrap : row.group;
+      if (settings.parentElement !== parent) {
+        parent.append(settings);
+        if (!beside) settings.removeAttribute('style');
+      }
+      settings.classList.toggle('plane-graph-settings-floating', !!beside);
+    }
+
+    const preferredHeight = Math.max(scroller.scrollHeight + 2, beside ? settingsScroller.scrollHeight + 2 : 0);
+    const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
+    const space = Math.max(0, useBelow ? spaceBelow : above - margin);
     panel.style.maxHeight = px(space);
-    panel.style.top = px(useBelow ? below : Math.max(margin, above - panel.offsetHeight));
+    const top = useBelow ? below : Math.max(margin, above - Math.min(space, preferredHeight));
+    panel.style.top = px(top);
+    if (beside) {
+      settings.style.left = px(right + gap);
+      settings.style.top = px(top);
+      settings.style.width = px(SETTINGS_WIDTH);
+      settings.style.maxHeight = px(Math.max(0, available - top - margin));
+    }
   }
 
-  function showFormula(target: HTMLElement, trigger: HTMLButtonElement, graph: Graph): void {
+  function keyboardLayout(): void {
+    keyboard.setAttribute('aria-pressed', String(window.mathVirtualKeyboard.visible));
+    position();
+  }
+
+  function updateShared(plane: CoordinatePlaneEl, previous: CoordinatePlaneEl | undefined): void {
+    const view = planePointViewport(plane, camera, wrap.clientWidth, wrap.clientHeight);
+    const options = plane.significantPoints;
+    const graphs = planeGraphs(plane);
+    const before = planeGraphs(previous);
+    const graphsChanged =
+      plane.graphs !== previous?.graphs &&
+      (graphs.length !== before.length ||
+        graphs.some(({ id, latex, visible }, index) => {
+          const graph = before[index];
+          return graph.id !== id || graph.latex !== latex || graph.visible !== visible;
+        }));
+    const rangeKey = Object.values(view).join('/');
+    if (
+      graphsChanged ||
+      plane.settings !== previous?.settings ||
+      plane.parameters !== previous?.parameters ||
+      rangeKey !== pointRangeKey
+    )
+      hasPoints = false;
+    pointRangeKey = rangeKey;
+    const visible = graphs.filter((graph) => graph.visible);
+    const hasPointSources =
+      (options?.intersections && visible.length > 1) ||
+      visible.some(({ id }) => options?.graphs && Object.hasOwn(options.graphs, id));
+    // Пока холст пересчитывает точки, сохраняем видимость переключателя, если остались источники точек.
+    hasPoints = hasPointSources && (planePointPresence(planePlaybackSnapshot(plane, pageId), view) ?? hasPoints);
+    const showIntersections = graphs.length >= 2;
+    intersections.parentElement!.toggleAttribute('hidden', !showIntersections);
+    coordinates.parentElement!.toggleAttribute('hidden', !hasPoints);
+    shared.toggleAttribute('hidden', !showIntersections && !hasPoints);
+    setToggleChecked(intersections, !!options?.intersections, false);
+    setToggleChecked(coordinates, !!options?.coordinates, false);
+  }
+
+  function activeSettings(plane: CoordinatePlaneEl): Graph | undefined {
+    if (!settingsId) return;
+    if (draft?.graph.id === settingsId && !draft.original) return draft.graph;
+    return planeGraphs(plane).find(({ id }) => id === settingsId);
+  }
+
+  function updateSettings(plane: CoordinatePlaneEl): void {
+    const graph = activeSettings(plane);
+    settings.hidden = !graph;
+    if (!graph) {
+      settingsId = undefined;
+      settingsGraph = settingsFlags = undefined;
+      return;
+    }
+    const flags = graph === draft?.graph && !draft.original ? draft.flags : graphFlagsFor(plane, graph.id);
+    if (settingsGraph === graph && settingsFlags === flags) return;
+    settingsGraph = graph;
+    settingsFlags = flags;
+    setWidth(graph.width);
+    widthValue.textContent = widthFormat.format(graph.width);
+    for (const { color, control } of swatches) {
+      const selected = graph.color.toLowerCase() === color;
+      control.classList.toggle('active', selected);
+      control.setAttribute('aria-pressed', String(selected));
+    }
+    for (const { style, control } of lineButtons) control.setAttribute('aria-pressed', String(graph.style === style));
+    for (const { key, input } of graphFlags) setToggleChecked(input, !!flags?.[key], false);
+  }
+
+  function graphFlagsFor(plane: CoordinatePlaneEl, id: string): PlaneGraphPointOptions | undefined {
+    const flags = plane.significantPoints?.graphs;
+    return flags && Object.hasOwn(flags, id) ? flags[id] : undefined;
+  }
+
+  function toggleSettings(id: string): void {
+    const plane = current();
+    if (!plane) return;
+    settingsId = settingsId === id ? undefined : id;
+    render();
+    if (!settings.hidden && settings.parentElement !== wrap) {
+      const top = settings.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (top + settings.offsetHeight > scroller.clientHeight)
+        scroller.scrollTop += Math.min(top - 8, top + settings.offsetHeight - scroller.clientHeight + 8);
+    }
+    if (!settings.hidden) settings.focus({ preventScroll: true });
+  }
+
+  function changeStyle(change: Partial<Pick<Graph, 'color' | 'style' | 'width'>>, first = true): void {
+    const plane = current();
+    const graph = plane && activeSettings(plane);
+    if (!plane || !graph || Object.entries(change).every(([key, value]) => graph[key as keyof Graph] === value)) return;
+    const next = { ...graph, ...change };
+    if (draft?.graph === graph && !draft.original) {
+      draft.graph = next;
+      render();
+      void validate(false);
+    } else {
+      const graphs = planeGraphs(plane).map((item) => (item === graph ? next : item));
+      commitPlane(plane, withPlaneGraphs(plane, graphs), first);
+    }
+  }
+
+  function changeGraphFlag(key: keyof PlaneGraphPointOptions, enabled: boolean): void {
+    const plane = current();
+    const graph = plane && activeSettings(plane);
+    if (!plane || !graph) return;
+    const change = { [key]: enabled ? (true as const) : undefined };
+    if (draft?.graph === graph && !draft.original) {
+      draft.flags = { ...draft.flags, ...change };
+      return;
+    }
+    const options = plane.significantPoints;
+    const flags = { ...graphFlagsFor(plane, graph.id), ...change };
+    commitPlane(plane, withPointOptions(plane, { ...options, graphs: { ...options?.graphs, [graph.id]: flags } }));
+  }
+
+  function showFormula(row: Row, graph: Graph): void {
     const color = getComputedStyle(panel).color;
     const rgb = color
       .match(/\d+/g)
       ?.slice(0, 3)
       .map((n) => Number(n).toString(16).padStart(2, '0'))
       .join('');
-    target.textContent = '…';
-    const picture = mathPicture(graph.latex, rgb ? '#' + rgb : '#1f2329');
-    void picture.promise.then(
+    row.image.textContent = '…';
+    row.formula.setAttribute('aria-label', 'Изменить формулу');
+    void mathPicture(graph.latex, rgb ? '#' + rgb : '#1f2329').promise.then(
       ({ image, math }) => {
+        if (row.graph?.latex !== graph.latex) return;
         const thumbnail = image.cloneNode() as HTMLImageElement;
         thumbnail.alt = '';
-        trigger.setAttribute('aria-label', 'Изменить формулу «' + math + '»');
-        target.replaceChildren(thumbnail);
+        labelButton(row.formula, 'Изменить формулу «' + math + '»');
+        row.image.replaceChildren(thumbnail);
       },
       () => {
-        target.textContent = 'Формула недоступна';
+        if (row.graph?.latex === graph.latex) row.image.textContent = 'Формула недоступна';
       },
     );
+  }
+
+  function createRow(id: string): Row {
+    const group = node('div', 'plane-graph-group');
+    const row = node('div', 'plane-graph-row');
+    row.dataset.graphId = id;
+    const formula = button('Изменить формулу', () => {
+      const plane = current();
+      const graph = planeGraphs(plane).find((item) => item.id === id);
+      if (graph) void startDraft(graph);
+    });
+    formula.classList.add('plane-graph-formula');
+    const image = node('span', 'plane-graph-math');
+    formula.replaceChildren(image);
+    const remove = button(
+      'Удалить график',
+      () => {
+        const plane = current();
+        if (!plane) return;
+        if (draft?.graph.id === id && !draft.original) {
+          finishDraft();
+          add.focus({ preventScroll: true });
+        } else void removeGraph(plane.id, id);
+      },
+      ICONS.zoomOut,
+    );
+    remove.classList.add('plane-graph-remove');
+    const visibility = button(
+      'Скрыть график',
+      () => {
+        const plane = current();
+        if (!plane) return;
+        const next = planeGraphs(plane).map((item) => (item.id === id ? { ...item, visible: !item.visible } : item));
+        commit(plane, next);
+      },
+      ICONS.eye,
+    );
+    visibility.classList.add('plane-graph-visibility');
+    const options = button('Параметры', () => toggleSettings(id), ICONS.settings);
+    options.classList.add('plane-graph-options');
+    options.setAttribute('aria-controls', settings.id);
+    options.setAttribute('aria-haspopup', 'dialog');
+    row.append(remove, formula, visibility, options);
+    group.append(row);
+    return { group, row, formula, image, visibility, settings: options };
   }
 
   function render(): void {
@@ -319,66 +509,61 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
       close(false);
       return;
     }
-    const changed = shownPlane !== plane;
+    const previous = shownPlane;
+    const changed = previous !== plane;
     shownPlane = plane;
-    const graphs = plane.graphs;
-    if (shown !== graphs || !list.dataset.ready) {
-      shown = graphs;
-      list.dataset.ready = 'true';
-      for (const row of list.querySelectorAll('.plane-graph-row')) row.remove();
-      for (const [index, graph] of (graphs ?? []).entries()) {
-        const row = node('div', 'plane-graph-row');
-        row.dataset.graphId = graph.id;
-        row.style.order = String(index * 2);
-        const remove = button('Удалить график', () => void removeGraph(plane.id, graph.id), ICONS.zoomOut);
-        remove.classList.add('plane-graph-remove');
-        const formula = button('Изменить формулу', () => {
-          if (draft?.original?.id === graph.id) finishDraft();
-          else void startDraft(graph);
-        });
-        formula.classList.add('plane-graph-formula');
-        formula.setAttribute('aria-expanded', String(draft?.original?.id === graph.id));
-        formula.style.setProperty('--graph-line-color', graph.color);
-        formula.style.setProperty('--graph-line-style', graph.style);
-        const image = node('span', 'plane-graph-math');
-        formula.setAttribute('aria-label', 'Изменить формулу');
-        showFormula(image, formula, graph);
-        formula.replaceChildren(image);
-        const visibility = button(
-          graph.visible ? 'Скрыть график' : 'Показать график',
-          () => {
-            const latest = current();
-            if (!latest) return;
-            const next = planeGraphs(latest).map((item) =>
-              item.id === graph.id ? { ...item, visible: !item.visible } : item,
-            );
-            commit(latest, next);
-            Array.from(list.children)
-              .find((item) => (item as HTMLElement).dataset.graphId === graph.id)
-              ?.querySelector<HTMLButtonElement>('.plane-graph-visibility')
-              ?.focus({ preventScroll: true });
-          },
-          graph.visible ? ICONS.eye : ICONS.eyeOff,
-        );
-        visibility.classList.add('plane-graph-visibility');
-        row.classList.toggle('plane-graph-hidden', !graph.visible);
-        row.append(remove, formula, visibility);
-        list.append(row);
-      }
+    const graphs = planeGraphs(plane);
+    if (draft?.original && !graphs.some(({ id }) => id === draft?.original?.id)) {
+      finishDraft();
+      return;
     }
-    editor.style.order = String((graphs?.length ?? 0) * 2);
-    for (const row of list.querySelectorAll<HTMLElement>('.plane-graph-row')) {
-      const expanded = row.dataset.graphId === draft?.original?.id;
-      row.querySelector('.plane-graph-formula')?.setAttribute('aria-expanded', String(expanded));
-      if (expanded) editor.style.order = String(Number(row.style.order) + 1);
+    if (changed || shownDraftGraph !== draft?.graph || shownSettingsId !== settingsId) {
+      updateSettings(plane);
+      renderRows(graphs);
+      shownDraftGraph = draft?.graph;
+      shownSettingsId = settingsId;
     }
-    empty.hidden = !!graphs?.length || !!draft;
-    add.disabled = (graphs?.length ?? 0) >= GRAPH_LIMITS.count;
-    add.title = add.disabled ? 'До ' + GRAPH_LIMITS.count + ' графиков в одной плоскости' : 'Добавить график';
-    updatePointSettings(plane);
+    updateShared(plane, previous);
     variables.update(plane);
     position();
     if (changed && draft?.field) void validate(false);
+  }
+
+  function renderRows(graphs: readonly Graph[]): void {
+    const entries = draft && !draft.original ? [...graphs, draft.graph] : graphs;
+    for (const [id, row] of rows) {
+      if (entries.some((graph) => graph.id === id)) continue;
+      row.group.remove();
+      rows.delete(id);
+    }
+    let sibling = list.firstElementChild;
+    for (const graph of entries) {
+      const row = rows.get(graph.id) ?? createRow(graph.id);
+      rows.set(graph.id, row);
+      const editing = draft?.graph.id === graph.id;
+      if (row.group !== sibling) list.insertBefore(row.group, sibling);
+      sibling = row.group.nextElementSibling;
+      row.formula.hidden = row.visibility.hidden = editing;
+      row.settings.setAttribute('aria-expanded', String(settingsId === graph.id));
+      row.row.classList.toggle('plane-graph-hidden', !graph.visible);
+      row.row.style.setProperty('--graph-line-color', graph.color);
+      row.row.style.setProperty('--graph-line-style', graph.style);
+      if (row.graph?.visible !== graph.visible) {
+        labelButton(row.visibility, graph.visible ? 'Скрыть график' : 'Показать график');
+        row.visibility.innerHTML = graph.visible ? ICONS.eye : ICONS.eyeOff;
+      }
+      const previous = row.graph;
+      row.graph = graph;
+      if (graph.latex && previous?.latex !== graph.latex) showFormula(row, graph);
+      if (editing && fieldSlot.parentElement !== row.row) {
+        row.row.insertBefore(fieldSlot, row.visibility);
+        row.row.insertBefore(keyboard, row.settings);
+        row.row.after(editor);
+      }
+    }
+    empty.hidden = !!entries.length;
+    add.disabled = graphs.length >= GRAPH_LIMITS.count;
+    add.title = add.disabled ? 'До ' + GRAPH_LIMITS.count + ' графиков в одной плоскости' : 'Добавить график';
   }
 
   function commit(plane: CoordinatePlaneEl, graphs: Graph[]): void {
@@ -386,7 +571,8 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
   }
 
   async function removeGraph(planeId: string, graphId: string): Promise<void> {
-    if (draft?.original?.id === graphId) finishDraft();
+    if (draft?.graph.id === graphId) finishDraft();
+    if (settingsId === graphId) settingsId = undefined;
     add.focus({ preventScroll: true });
     try {
       let plane = current();
@@ -395,7 +581,6 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
         const names = await graphParameterNames(graphs);
         const latest = current();
         if (latest?.id === planeId && latest.graphs === plane.graphs) {
-          if (draft?.original?.id === graphId) finishDraft();
           commitPlane(latest, withPlaneParameters(withPlaneGraphs(latest, graphs), names));
           return;
         }
@@ -406,8 +591,8 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     }
   }
 
-  function commitPlane(plane: CoordinatePlaneEl, replacement: CoordinatePlaneEl): void {
-    pushHistory(state.board.elements);
+  function commitPlane(plane: CoordinatePlaneEl, replacement: CoordinatePlaneEl, record = true): void {
+    if (record) pushHistory(state.board.elements);
     replaceElements(
       state.board.elements.map((el) => (el === plane ? replacement : el)),
       plane.id,
@@ -428,22 +613,19 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     clearTimeout(timer);
     save.disabled = true;
     const value = field.getValue('latex');
+    fieldHint.hidden = !!value.trim();
     const unchanged = value === active.initialValue ? active.original : undefined;
     const recognized = value === active.recognizedFieldValue ? active.recognizedLatex : undefined;
     const latex = unchanged?.latex ?? canonicalMathLatex(recognized ?? value);
     if (!latex.trim() || field.errors.length || /\\placeholder\b/.test(latex)) {
       setPlaneGraphPreview();
-      report(latex.trim() ? 'Проверьте запись формулы' : 'Введите выражение от x', !!latex.trim());
-      return;
-    }
-    if (!width.validity.valid || !Number.isFinite(width.valueAsNumber)) {
-      setPlaneGraphPreview();
-      report('Укажите толщину от 0,5 до 12', true);
+      if (latex.trim()) report('Проверьте запись формулы', true);
+      else report();
       return;
     }
     const result = await graphExpressionResource(latex).promise;
     if (active !== draft || revision !== active.revision) return;
-    let plane = current();
+    const plane = current();
     if (!plane) return;
     if (!('function' in result)) {
       setPlaneGraphPreview();
@@ -452,14 +634,7 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     }
     const before = planeGraphs(plane);
     const original = before.find((item) => item.id === active.graph.id);
-    if (
-      active.original &&
-      (!original ||
-        active.original.latex !== original.latex ||
-        active.original.color !== original.color ||
-        active.original.width !== original.width ||
-        active.original.style !== original.style)
-    ) {
+    if (active.original && (!original || active.original.latex !== original.latex)) {
       setPlaneGraphPreview();
       report('График изменился. Откройте формулу снова', true);
       return;
@@ -468,16 +643,8 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
       report('Достигнут предел графиков в этой плоскости', true);
       return;
     }
-    const graph = {
-      ...active.graph,
-      latex,
-      color: color.value,
-      width: width.valueAsNumber,
-      style: style.value as Graph['style'],
-    };
-    const next = original
-      ? before.map((item) => (item === original ? { ...graph, visible: item.visible } : item))
-      : [...before, graph];
+    const graph = { ...(original ?? active.graph), latex };
+    const next = original ? before.map((item) => (item === original ? graph : item)) : [...before, graph];
     let names: string[];
     try {
       names = await graphParameterNames(next);
@@ -488,33 +655,41 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const latest = current();
     if (active !== draft || revision !== active.revision || latest?.id !== plane.id || latest.graphs !== plane.graphs)
       return;
-    plane = latest;
     if (names.length > PARAMETER_LIMITS.count) {
       setPlaneGraphPreview();
       report('В одной плоскости доступно до ' + PARAMETER_LIMITS.count + ' переменных', true);
       return;
     }
     if (saving) {
-      finishDraft();
-      if (
-        !original ||
-        original.latex !== graph.latex ||
-        original.color !== graph.color ||
-        original.width !== graph.width ||
-        original.style !== graph.style
-      )
-        commitPlane(plane, withPlaneParameters(withPlaneGraphs(plane, next), names));
+      const keepSettings = settingsId === graph.id;
+      finishDraft(false);
+      if (keepSettings) settingsId = graph.id;
+      if (!original || original.latex !== graph.latex) {
+        let replacement = withPlaneParameters(withPlaneGraphs(latest, next), names);
+        if (active.flags) {
+          const options = replacement.significantPoints;
+          replacement = withPointOptions(replacement, {
+            ...options,
+            graphs: { ...options?.graphs, [graph.id]: active.flags },
+          });
+        }
+        commitPlane(latest, replacement);
+      } else render();
       add.focus({ preventScroll: true });
       return;
     }
     report();
     save.disabled = false;
+    if (original?.latex === graph.latex) {
+      setPlaneGraphPreview();
+      return;
+    }
     const preview = original ? before.map((item) => (item === original ? { ...graph, visible: true } : item)) : next;
     const { significantPoints: _options, ...previewPlane } = withPlaneParameters(
-      withPlaneGraphs(plane, preview),
+      withPlaneGraphs(latest, preview),
       names,
     );
-    setPlaneGraphPreview(plane, previewPlane);
+    setPlaneGraphPreview(latest, previewPlane);
   }
 
   function changeMode(mode: string): void {
@@ -524,24 +699,20 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const handwriting = mode === 'handwriting';
     if (handwriting === !!active.handwriting) return;
     if (handwriting) {
-      active.keyboardValue = field.getValue('latex');
+      const before = field.getValue('latex');
+      const beforeRecognition = before === active.recognizedFieldValue ? active.recognizedLatex : undefined;
+      let padValue: string | undefined;
       field.blur();
       window.mathVirtualKeyboard.hide();
       active.handwriting = createHandwritingPad({
         onExpression(latex) {
           if (draft !== active) return;
-          field.value = latex;
-          active.recognizedLatex = latex;
+          if (!latex && (padValue === undefined || field.getValue('latex') !== padValue)) return;
+          field.value = latex || before;
+          active.recognizedLatex = latex || beforeRecognition;
           active.recognizedFieldValue = field.getValue('latex');
-          entry.hidden = styles.hidden = !latex;
-          if (latex) void validate(false);
-          else {
-            active.revision++;
-            clearTimeout(timer);
-            save.disabled = true;
-            setPlaneGraphPreview();
-            report();
-          }
+          padValue = latex ? active.recognizedFieldValue : undefined;
+          void validate(false);
         },
         onCancel() {
           modes.setValue('keyboard');
@@ -549,63 +720,57 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
         },
         onLayout: position,
       });
-      field.value = '';
       inkSlot.replaceChildren(active.handwriting.el);
       inkSlot.hidden = false;
-      entry.hidden = styles.hidden = true;
-      active.revision++;
-      clearTimeout(timer);
-      save.disabled = true;
-      setPlaneGraphPreview();
-      report();
     } else {
       active.handwriting?.dispose();
       active.handwriting = undefined;
-      active.recognizedLatex = active.recognizedFieldValue = undefined;
       inkSlot.hidden = true;
       inkSlot.replaceChildren();
-      entry.hidden = styles.hidden = false;
-      field.value = active.keyboardValue ?? '';
-      void validate(false);
-      requestAnimationFrame(() => {
-        if (draft === active && !active.handwriting) field.focus();
-      });
+      field.focus();
     }
     position();
   }
 
-  function finishDraft(): void {
+  function finishDraft(refresh = true): void {
     if (!draft) return;
     clearTimeout(timer);
     draft.handwriting?.dispose();
     if (draft.field) {
-      window.mathVirtualKeyboard.removeEventListener('geometrychange', position);
+      window.mathVirtualKeyboard.removeEventListener('geometrychange', keyboardLayout);
       window.mathVirtualKeyboard.hide();
+      keyboard.setAttribute('aria-pressed', 'false');
     }
+    if (settingsId === draft.graph.id && !draft.original) settingsId = undefined;
     draft = undefined;
-    editor.hidden = true;
+    editor.remove();
+    keyboard.remove();
+    fieldSlot.remove();
+    fieldSlot.replaceChildren();
     inkSlot.hidden = true;
     inkSlot.replaceChildren();
-    fieldSlot.replaceChildren();
     setPlaneGraphPreview();
-    if (anchor) render();
+    if (anchor && refresh) render();
   }
 
-  async function startDraft(original?: Graph): Promise<void> {
+  async function startDraft(original?: Graph, automatic = false): Promise<void> {
     const plane = current();
     if (!plane) return;
-    finishDraft();
+    if (!original && draft && !draft.original) {
+      draft.automatic = false;
+      if (draft.field) {
+        draft.field.focus();
+        if (matchMedia('(pointer: coarse)').matches && !draft.handwriting) window.mathVirtualKeyboard.show();
+      }
+      return;
+    }
+    finishDraft(false);
     const graph = original ?? newPlaneGraph(uid(), planeGraphs(plane).length);
-    const active: Draft = { original, graph, revision: 0 };
+    const active: Draft = { original, graph, automatic, revision: 0 };
     draft = active;
     modes.el.hidden = true;
     modes.setValue('keyboard', { instant: true });
-    entry.hidden = styles.hidden = false;
-    color.value = graph.color;
-    width.value = String(graph.width);
-    style.value = graph.style;
     keyboard.disabled = save.disabled = true;
-    editor.hidden = false;
     report('Загрузка редактора…');
     render();
     try {
@@ -613,21 +778,25 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
       if (draft !== active || !current()) return;
       const field = new Mathfield();
       configureMathfield(field, 'Формула графика');
+      field.setAttribute('aria-placeholder', FORMULA_HINT);
       field.value = graph.latex;
       active.field = field;
-      fieldSlot.append(field);
+      fieldSlot.append(field, fieldHint);
+      fieldHint.hidden = !!graph.latex.trim();
       modes.el.hidden = !!original;
       active.initialValue = field.getValue('latex');
       field.addEventListener('input', () => {
+        fieldHint.hidden = !!field.getValue('latex').trim();
         active.revision++;
         clearTimeout(timer);
         save.disabled = true;
         timer = setTimeout(() => void validate(false), 140);
       });
-      window.mathVirtualKeyboard.addEventListener('geometrychange', position);
+      window.mathVirtualKeyboard.addEventListener('geometrychange', keyboardLayout);
       keyboard.disabled = false;
-      field.focus();
-      if (matchMedia('(pointer: coarse)').matches) window.mathVirtualKeyboard.show();
+      const touch = matchMedia('(pointer: coarse)').matches;
+      if (!automatic || !touch) field.focus();
+      if (touch && !automatic) window.mathVirtualKeyboard.show();
       void validate(false);
     } catch {
       if (draft === active) report('Клавиатурный редактор недоступен', true);
@@ -639,6 +808,9 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const trigger = anchor;
     anchor = undefined;
     finishDraft();
+    settingsId = shownPlane = undefined;
+    settings.hidden = true;
+    if (settings.parentElement !== wrap) wrap.append(settings);
     trigger.setAttribute('aria-expanded', 'false');
     panel.inert = true;
     releaseMenu(MENU);
@@ -658,18 +830,37 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     projectId = state.project.id;
     claimMenu(MENU, () => close(false));
     panel.inert = false;
+    list.replaceChildren();
+    rows.clear();
     trigger.setAttribute('aria-expanded', 'true');
-    delete list.dataset.ready;
-    render();
-    openMenu(panel, { from: trigger, place: position, onSettled: position });
-    add.focus({ preventScroll: true });
+    const plane = current();
+    if (!plane) {
+      close(false);
+      return;
+    }
+    if (!planeGraphs(plane).length) void startDraft(undefined, true);
+    else render();
+    openMenu(panel, {
+      from: trigger,
+      place: position,
+      onSettled: position,
+      items: () => [title, empty, list, shared, variables.section].filter((item) => !item.hidden),
+    });
+    if (!draft?.field) add.focus({ preventScroll: true });
   }
 
   document.addEventListener(
     'pointerdown',
     (event) => {
       const target = event.target;
-      if (!anchor || !(target instanceof Element) || panel.contains(target) || anchor.contains(target)) return;
+      if (
+        !anchor ||
+        !(target instanceof Element) ||
+        panel.contains(target) ||
+        settings.contains(target) ||
+        anchor.contains(target)
+      )
+        return;
       const plane = current();
       if (plane && target.closest<HTMLElement>('.plane-controls [data-plane-id]')?.dataset.planeId === plane.id) return;
       if (plane && target === canvas) {
@@ -688,28 +879,48 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     },
     { capture: true },
   );
-  panel.addEventListener(
+
+  function keydown(event: KeyboardEvent): void {
+    if (event.isComposing || draft?.field?.mode === 'latex') return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (draft?.field && window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide();
+      else if (settingsId) {
+        const trigger = rows.get(settingsId)?.settings;
+        settingsId = undefined;
+        render();
+        trigger?.focus({ preventScroll: true });
+      } else if (draft && !(draft.automatic && !draft.handwriting && !draft.field?.getValue('latex').trim())) {
+        finishDraft();
+        add.focus({ preventScroll: true });
+      } else close(true);
+    } else if (event.key === 'Enter' && draft?.field && event.composedPath().includes(draft.field)) {
+      event.preventDefault();
+      event.stopPropagation();
+      void validate(true);
+    }
+  }
+
+  panel.addEventListener('keydown', keydown, { capture: true });
+  document.addEventListener(
     'keydown',
     (event) => {
-      if (event.isComposing || draft?.field?.mode === 'latex') return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        if (draft?.field && window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide();
-        else if (draft) {
-          finishDraft();
-          add.focus({ preventScroll: true });
-        } else close(true);
-      } else if (event.key === 'Enter' && draft?.field && event.composedPath().includes(draft.field)) {
-        event.preventDefault();
-        event.stopPropagation();
-        void validate(true);
-      }
+      if (!anchor || event.key !== 'Escape' || !(event.target instanceof Node)) return;
+      if (!panel.contains(event.target) && !settings.contains(event.target)) keydown(event);
     },
     { capture: true },
   );
-  for (const name of ['keydown', 'copy', 'cut', 'paste', 'contextmenu']) {
-    panel.addEventListener(name, (event) => event.stopPropagation());
+  settings.addEventListener(
+    'keydown',
+    (event) => {
+      if (settings.parentElement === wrap) keydown(event);
+    },
+    { capture: true },
+  );
+  for (const surface of [panel, settings]) {
+    for (const name of ['keydown', 'copy', 'cut', 'paste', 'contextmenu'])
+      surface.addEventListener(name, (event) => event.stopPropagation());
   }
 
   return {

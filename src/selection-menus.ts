@@ -20,6 +20,7 @@ import type {
   ToolbarPos,
 } from './types';
 import { createValueCounter } from './value-counter';
+import { buildDropSlider } from './width-slider';
 import { createTabPill, type TabPill } from './tab-pill';
 import { closeMenu, menuShown, openMenu, settleMenu } from './menu-motion';
 import {
@@ -101,7 +102,7 @@ import { copyBoardLink, currentBoardLink } from './link-view-ui';
 import { attachSelection, selectionAttachBlock } from './chat-attach';
 import { chatAvailable, chatCanWrite, openChat } from './collab-chat';
 import { isTeacher } from './task-overlay';
-import { ALIGN_ICONS, FONT_ICON, ICONS, OPACITY_ICON, SLIDER_TRACK_ICON, VALIGN_ICONS, WIDTH_ICON, svg } from './icons';
+import { ALIGN_ICONS, FONT_ICON, ICONS, OPACITY_ICON, VALIGN_ICONS, WIDTH_ICON, svg } from './icons';
 
 export interface ToolDropOptions {
   activate?: boolean;
@@ -1623,7 +1624,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       val.className = 'ctx-range-val';
       const counter = createValueCounter(val, formatWidth, 0.05, state.style.width);
       const show = (v: number) => counter.set(v);
-      buildDropSlider(sliderHost, state.style.width, (v, first) => {
+      buildDropSlider(sliderHost, state.style.width, WIDTH_MIN, WIDTH_MAX, (v, first) => {
         show(v);
         chooseWidth(v, first);
       });
@@ -1878,50 +1879,6 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     scroll.append(mine, allSection);
     p.appendChild(scroll);
     renderCustomSwatches();
-  }
-
-  // ----- Кастомный слайдер толщины «капля» -----
-
-  /** Слайдер формы капли: слева узко, справа широко; ручка растёт с толщиной. first — начало протягивания. */
-  function buildDropSlider(host: HTMLElement, initial: number, onChange: (v: number, first: boolean) => void): void {
-    host.textContent = '';
-    let value = Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, initial));
-    let first = true;
-    const track = document.createElement('div');
-    track.className = 'qs-track';
-    track.innerHTML = SLIDER_TRACK_ICON;
-    const thumb = document.createElement('div');
-    thumb.className = 'qs-thumb';
-    host.append(track, thumb);
-    const apply = (emit: boolean) => {
-      const frac = (value - WIDTH_MIN) / (WIDTH_MAX - WIDTH_MIN);
-      const d = 10 + frac * 14;
-      thumb.style.width = `${d}px`;
-      thumb.style.height = `${d}px`;
-      // центр ручки ходит от 5px (радиус при минимуме) до «ширина − 12px» (радиус при максимуме):
-      // ручка не вылезает за края, а на минимуме закрывает тонкий хвост дорожки
-      thumb.style.left = `calc(5px + (100% - 17px) * ${frac.toFixed(4)} - ${d / 2}px)`;
-      if (emit) {
-        onChange(Math.round(value * 2) / 2, first);
-        first = false;
-      }
-    };
-    const pointToValue = (e: PointerEvent) => {
-      const r = track.getBoundingClientRect();
-      // центр ручки ходит от 5px до «ширина − 12px» (см. apply)
-      const frac = Math.max(0, Math.min(1, (e.clientX - r.left - 5) / Math.max(1, r.width - 17)));
-      value = WIDTH_MIN + frac * (WIDTH_MAX - WIDTH_MIN);
-      apply(true);
-    };
-    track.addEventListener('pointerdown', (e) => {
-      track.setPointerCapture(e.pointerId);
-      first = true;
-      pointToValue(e);
-    });
-    track.addEventListener('pointermove', (e) => {
-      if (e.buttons > 0) pointToValue(e);
-    });
-    apply(false);
   }
 
   // ----- Ползунки прозрачности и скругления -----

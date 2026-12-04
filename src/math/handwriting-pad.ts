@@ -1,8 +1,12 @@
+import { distToSeg } from '../geom';
+import { ICONS, TOOL_ICONS } from '../icons';
 import type { Pt } from '../types';
 import { MAX_MATH_POINTS, MAX_MATH_STROKES } from './data';
 import type { ModelStatus } from './local-model';
 import { createMathModelPrompt } from './model-prompt';
 import { createMathRecognition } from './recognition';
+
+const HISTORY_LIMIT = 32;
 
 export function createHandwritingPad(options: {
   onExpression: (latex: string) => void;
@@ -11,6 +15,8 @@ export function createHandwritingPad(options: {
 }) {
   const el = document.createElement('div');
   el.className = 'plane-graph-handwriting';
+  const surface = document.createElement('div');
+  surface.className = 'plane-graph-ink-surface';
   const canvas = document.createElement('canvas');
   canvas.width = 600;
   canvas.height = 240;
@@ -19,22 +25,55 @@ export function createHandwritingPad(options: {
   const status = document.createElement('p');
   status.className = 'plane-graph-status';
   status.setAttribute('role', 'status');
+  const footer = document.createElement('div');
+  footer.className = 'plane-graph-ink-footer';
   const toolbar = document.createElement('div');
-  toolbar.className = 'plane-graph-ink-footer';
-  const clear = document.createElement('button');
-  clear.type = 'button';
-  clear.className = 'plane-menu-button';
-  clear.textContent = 'Очистить';
-  toolbar.append(status, clear);
+  toolbar.className = 'plane-graph-ink-tools';
+  toolbar.setAttribute('role', 'group');
+  toolbar.setAttribute('aria-label', 'Инструменты рукописного ввода');
 
+  function control(label: string, icon: string, action: () => void) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'plane-graph-icon';
+    button.innerHTML = icon;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.addEventListener('click', action);
+    toolbar.append(button);
+    return button;
+  }
+
+  type Ink = Pt[][];
+  const previous: Ink[] = [];
+  const following: Ink[] = [];
+  let strokes: Ink = [];
+  let gesture: { pointer: number; before: Ink; last: Pt; stroke?: Pt[] } | undefined;
+  let tool: 'pen' | 'eraser' = 'pen';
   let model: typeof import('./local-model') | undefined;
   let disconnect: (() => void) | undefined;
   let modelStatus: ModelStatus = { phase: 'checking' };
   let disposed = false;
   let requestedDownload = false;
-  let pointer: number | undefined;
-  let strokes: Pt[][] = [];
-  let pointCount = 0;
+  const pen = control('Карандаш', ICONS.pen, () => chooseTool('pen'));
+  const eraser = control('Ластик', TOOL_ICONS.eraser, () => chooseTool('eraser'));
+  const undo = control('Отменить действие', ICONS.undo, () => restore(previous, following));
+  const redo = control('Повторить действие', ICONS.redo, () => restore(following, previous));
+  const clear = control('Очистить', ICONS.trash, () => {
+    if (gesture || !strokes.length) return;
+    remember(strokes);
+    strokes = [];
+    done();
+  });
+
+  function chooseTool(next: typeof tool) {
+    if (gesture) return;
+    tool = next;
+    pen.setAttribute('aria-pressed', String(tool === 'pen'));
+    eraser.setAttribute('aria-pressed', String(tool === 'eraser'));
+    canvas.classList.toggle('plane-graph-ink-eraser', tool === 'eraser');
+  }
+
   const prompt = createMathModelPrompt({
     download: () => {
       requestedDownload = true;
@@ -46,7 +85,9 @@ export function createHandwritingPad(options: {
       options.onCancel();
     },
   });
-  el.append(prompt.setup, canvas, toolbar);
+  footer.append(status, toolbar);
+  surface.append(canvas, footer);
+  el.append(prompt.setup, surface);
 
   function report(message: string) {
     status.textContent = message;
@@ -60,7 +101,7 @@ export function createHandwritingPad(options: {
     (preview) => {
       if (preview.status === 'ready') {
         options.onExpression(preview.value);
-        report('Распознано. Выражение можно исправить ниже.');
+        report('Формула подставлена в поле ввода.');
       } else if (preview.status === 'pending') report('Распознаём формулу…');
       else if (preview.status === 'error') report('Не удалось распознать формулу. Очистите поле или добавьте штрихи.');
       else if (preview.status === 'none') report('Формула не распознана. Добавьте штрихи или начните заново.');
@@ -71,14 +112,12 @@ export function createHandwritingPad(options: {
   function syncModel(next: ModelStatus) {
     modelStatus = next;
     prompt.sync(next, true);
-    canvas.hidden = clear.hidden = next.phase !== 'ready';
-    const waiting = next.phase === 'checking' || next.phase === 'stored' || next.phase === 'removing';
+    surface.hidden = next.phase !== 'ready';
     if (next.phase === 'ready') {
-      // После повторного запуска модели сохранённые в этой ПП штрихи можно распознать снова.
-      if (pointer === undefined) recognition.schedule(strokes);
+      if (!gesture) recognition.schedule(strokes);
     } else {
       recognition.cancel();
-      report(waiting ? 'Проверяем модель распознавания…' : '');
+      options.onLayout();
     }
     if (next.phase === 'stored') void model?.prepareModel(false).catch(() => {});
   }
@@ -91,7 +130,15 @@ export function createHandwritingPad(options: {
       void module.inspectModelStorage();
     },
     () => {
-      if (!disposed) report('Не удалось загрузить распознавание формул.');
+      if (!disposed) {
+        surface.hidden = true;
+        const error = document.createElement('p');
+        error.className = 'plane-graph-status plane-graph-error';
+        error.setAttribute('role', 'status');
+        error.textContent = 'Не удалось загрузить распознавание формул.';
+        el.replaceChildren(error);
+        options.onLayout();
+      }
     },
   );
 
@@ -112,7 +159,30 @@ export function createHandwritingPad(options: {
         context.stroke();
       }
     }
-    clear.disabled = !strokes.length;
+    undo.disabled = !previous.length || !!gesture;
+    redo.disabled = !following.length || !!gesture;
+    clear.disabled = !strokes.length || !!gesture;
+  }
+
+  function remember(before: Ink) {
+    previous.push(before);
+    if (previous.length > HISTORY_LIMIT) previous.shift();
+    following.length = 0;
+  }
+
+  function done() {
+    redraw();
+    if (!strokes.length) options.onExpression('');
+    if (modelStatus.phase === 'ready') recognition.schedule(strokes);
+  }
+
+  function restore(from: Ink[], to: Ink[]) {
+    if (gesture) return;
+    const next = from.pop();
+    if (!next) return;
+    to.push(strokes);
+    strokes = next;
+    done();
   }
 
   function point(event: PointerEvent): Pt {
@@ -124,47 +194,64 @@ export function createHandwritingPad(options: {
     };
   }
 
+  let pointCount = 0;
+  function erase(from: Pt, to: Pt) {
+    const radius = (8 * canvas.width) / Math.max(1, canvas.clientWidth) + context.lineWidth / 2;
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / radius));
+    const remaining = strokes.filter(
+      (stroke) =>
+        !stroke.some((p, index) => {
+          const prior = stroke[Math.max(0, index - 1)];
+          for (let step = 1; step <= steps; step++) {
+            const x = from.x + ((to.x - from.x) * step) / steps;
+            const y = from.y + ((to.y - from.y) * step) / steps;
+            if (distToSeg(x, y, prior.x, prior.y, p.x, p.y) <= radius) return true;
+          }
+          return false;
+        }),
+    );
+    if (remaining.length !== strokes.length) strokes = remaining;
+  }
+
   canvas.addEventListener('pointerdown', (event) => {
-    if (pointer !== undefined || event.button !== 0 || modelStatus.phase !== 'ready') return;
-    if (pointCount >= MAX_MATH_POINTS || strokes.length >= MAX_MATH_STROKES) return;
+    if (gesture || event.button !== 0 || modelStatus.phase !== 'ready') return;
+    pointCount = strokes.reduce((count, stroke) => count + stroke.length, 0);
+    if (tool === 'pen' && (pointCount >= MAX_MATH_POINTS || strokes.length >= MAX_MATH_STROKES)) return;
     event.preventDefault();
     recognition.cancel();
-    options.onExpression('');
-    pointer = event.pointerId;
-    canvas.setPointerCapture(pointer);
-    strokes.push([point(event)]);
-    pointCount++;
-    report('');
+    const next = point(event);
+    gesture = { pointer: event.pointerId, before: strokes, last: next };
+    canvas.setPointerCapture(event.pointerId);
+    if (tool === 'pen') {
+      gesture.stroke = [next];
+      strokes = [...strokes, gesture.stroke];
+      pointCount++;
+    } else erase(next, next);
     redraw();
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (event.pointerId !== pointer || pointCount >= MAX_MATH_POINTS) return;
-    const stroke = strokes.at(-1)!;
+    if (event.pointerId !== gesture?.pointer) return;
     const next = point(event);
-    const last = stroke.at(-1)!;
-    if (Math.hypot(next.x - last.x, next.y - last.y) < 1.5) return;
-    stroke.push(next);
-    pointCount++;
+    if (gesture.stroke) {
+      if (pointCount >= MAX_MATH_POINTS || Math.hypot(next.x - gesture.last.x, next.y - gesture.last.y) < 1.5) return;
+      gesture.stroke.push(next);
+      pointCount++;
+    } else erase(gesture.last, next);
+    gesture.last = next;
     redraw();
   });
   function end(event: PointerEvent) {
-    if (event.pointerId !== pointer) return;
-    pointer = undefined;
-    if (event.type !== 'pointerup') pointCount -= strokes.pop()!.length;
-    redraw();
-    recognition.schedule(strokes);
+    if (event.pointerId !== gesture?.pointer) return;
+    if (event.type !== 'pointerup') strokes = gesture.before;
+    else if (strokes !== gesture.before) remember(gesture.before);
+    gesture = undefined;
+    done();
   }
   canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
   canvas.addEventListener('lostpointercapture', end);
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  clear.addEventListener('click', () => {
-    if (pointer !== undefined) return;
-    strokes = [];
-    pointCount = 0;
-    options.onExpression('');
-    redraw();
-    recognition.schedule(strokes);
-  });
+  chooseTool('pen');
   syncModel(modelStatus);
   redraw();
 

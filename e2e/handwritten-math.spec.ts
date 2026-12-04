@@ -77,7 +77,11 @@ test('рукописная формула строит график, а ПП п�
     localStorage.setItem('doska.settings', JSON.stringify({ animationMode: 'off' }));
   });
   await board.open('/', 'select');
-  await mockModel(page, [{ latex: 'y=ax^2' }, { latex: 'x+b' }, { latex: String.raw`\frac{1}{x-a}` }], false);
+  await mockModel(
+    page,
+    [{ latex: 'y=ax^2' }, { latex: 'x+b' }, { latex: 'x+b' }, { latex: String.raw`\frac{1}{x-a}` }],
+    false,
+  );
   await page.locator('.tool[data-tool="handwrittenMath"]').click();
   await page.getByRole('button', { name: /Рукописный ввод/ }).click();
   await page.locator('.math-model-popup').getByRole('button', { name: 'Скачать' }).click();
@@ -88,13 +92,20 @@ test('рукописная формула строит график, а ПП п�
   expect(source).toMatchObject({ type: 'math', source: 'handwritten', latex: 'y=ax^2' });
   await board.quickMenu.getByRole('button', { name: 'Построить график' }).click();
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
-  await page.getByRole('button', { name: 'Графики', exact: true }).click();
+  const graphTrigger = page.getByRole('button', { name: 'Графики', exact: true });
+  const triggerBox = (await graphTrigger.boundingBox())!;
+  await page.mouse.move(triggerBox.x + triggerBox.width / 2, triggerBox.y + triggerBox.height / 2);
+  await graphTrigger.click();
   const panel = page.getByRole('dialog', { name: 'Графики', exact: true });
   await panel.getByRole('button', { name: 'Добавить график' }).click();
   await panel.getByRole('tab', { name: 'От руки' }).click();
   const pad = panel.getByLabel('Поле для рукописной формулы');
   const field = panel.locator('math-field');
   const save = panel.getByRole('button', { name: 'Сохранить' });
+  const fieldValue = () => field.evaluate((el) => (el as HTMLElement & { value: string }).value);
+  const pencil = panel.getByRole('button', { name: 'Карандаш' });
+  const undo = panel.getByRole('button', { name: 'Отменить действие' });
+  const redo = panel.getByRole('button', { name: 'Повторить действие' });
   async function write() {
     await expect(pad).toBeVisible();
     const box = (await pad.boundingBox())!;
@@ -105,15 +116,33 @@ test('рукописная формула строит график, а ПП п�
     await page.mouse.up();
     await expect(save).toBeEnabled();
   }
-  await write();
   await expect(field).toBeVisible();
-  await panel.getByRole('button', { name: 'Очистить' }).click();
-  await expect(field).toBeHidden();
-  await expect(save).toBeDisabled();
+  await expect(pencil).toHaveAttribute('aria-pressed', 'true');
   await write();
-  expect(await field.evaluate((el) => (el as HTMLElement & { value: string }).value)).toContain('frac');
-  expect(await board.count('math')).toBe(1);
+  expect(await fieldValue()).toBe('x+b');
+  const before = (await pad.boundingBox())!;
+  await panel.getByRole('button', { name: 'Ластик' }).click();
+  await page.mouse.click(before.x + 30, before.y + 40);
+  await expect.poll(fieldValue).toBe('');
+  await undo.click();
+  await expect.poll(fieldValue).toBe('x+b');
+  await redo.click();
+  await expect.poll(fieldValue).toBe('');
+  await pencil.click();
+  await write();
+  const recognized = await fieldValue();
+  expect(recognized).toContain('frac');
   await page.screenshot({ path: info.outputPath('handwritten-graph.png'), animations: 'disabled' });
+  await panel.getByRole('button', { name: 'Очистить' }).click();
+  await expect(field).toBeVisible();
+  await expect(save).toBeDisabled();
+  await undo.click();
+  await expect(save).toBeEnabled();
+  const restored = await fieldValue();
+  await panel.getByRole('tab', { name: 'Клавиатура' }).click();
+  await expect(pad).toBeHidden();
+  expect(await fieldValue()).toBe(restored);
+  expect(await board.count('math')).toBe(1);
   await field.press('Control+a');
   await page.keyboard.type('bx+3');
   await save.click();

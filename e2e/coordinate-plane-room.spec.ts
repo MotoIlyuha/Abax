@@ -60,16 +60,16 @@ test('автор меняет график и точки заблокирова�
   await host.board.move({ x: 615, y: 420 });
   await host.page.locator('.plane-graph-trigger').click();
   const panel = host.page.getByRole('dialog', { name: 'Графики' });
-  await panel.getByRole('button', { name: 'Добавить график' }).click();
   await panel.locator('math-field').evaluate((el) => {
     (el as HTMLElement & { value: string }).value = 'y=x^2-a+1';
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await panel.getByRole('button', { name: 'Сохранить' }).click();
-  await panel.getByText('Значимые точки', { exact: true }).click();
-  await panel.getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
-  await panel.getByRole('checkbox', { name: 'Экстремумы', exact: true }).check();
-  await panel.getByRole('checkbox', { name: 'Показывать координаты точек' }).check();
+  await panel.getByRole('button', { name: 'Параметры', exact: true }).click();
+  const options = host.page.getByRole('dialog', { name: 'Параметры графика' });
+  await options.getByRole('switch', { name: 'Нули функции', exact: true }).check();
+  await options.getByRole('switch', { name: 'Экстремумы', exact: true }).check();
+  await panel.getByRole('switch', { name: 'Показывать координаты точек' }).check();
   await expect
     .poll(async () => (await guest.board.elements())[0])
     .toMatchObject({

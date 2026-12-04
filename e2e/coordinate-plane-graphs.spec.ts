@@ -8,6 +8,7 @@ import type { CoordinatePlaneEl } from '../src/types';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Настройки координатной плоскости' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Графики', exact: true });
+const graphSettings = (page: Page) => page.getByRole('dialog', { name: 'Параметры графика' });
 const formula = (page: Page) => panel(page).locator('math-field');
 const graphButton = (page: Page, id: string) => page.locator('.plane-graph-trigger[data-plane-id="' + id + '"]');
 
@@ -57,7 +58,7 @@ async function input(page: Page, latex: string): Promise<void> {
 }
 
 async function add(page: Page, latex: string): Promise<void> {
-  await panel(page).getByRole('button', { name: 'Добавить график' }).click();
+  if (!(await formula(page).count())) await panel(page).getByRole('button', { name: 'Добавить график' }).click();
   await input(page, latex);
   await panel(page).getByRole('button', { name: 'Сохранить' }).click();
   await expect(formula(page)).toHaveCount(0);
@@ -119,8 +120,31 @@ test('черновик, проверка ввода, оформление, бл�
   await expect
     .poll(async () => (await panel(page).boundingBox())!.y)
     .toBeGreaterThan(triggerPos.y + triggerPos.height - 2);
-  await panel(page).getByRole('button', { name: 'Добавить график' }).click();
+  await expect(formula(page)).toBeVisible();
+  await expect(formula(page)).toBeFocused();
+  const placeholder = panel(page).locator('.plane-graph-placeholder');
+  await expect(placeholder).toHaveText('Введите выражение от x');
+  await expect(placeholder).toBeVisible();
+  await expect(placeholder).toHaveCSS('user-select', 'none');
+  await expect(placeholder).toHaveCSS('pointer-events', 'none');
+  await expect(panel(page).locator('.plane-graph-editor .plane-graph-status')).toBeHidden();
+  const editorControls = panel(page).locator('.plane-graph-editor-controls');
+  const modes = editorControls.getByRole('tablist');
+  const cancel = editorControls.getByRole('button', { name: 'Отмена' });
+  const save = editorControls.getByRole('button', { name: 'Сохранить' });
+  await expect(cancel.locator('svg')).toBeVisible();
+  await expect(save.locator('svg')).toBeVisible();
+  const [modesBox, cancelBox, saveBox] = await Promise.all([
+    modes.boundingBox(),
+    cancel.boundingBox(),
+    save.boundingBox(),
+  ]);
+  expect(cancelBox!.x).toBeGreaterThan(modesBox!.x + modesBox!.width);
+  expect(saveBox!.x).toBeGreaterThan(cancelBox!.x);
+  await expect(panel(page).getByRole('button', { name: 'Математическая клавиатура' })).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: 'Скрыть график' })).toHaveCount(0);
   await input(page, 'x^2+y^2=1');
+  await expect(placeholder).toBeHidden();
   await expect(panel(page).getByText(/Введите явную функцию/)).toBeVisible();
   await expect(panel(page).getByRole('button', { name: 'Сохранить' })).toBeDisabled();
   expect(await formula(page).evaluate((el) => (el as HTMLElement & { value: string }).value)).toBe('x^2+y^2=1');
@@ -146,16 +170,32 @@ test('черновик, проверка ввода, оформление, бл�
   expect((await planes(board))[0].settings).toEqual(plane.settings);
   await clickGraph(board, plane.id);
   await panel(page).getByRole('button', { name: 'Изменить формулу' }).first().click();
+  await expect(panel(page).locator('.plane-graph-formula:visible')).toHaveCount(1);
   await input(page, 'y=x^2-3');
-  await panel(page).getByLabel('Цвет', { exact: true }).fill('#136c45');
-  await panel(page).getByRole('spinbutton', { name: 'Толщина' }).fill('3');
-  await panel(page).getByLabel('Линия').selectOption('dashed');
+  await panel(page).getByRole('button', { name: 'Параметры', exact: true }).first().click();
+  const options = graphSettings(page);
+  const colorOptions = options.getByRole('group', { name: 'Цвет' });
+  await expect(colorOptions.getByRole('button')).toHaveCount(12);
+  await colorOptions.getByRole('button', { name: 'Зелёный' }).click();
+  const thickness = options.getByRole('slider', { name: 'Толщина' });
+  await thickness.press('ArrowRight');
+  await options.getByRole('button', { name: 'Штриховая' }).click();
+  expect((await planes(board))[0].graphs?.[0]).toMatchObject({
+    latex: 'y=x',
+    color: '#147959',
+    width: 3,
+    style: 'dashed',
+  });
+  await expect(options.getByRole('button', { name: 'Сохранить' })).toHaveCount(0);
+  const [mainBox, optionsBox] = await Promise.all([panel(page).boundingBox(), options.boundingBox()]);
+  expect(optionsBox!.x).toBeGreaterThan(mainBox!.x + mainBox!.width);
+  expect(Math.abs(optionsBox!.y - mainBox!.y)).toBeLessThan(1);
   await panel(page).getByRole('button', { name: 'Сохранить' }).click();
   const [locked] = await planes(board);
   expect(locked).toMatchObject({
     locked: true,
     settings: plane.settings,
-    graphs: [{ latex: 'y=x^2-3', color: '#136c45', width: 3, style: 'dashed' }, { latex: 'y=1/x' }],
+    graphs: [{ latex: 'y=x^2-3', color: '#147959', width: 3, style: 'dashed' }, { latex: 'y=1/x' }],
   });
   await panel(page).getByRole('button', { name: 'Скрыть график' }).first().click();
   expect((await planes(board))[0].graphs?.[0].visible).toBe(false);
@@ -301,7 +341,7 @@ test.describe('сенсорный экран', () => {
     const trigger = graphButton(page, plane.id);
     await expect(trigger).toHaveClass(/plane-trigger-shown/);
     await trigger.tap();
-    await panel(page).getByRole('button', { name: 'Добавить график' }).tap();
+    await panel(page).getByRole('button', { name: 'Математическая клавиатура' }).tap();
     await expect.poll(() => page.evaluate(() => window.mathVirtualKeyboard?.visible)).toBe(true);
     await input(page, 'y=x^2');
     await expect(panel(page).getByRole('button', { name: 'Сохранить' })).toBeEnabled();
@@ -315,6 +355,13 @@ test.describe('сенсорный экран', () => {
     await panel(page).getByRole('button', { name: 'Сохранить' }).tap();
     expect((await planes(board))[0].graphs?.[0].latex).toBe('y=x^2');
     await expect.poll(() => page.evaluate(() => window.mathVirtualKeyboard.visible)).toBe(false);
+    await panel(page).getByRole('button', { name: 'Параметры', exact: true }).tap();
+    await expect(panel(page).getByRole('dialog', { name: 'Параметры графика' })).toBeVisible();
+    const [formulaBox, optionsBox] = await Promise.all([
+      panel(page).locator('.plane-graph-formula').boundingBox(),
+      graphSettings(page).boundingBox(),
+    ]);
+    expect(optionsBox!.y).toBeGreaterThan(formulaBox!.y + formulaBox!.height);
   });
 });
 
@@ -327,33 +374,57 @@ test('значимые точки: фильтры, подсказки, исто�
   async function edit(id: string) {
     await clickGraph(board, id);
   }
-  const option = (name: string) => panel(page).getByRole('checkbox', { name, exact: true });
+  const option = (name: string) => panel(page).getByRole('switch', { name, exact: true });
   const tooltip = page.locator('.plane-point-tooltip');
-  const spoiler = panel(page).getByText('Значимые точки', { exact: true });
+  const ownButtons = panel(page).getByRole('button', { name: 'Параметры', exact: true });
 
   await edit(first.id);
   await add(page, 'y=x^2-2');
+  await expect(option('Пересечения графиков')).toBeHidden();
+  await expect(option('Показывать координаты точек')).toBeHidden();
   await add(page, 'y=1');
   expect((await planes(board))[0].significantPoints).toBeUndefined();
-  await spoiler.click();
-  const roots = option('Нули функции');
-  const axis = option('Пересечение с осью Y');
-  const extrema = option('Экстремумы');
+  await ownButtons.first().click();
+  const graphOption = (name: string) => graphSettings(page).getByRole('switch', { name, exact: true });
+  const roots = graphOption('Нули функции');
+  const axis = graphOption('Пересечение с осью Y');
+  const extrema = graphOption('Экстремумы');
   const intersections = option('Пересечения графиков');
   const coords = option('Показывать координаты точек');
   for (const item of [roots, axis, extrema, intersections, coords]) {
     await expect(item).not.toBeChecked();
     await item.check();
   }
-  const graphSelect = panel(page).getByRole('combobox', { name: 'График' });
-  await graphSelect.selectOption({ index: 1 });
+  await ownButtons.nth(1).click();
   await expect(roots).not.toBeChecked();
   await expect(intersections).toBeChecked();
   await axis.check();
-  await graphSelect.selectOption({ index: 0 });
+  await ownButtons.first().click();
   await expect(roots).toBeChecked();
+  await expect(coords).toBeChecked();
+  const shared = panel(page).locator('.plane-point-shared');
+  await shared.evaluate((section) => {
+    const observer = new MutationObserver((records) => {
+      if (records.some(({ oldValue, target }) => oldValue !== null || (target as HTMLElement).hidden))
+        section.setAttribute('data-switches-hidden', 'true');
+    });
+    observer.observe(section, {
+      subtree: true,
+      attributes: true,
+      attributeOldValue: true,
+      attributeFilter: ['hidden'],
+    });
+  });
+  await graphSettings(page).getByRole('button', { name: 'Зелёный', exact: true }).click();
+  await graphSettings(page).getByRole('slider', { name: 'Толщина' }).press('ArrowRight');
+  await graphSettings(page).getByRole('button', { name: 'Штриховая' }).click();
+  await axis.uncheck();
+  await axis.check();
+  await expect(coords).toBeVisible();
+  await expect(shared).not.toHaveAttribute('data-switches-hidden', 'true');
   await expect(panel(page)).not.toHaveClass(/mm-morph|mm-in/);
   await page.screenshot({ path: info.outputPath('significant-points-panel.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await board.tool('v');
   await board.move(mathToBoard(first, { x: 0, y: -2 }));
@@ -402,11 +473,12 @@ test('значимые точки: фильтры, подсказки, исто�
   ] as const) {
     await edit(plane.id);
     await add(page, latex);
-    if (!(await roots.isVisible())) await spoiler.click();
+    await ownButtons.first().click();
     await roots.check();
     await axis.check();
     await extrema.check();
     await coords.check();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
   }
   await board.move(mathToBoard(third, { x: 0, y: 0 }));
@@ -520,8 +592,9 @@ test.describe('значимые точки на сенсорном экране'
     const plane = await drawPlane(board, 380, 310);
     await clickGraph(board, plane.id);
     await add(page, 'y=x^2');
-    await panel(page).getByText('Значимые точки', { exact: true }).click();
-    await panel(page).getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
+    await panel(page).getByRole('button', { name: 'Параметры', exact: true }).click();
+    await graphSettings(page).getByRole('switch', { name: 'Нули функции', exact: true }).check();
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await board.tool('v');
     const origin = await board.screen(mathToBoard(plane, { x: 0, y: 0 }));
@@ -623,9 +696,10 @@ test('остановка возвращает актуальные точки, �
   const ui = panel(page);
   await clickGraph(board, plane.id);
   await add(page, 'y=x^2-a');
-  await ui.getByText('Значимые точки', { exact: true }).click();
-  await ui.getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
-  await ui.getByRole('checkbox', { name: 'Экстремумы', exact: true }).check();
+  await ui.getByRole('button', { name: 'Параметры', exact: true }).click();
+  await graphSettings(page).getByRole('switch', { name: 'Нули функции', exact: true }).check();
+  await graphSettings(page).getByRole('switch', { name: 'Экстремумы', exact: true }).check();
+  await page.keyboard.press('Escape');
   const root = mathToBoard(plane, { x: 1, y: 0 });
   const tooltip = page.locator('.plane-point-tooltip');
   await page.keyboard.press('Escape');
@@ -775,6 +849,16 @@ test('две КП по 12 графиков остаются отзывчивым
     body: JSON.stringify(measured),
     contentType: 'application/json',
   });
+  await page.setViewportSize({ width: 1440, height: 560 });
+  await clickGraph(board, first.id);
+  const scroller = panel(page).locator('.plane-graph-scroll').first();
+  const thumb = panel(page).locator(':scope > .oscroll-thumb-y');
+  await expect(panel(page)).not.toHaveClass(/mm-morph|mm-in/);
+  await expect(thumb).toBeVisible();
+  await expect(scroller).toHaveCSS('scrollbar-width', 'none');
+  await scroller.hover({ position: { x: 16, y: 70 } });
+  await page.mouse.wheel(0, 170);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
 });
 
 test('две КП по 12 графиков одновременно анимируют четыре параметра', async ({ page }, info) => {
