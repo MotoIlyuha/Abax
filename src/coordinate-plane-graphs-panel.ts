@@ -253,6 +253,12 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     });
   const intersections = planeFlag('intersections', 'Пересечения графиков');
   const coordinates = planeFlag('coordinates', 'Показывать координаты точек');
+  const legend = flag(planeFlags, 'Легенда графиков', (enabled) => {
+    const plane = current();
+    if (!plane?.graphs?.length) return;
+    const { graphLegend: _legend, ...rest } = plane;
+    commitPlane(plane, enabled ? { ...rest, graphLegend: true } : rest);
+  });
   shared.append(showHeading(), planeFlags);
   const variables = createPlaneParameterPanel(current, position, button);
   const scroller = node('div', 'plane-graph-scroll');
@@ -354,7 +360,8 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     const showIntersections = graphs.length >= 2;
     intersections.parentElement!.toggleAttribute('hidden', !showIntersections);
     coordinates.parentElement!.toggleAttribute('hidden', !hasPoints);
-    shared.toggleAttribute('hidden', !showIntersections && !hasPoints);
+    shared.hidden = graphs.length === 0;
+    setToggleChecked(legend, !!plane.graphLegend, false);
     setToggleChecked(intersections, !!options?.intersections, false);
     setToggleChecked(coordinates, !!options?.coordinates, false);
   }

@@ -17,10 +17,16 @@ export function newPlaneGraph(id: string, index: number, latex = ''): Coordinate
 }
 
 export function withPlaneGraphs(plane: CoordinatePlaneEl, graphs: CoordinatePlaneGraph[]): CoordinatePlaneEl {
-  const { graphs: _graphs, significantPoints, parameters, ...rest } = plane;
+  const { graphs: _graphs, graphLegend, graphLegendScale, significantPoints, parameters, ...rest } = plane;
   if (!graphs.length) return rest;
   const options = significantPoints && withPointGraphIds(significantPoints, graphs);
-  const next = { ...rest, graphs, ...(parameters && { parameters }) };
+  const next = {
+    ...rest,
+    graphs,
+    ...(graphLegend && { graphLegend }),
+    ...(graphLegendScale !== undefined && { graphLegendScale }),
+    ...(parameters && { parameters }),
+  };
   return options ? { ...next, significantPoints: options } : next;
 }
 
@@ -29,7 +35,13 @@ export function planeGraphs(el: Element | undefined): readonly CoordinatePlaneGr
 }
 
 export function planeGraphState(el: Element | undefined) {
-  return [planeGraphs(el), planePointOptions(el), planeParameters(el)];
+  return [
+    planeGraphs(el),
+    planePointOptions(el),
+    planeParameters(el),
+    el?.type === 'coordinatePlane' && el.graphLegend === true,
+    el?.type === 'coordinatePlane' ? el.graphLegendScale : undefined,
+  ];
 }
 
 export function planePointOptions(el: Element | undefined): PlanePointOptions | undefined {

@@ -45,7 +45,7 @@ function guardElementPut(known, incoming, who) {
   if (who.graphParameterClient === false && !same(planeParameters(known), planeParameters(incoming))) return null;
   if (isElementLocked(known)) {
     if (incoming.type !== known.type) return null;
-    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, significantPoints: undefined, parameters: undefined } : {};
+    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, graphLegend: undefined, graphLegendScale: undefined, significantPoints: undefined, parameters: undefined } : {};
     if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {

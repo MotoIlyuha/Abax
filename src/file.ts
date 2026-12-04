@@ -1,4 +1,4 @@
-import { readPlaneGraphs, readPlanePointOptions } from './coordinate-plane-graphs';
+import { GRAPH_LIMITS, readPlaneGraphs, readPlanePointOptions } from './coordinate-plane-graphs';
 import { readPlaneParameters } from './coordinate-plane-parameters';
 import { readTableFields } from './tables/file';
 import { readPlaneSettings, validPlaneFrame } from './coordinate-plane';
@@ -175,6 +175,11 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     const settings = readPlaneSettings(raw.settings);
     const graphs = readPlaneGraphs(raw.graphs);
     if (!graphs) return null;
+    if (raw.graphLegend !== undefined && (raw.graphLegend !== true || !graphs.length)) return null;
+    if (raw.graphLegendScale !== undefined) {
+      const [min, max] = GRAPH_LIMITS.legendScale;
+      if (!graphs.length || !isNum(raw.graphLegendScale) || raw.graphLegendScale < min || raw.graphLegendScale > max) return null;
+    }
     const significantPoints = readPlanePointOptions(raw.significantPoints, graphs);
     if (significantPoints === null) return null;
     if (raw.parameters !== undefined) {
@@ -186,7 +191,7 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     // У плоскости сохраняются параметры, из которых Canvas восстанавливает изображение.
     for (const key of Object.keys(out)) {
       if (!Object.hasOwn(frame, key) && !Object.hasOwn(COMMON_OPTIONAL, key)
-        && !['id', 'type', 'settings', 'locked', 'reactions', 'color', 'width', 'graphs', 'significantPoints', 'parameters'].includes(key)) delete out[key];
+        && !['id', 'type', 'settings', 'locked', 'reactions', 'color', 'width', 'graphs', 'graphLegend', 'graphLegendScale', 'significantPoints', 'parameters'].includes(key)) delete out[key];
     }
     if ('color' in out && (!isStr(out.color) || !/^#[\da-f]{6}$/i.test(out.color))) delete out.color;
     if ('width' in out && (!isNum(out.width) || out.width < 0.25 || out.width > 100)) delete out.width;

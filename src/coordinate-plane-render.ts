@@ -1,7 +1,9 @@
 import { drawPlanePoints, type PointLabelBox } from './coordinate-plane-point-render';
 import { drawPlaneGraphs } from './coordinate-plane-graph-render';
 import { PLANE_BACKGROUND } from './coordinate-plane';
-import type { CoordinatePlaneEl } from './types';
+import { GRAPH_LIMITS } from './coordinate-plane-graphs';
+import type { MathPicture } from './math/typeset';
+import type { CoordinatePlaneEl, CoordinatePlaneGraph } from './types';
 
 interface Viewport {
   x0: number;
@@ -81,12 +83,88 @@ function arrow(ctx: CanvasRenderingContext2D, x: number, y: number, dx: number, 
   ctx.fill();
 }
 
+export function planeLegendGraphs(plane: CoordinatePlaneEl): CoordinatePlaneGraph[] {
+  return plane.graphLegend ? (plane.graphs ?? []).filter(({ visible }) => visible) : [];
+}
+
+export function planeLegendLayout(
+  plane: CoordinatePlaneEl,
+  zoom: number,
+  pictureOf: (graph: CoordinatePlaneGraph) => MathPicture | undefined,
+) {
+  const rows = planeLegendGraphs(plane).flatMap((graph) => {
+    const picture = pictureOf(graph);
+    return picture ? [{ graph, picture }] : [];
+  });
+  if (!rows.length) return;
+
+  const rowHeight = 24;
+  const maxUnit = Math.min(plane.h / (rows.length * rowHeight + 24), plane.w / 96);
+  const baseUnit = Math.min(1 / zoom, maxUnit);
+  const inset = 8 * baseUnit;
+  const availableWidth = plane.w - 2 * inset;
+  const basePad = 6 * baseUnit;
+  const baseFormulaX = 36 * baseUnit;
+  const maxFormulaW = Math.min(plane.w * 0.65, availableWidth) - baseFormulaX - basePad;
+  const baseWidths = rows.map(({ picture }) => Math.min(maxFormulaW, 16 * baseUnit * picture.ratio));
+  const baseWidth = baseFormulaX + Math.max(...baseWidths) + basePad;
+  const maxScale = Math.min(GRAPH_LIMITS.legendScale[1], maxUnit / baseUnit, availableWidth / baseWidth);
+  const scale = Math.min(plane.graphLegendScale ?? 1, maxScale);
+  const u = baseUnit * scale;
+  const pad = basePad * scale;
+  const formulaX = baseFormulaX * scale;
+  const widths = baseWidths.map((width) => width * scale);
+  const width = baseWidth * scale;
+  const height = rows.length * rowHeight * u + 2 * pad;
+  return { rows, widths, width, height, inset, pad, formulaX, rowHeight, u, scale, maxScale };
+}
+
+function drawPlaneLegend(
+  ctx: CanvasRenderingContext2D,
+  plane: CoordinatePlaneEl,
+  zoom: number,
+  pictureOf: (graph: CoordinatePlaneGraph) => MathPicture | undefined,
+): void {
+  const layout = planeLegendLayout(plane, zoom, pictureOf);
+  if (!layout) return;
+  const { rows, widths, width, height, inset, pad, formulaX, rowHeight, u } = layout;
+  ctx.save();
+  ctx.translate(inset, inset);
+  ctx.beginPath();
+  ctx.roundRect(0, 0, width, height, 5 * u);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.strokeStyle = '#b7c3d3';
+  ctx.lineWidth = u;
+  ctx.setLineDash([]);
+  ctx.stroke();
+  rows.forEach(({ graph, picture }, index) => {
+    const y = pad + (index + 0.5) * rowHeight * u;
+    // Подложка образца совпадает с фоном КП, в том числе для светлых линий.
+    ctx.fillStyle = plane.settings.backgroundColor ?? PLANE_BACKGROUND;
+    ctx.fillRect(pad, y - 5 * u, 22 * u, 10 * u);
+    ctx.beginPath();
+    ctx.moveTo(pad + 2 * u, y);
+    ctx.lineTo(pad + 20 * u, y);
+    ctx.strokeStyle = graph.color;
+    ctx.lineWidth = Math.min(4, Math.max(2, graph.width)) * u;
+    ctx.lineCap = 'round';
+    ctx.setLineDash(graph.style === 'dashed' ? [5 * u, 4 * u] : graph.style === 'dotted' ? [0, 5 * u] : []);
+    ctx.stroke();
+    const w = widths[index];
+    const h = w / picture.ratio;
+    ctx.drawImage(picture.image, formulaX, y - h / 2, w, h);
+  });
+  ctx.restore();
+}
+
 export function drawCoordinatePlane(
   ctx: CanvasRenderingContext2D,
   plane: CoordinatePlaneEl,
   zoom: number,
   view?: Viewport,
   onGraphsReady?: () => void,
+  legendPicture?: (graph: CoordinatePlaneGraph) => MathPicture | undefined,
 ): void {
   const { x, y, w, h, settings: s } = plane;
   if (!Number.isFinite(zoom) || zoom <= 0 || !(w > 0 && h > 0)) return;
@@ -229,6 +307,7 @@ export function drawCoordinatePlane(
     const view = { minX, maxX, minY, maxY };
     drawPlaneGraphs(ctx, plane, zoom, view, onGraphsReady);
     drawPlanePoints(ctx, plane, zoom, view, onGraphsReady, axisLabels);
+    if (legendPicture) drawPlaneLegend(ctx, plane, zoom, legendPicture);
   }
   if (plane.color && plane.width) {
     ctx.strokeStyle = plane.color;

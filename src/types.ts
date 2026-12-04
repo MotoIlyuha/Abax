@@ -208,6 +208,8 @@ export interface CoordinatePlaneEl extends BaseEl {
   x: number; y: number; w: number; h: number;
   settings: CoordinatePlaneSettings;
   graphs?: CoordinatePlaneGraph[];
+  graphLegend?: true;
+  graphLegendScale?: number;
   significantPoints?: PlanePointOptions;
   parameters?: Record<string, PlaneParameter>;
   color?: string;

@@ -492,6 +492,8 @@ export function cloneBoardElement(el: Element, id: string): Element {
     } else {
       delete copy.graphs;
       delete copy.significantPoints;
+      delete copy.graphLegend;
+      delete copy.graphLegendScale;
       delete copy.parameters;
     }
   }

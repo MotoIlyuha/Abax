@@ -5,9 +5,9 @@ import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
 import { hasPlanePlayback, onPlanePlaybackChange, planePlaybackSnapshot } from './coordinate-plane-playback';
 import { preparePlanePoints } from './coordinate-plane-point-render';
-import { drawCoordinatePlane } from './coordinate-plane-render';
+import { drawCoordinatePlane, planeLegendGraphs, planeLegendLayout } from './coordinate-plane-render';
 import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
-import type { Camera, CoordinatePlaneEl, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
+import type { Camera, CoordinatePlaneEl, CoordinatePlaneGraph, Element, GridMode, ImageEl, LaserPt, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_FOOT_H, TASK_HEAD_H, TASK_H, TASK_STATUS_LABEL, TASK_W, taskCardTitle, taskFipiSource, taskStatus } from './task-element';
 import { foreignSelections, readOnly } from './collab';
@@ -41,6 +41,13 @@ function refreshGraphResources(): void {
 }
 
 let graphPreview: { plane: Extract<Element, { type: 'coordinatePlane' }>; replacement: Element } | undefined;
+let legendResize: { plane: CoordinatePlaneEl; scale: number } | undefined;
+
+export function setPlaneLegendResize(preview?: typeof legendResize): void {
+  legendResize = preview;
+  mainCache.invalidate();
+  requestRender();
+}
 export function setPlaneGraphPreview(plane?: Extract<Element, { type: 'coordinatePlane' }>, replacement?: Element): void {
   if (graphPreview?.plane === plane && graphPreview?.replacement === replacement) return;
   graphPreview = plane && replacement ? { plane, replacement } : undefined;
@@ -53,6 +60,22 @@ export function planeGraphPreviewActive(el: Element): boolean {
 }
 
 const formulaResources = new WeakMap<Element, ReturnType<typeof mathPicture>>();
+const legendResources = new WeakMap<CoordinatePlaneGraph, ReturnType<typeof mathPicture>>();
+
+function legendFormulaResource(graph: CoordinatePlaneGraph) {
+  let resource = legendResources.get(graph);
+  if (!resource) {
+    resource = mathPicture(graph.latex, '#1f2329');
+    legendResources.set(graph, resource);
+  }
+  return resource;
+}
+
+const legendPicture = (graph: CoordinatePlaneGraph) => legendFormulaResource(graph).ready;
+
+export function coordinatePlaneLegendLayout(plane: CoordinatePlaneEl, zoom: number) {
+  return planeLegendLayout(plane, zoom, legendPicture);
+}
 
 function formulaResource(el: Extract<Element, { type: 'math' }>) {
   let resource = formulaResources.get(el);
@@ -71,6 +94,10 @@ export function imagesLoaded(els: readonly Element[], includePlanePoints = false
     if (el.type === 'coordinatePlane') {
       const points = includePlanePoints && preparePlanePoints(el);
       if (points) pending.push(points);
+      for (const graph of planeLegendGraphs(el)) {
+        const resource = legendFormulaResource(graph);
+        if (!resource.ready) pending.push(resource.promise.catch(() => undefined));
+      }
       for (const graph of el.graphs ?? []) {
         if (!graph.visible) continue;
         const resource = graphExpressionResource(graph.latex);
@@ -525,7 +552,7 @@ function drawElementBody(
   switch (el.type) {
     case 'coordinatePlane': {
       const m = ctx.getTransform();
-      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 }, refreshGraphResources);
+      drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 }, refreshGraphResources, legendPicture);
       break;
     }
     case 'reactionStamp':
@@ -1152,12 +1179,14 @@ class SceneCache {
     const elements = this.board.elements;
     if (this.held) return elements;
     const preview = this === mainCache ? graphPreview : undefined;
-    if (!preview && !playback.size) return elements;
+    const resize = this === mainCache ? legendResize : undefined;
+    if (!preview && !resize && !playback.size) return elements;
     let result: Element[] | undefined;
     for (let i = 0; i < elements.length; i++) {
       const el = elements[i];
       if (el.type !== 'coordinatePlane') continue;
-      const next = playback.get(el.id) ?? (preview?.plane === el ? preview.replacement : el);
+      let next = playback.get(el.id) ?? (preview?.plane === el ? preview.replacement : el);
+      if (resize?.plane === el && next.type === 'coordinatePlane') next = { ...next, graphLegendScale: resize.scale };
       if (next !== el) {
         result ??= elements.slice();
         result[i] = next;

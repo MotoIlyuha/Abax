@@ -84,6 +84,101 @@ async function coloredAt(board: Board, point: { x: number; y: number }, hex: str
   );
 }
 
+test('легенда отображает формулу в углу КП и попадает в скопированный PNG', async ({ page }) => {
+  const board = await open(page);
+  const plane = await drawPlane(board, 460, 345);
+  await clickGraph(board, plane.id);
+  const legend = panel(page).getByRole('switch', { name: 'Легенда графиков' });
+  await expect(legend).toBeHidden();
+  await add(page, 'y=\\frac{x}{2}');
+  await expect(legend).toBeVisible();
+  await expect(legend).not.toBeChecked();
+  const formulaSpot = await board.screen({ x: plane.x + 44, y: plane.y + 18 });
+  const formulaOnBoard = () =>
+    board.canvas.evaluate((element, { x, y }) => {
+      const canvas = element as HTMLCanvasElement;
+      const rect = canvas.getBoundingClientRect();
+      const dpr = canvas.width / rect.width;
+      const pixels = canvas
+        .getContext('2d')!
+        .getImageData(
+          Math.round((x - rect.left) * dpr),
+          Math.round((y - rect.top) * dpr),
+          Math.round(36 * dpr),
+          Math.round(16 * dpr),
+        ).data;
+      return pixels.some((channel, index) => index % 4 === 0 && channel < 95 && pixels[index + 1] < 95);
+    }, formulaSpot);
+  expect(await formulaOnBoard()).toBe(false);
+  await legend.check();
+  await expect.poll(async () => (await planes(board))[0].graphLegend).toBe(true);
+
+  await page.evaluate(() => {
+    navigator.clipboard.write = async ([item]) => {
+      const bitmap = await createImageBitmap(await item.getType('image/png'));
+      const png = document.createElement('canvas');
+      png.width = bitmap.width;
+      png.height = bitmap.height;
+      const ctx = png.getContext('2d')!;
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      // В области формулы нет кривой, подписи осей и цветного образца легенды.
+      const pixels = ctx.getImageData((8 + 44) * 2, (8 + 18) * 2, 36 * 2, 16 * 2).data;
+      const dark = pixels.some((channel, index) => index % 4 === 0 && channel < 70 && pixels[index + 1] < 70);
+      document.body.dataset.copiedLegend = String(dark);
+      const sample = ctx.getImageData((8 + 10) * 2, (8 + 12) * 2, 36 * 2, 60 * 2);
+      const firstBlue = sample.data.findIndex(
+        (channel, i) => i % 4 === 2 && channel > sample.data[i - 1] + 35 && channel > sample.data[i - 2] + 70,
+      );
+      document.body.dataset.copiedSwatchRow = String(Math.floor(firstBlue / (sample.width * 4)));
+    };
+  });
+  await board.tool('v');
+  await board.click({ x: plane.x - 50, y: plane.y + plane.h / 2 });
+  await expect(panel(page)).toBeHidden();
+  await board.click({ x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 });
+  await expect.poll(async () => (await board.state()).selection).toEqual([plane.id]);
+  await page.keyboard.press('Control+Shift+KeyC');
+  await expect(page.locator('body')).toHaveAttribute('data-copied-legend', 'true');
+  const originalSwatchRow = Number(await page.locator('body').getAttribute('data-copied-swatch-row'));
+  expect(originalSwatchRow).toBeGreaterThan(0);
+  await expect.poll(formulaOnBoard).toBe(true);
+
+  const handle = page.getByRole('button', { name: 'Изменить размер легенды' });
+  const grip = (await handle.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 38, grip.y + grip.height / 2 + 22, { steps: 4 });
+  await expect.poll(async () => (await handle.boundingBox())!.x).toBeGreaterThan(grip.x + 20);
+  expect((await planes(board))[0].graphLegendScale).toBeUndefined();
+  await page.mouse.up();
+  const resized = (await planes(board))[0].graphLegendScale!;
+  expect(resized).toBeGreaterThan(1.3);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await planes(board))[0].graphLegendScale).toBeUndefined();
+  await page.keyboard.press('Control+y');
+  await expect.poll(async () => (await planes(board))[0].graphLegendScale).toBe(resized);
+  await board.click({ x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 });
+  await expect.poll(async () => (await board.state()).selection).toEqual([plane.id]);
+  await page.keyboard.press('Control+Shift+KeyC');
+  await expect
+    .poll(async () => Number(await page.locator('body').getAttribute('data-copied-swatch-row')))
+    .toBeGreaterThan(originalSwatchRow + 10);
+
+  await clickGraph(board, plane.id);
+  await expect(legend).toBeChecked();
+  await legend.uncheck();
+  await expect(handle).toBeHidden();
+  await expect.poll(async () => (await planes(board))[0].graphLegend).toBeUndefined();
+  await legend.check();
+  await expect(handle).toBeVisible();
+  expect((await planes(board))[0].graphLegendScale).toBe(resized);
+  await panel(page).getByRole('button', { name: 'Удалить график' }).click();
+  await expect(legend).toBeHidden();
+  expect((await planes(board))[0].graphLegend).toBeUndefined();
+  expect((await planes(board))[0].graphLegendScale).toBeUndefined();
+});
+
 test('панель графиков остаётся открытой при работе с КП', async ({ page }) => {
   const board = await open(page);
   const plane = await drawPlane(board, 460, 345);

@@ -1,10 +1,11 @@
 import { createPlaneGraphsPanel } from './coordinate-plane-graphs-panel';
+import { GRAPH_LIMITS } from './coordinate-plane-graphs';
 import { defaultPlaneSettings, navigatePlane, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
 import { planeColors } from './coordinate-plane-render';
 import { ICONS, svg } from './icons';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { createNumberInput } from './number-input';
-import { onBoardFrame } from './renderer';
+import { coordinatePlaneLegendLayout, onBoardFrame, planeGraphPreviewActive, setPlaneLegendResize } from './renderer';
 import { canTouchElement, onChange, pushHistory, replaceElements, state } from './state';
 import { createTabPill } from './tab-pill';
 import type { Camera, CoordinatePlaneEl, CoordinatePlaneSettings } from './types';
@@ -18,6 +19,7 @@ const CLOSED_LOCK = svg(
 );
 const OPEN_LOCK = svg('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/>');
 const ZOOM_STEP = 1.2;
+const LEGEND_RESIZE = svg('<path d="M7 17 17 7M12 17l5-5"/>');
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -64,6 +66,19 @@ export function initCoordinatePlaneUI(
   let anchor: HTMLButtonElement | undefined;
   let openId: string | undefined;
   let shownPlane: CoordinatePlaneEl | undefined;
+  let legendDrag:
+    | {
+        plane: CoordinatePlaneEl;
+        pointerId: number;
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        startScale: number;
+        maxScale: number;
+        scale: number;
+      }
+    | undefined;
   const fields: ((plane: CoordinatePlaneEl, force: boolean, instant: boolean) => void)[] = [];
 
   function editablePlane(id: string): CoordinatePlaneEl | undefined {
@@ -382,8 +397,95 @@ export function initCoordinatePlaneUI(
       viewButton('Увеличить масштаб', ICONS.zoomIn, (plane) => zoom(plane, ZOOM_STEP)),
       viewButton('Сброс', ICONS.resetView, resetView),
     );
-    layer.append(lock, trigger, view);
-    return { trigger, lock, view };
+    const legend = makeLegendHandle(id);
+    layer.append(lock, trigger, view, legend);
+    return { trigger, lock, view, legend };
+  }
+
+  function legendPlane(id: string): CoordinatePlaneEl | undefined {
+    const plane = canManageGraphs() ? editablePlane(id) : undefined;
+    if (plane?.graphLegend && !planeGraphPreviewActive(plane)) return plane;
+  }
+
+  function clampLegendScale(scale: number, max: number): number {
+    return Math.max(GRAPH_LIMITS.legendScale[0], Math.min(max, Math.round(scale * 100) / 100));
+  }
+
+  function finishLegendResize(commit: boolean): void {
+    const drag = legendDrag;
+    if (!drag) return;
+    legendDrag = undefined;
+    setPlaneLegendResize();
+    if (commit && drag.scale !== drag.startScale && legendPlane(drag.plane.id) === drag.plane)
+      replace(drag.plane, { ...drag.plane, graphLegendScale: drag.scale }, true);
+  }
+
+  function makeLegendHandle(id: string): HTMLButtonElement {
+    const handle = node('button', 'plane-legend-resize');
+    const label = 'Изменить размер легенды графиков';
+    handle.type = 'button';
+    handle.dataset.planeId = id;
+    handle.title = label;
+    handle.setAttribute('aria-label', label);
+    handle.innerHTML = LEGEND_RESIZE;
+    handle.hidden = true;
+    handle.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || legendDrag) return;
+      const plane = legendPlane(id);
+      const zoom = state.camera.zoom;
+      const layout = plane && coordinatePlaneLegendLayout(plane, zoom);
+      if (!plane || !layout) return;
+      event.preventDefault();
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(event.pointerId);
+      legendDrag = {
+        plane,
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        w: layout.width * zoom,
+        h: layout.height * zoom,
+        startScale: layout.scale,
+        maxScale: layout.maxScale,
+        scale: layout.scale,
+      };
+    });
+    handle.addEventListener('pointermove', (event) => {
+      const drag = legendDrag;
+      if (!drag || drag.pointerId !== event.pointerId || drag.plane.id !== id) return;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      const factor = 1 + (dx * drag.w + dy * drag.h) / (drag.w ** 2 + drag.h ** 2);
+      const scale = clampLegendScale(drag.startScale * factor, drag.maxScale);
+      if (scale === drag.scale) return;
+      drag.scale = scale;
+      setPlaneLegendResize({ plane: drag.plane, scale });
+    });
+    handle.addEventListener('pointerup', (event) => {
+      if (legendDrag?.pointerId === event.pointerId) finishLegendResize(true);
+    });
+    handle.addEventListener('lostpointercapture', (event) => {
+      if (legendDrag?.pointerId === event.pointerId) finishLegendResize(false);
+    });
+    handle.addEventListener('keydown', (event) => {
+      const step = { ArrowLeft: -0.1, ArrowUp: -0.1, ArrowRight: 0.1, ArrowDown: 0.1 }[event.key];
+      if (event.key === 'Escape' && legendDrag) {
+        event.preventDefault();
+        event.stopPropagation();
+        const pointerId = legendDrag.pointerId;
+        finishLegendResize(false);
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+      }
+      if (!step || legendDrag) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const plane = legendPlane(id);
+      const layout = plane && coordinatePlaneLegendLayout(plane, state.camera.zoom);
+      if (!plane || !layout) return;
+      const scale = clampLegendScale(layout.scale + step, layout.maxScale);
+      if (scale !== layout.scale) replace(plane, { ...plane, graphLegendScale: scale }, true);
+    });
+    return handle;
   }
 
   function layout(cam: Camera): void {
@@ -410,7 +512,7 @@ export function initCoordinatePlaneUI(
         if (right < 0 || left >= width || bottom < 0 || top >= height || !canTouchElement(plane)) continue;
         const group = controls.get(plane.id) ?? makeControls(plane.id);
         controls.set(plane.id, group);
-        const { trigger, lock, view } = group;
+        const { trigger, lock, view, legend } = group;
         visible.add(plane.id);
         const size = touch.matches ? 40 : 32;
         const x = Math.max(size + 12, Math.min(width - size - 8, right - size - 8));
@@ -437,6 +539,18 @@ export function initCoordinatePlaneUI(
         const bottomY = Math.min(height - size - 8, Math.max(y + size + 4, bottom - size - 8));
         const viewWidth = 3 * size + 2;
         const graphsAllowed = canManageGraphs();
+        const drag = legendDrag?.plane === plane ? legendDrag : undefined;
+        const legendLayout =
+          graphsAllowed &&
+          plane.graphLegend &&
+          !planeGraphPreviewActive(plane) &&
+          coordinatePlaneLegendLayout(drag ? { ...plane, graphLegendScale: drag.scale } : plane, cam.zoom);
+        legend.hidden = !legendLayout;
+        if (legendLayout) {
+          const x = left + (legendLayout.inset + legendLayout.width) * cam.zoom;
+          const y = top + (legendLayout.inset + legendLayout.height) * cam.zoom;
+          legend.style.translate = `${x}px ${y}px`;
+        }
         const graphX = Math.max(8, Math.min(left + 8, width - viewWidth - size - 12));
         const viewLeft = graphsAllowed ? graphX + size + 4 : 8;
         const viewX = Math.max(viewLeft, Math.min(width - viewWidth - 8, right - viewWidth - 8));
@@ -464,12 +578,14 @@ export function initCoordinatePlaneUI(
         }
       }
     }
-    for (const [id, { trigger, lock, view }] of controls) {
+    if (legendDrag && legendPlane(legendDrag.plane.id) !== legendDrag.plane) finishLegendResize(false);
+    for (const [id, { trigger, lock, view, legend }] of controls) {
       if (visible.has(id)) continue;
       if (anchor === trigger) close(false);
       trigger.remove();
       lock.remove();
       view.remove();
+      legend.remove();
       controls.delete(id);
     }
     for (const [id, trigger] of graphTriggers) {

@@ -3,5 +3,6 @@
   "latexLength": 512,
   "idLength": 80,
   "width": [0.5, 12],
+  "legendScale": [0.5, 3],
   "styles": ["solid", "dashed", "dotted"]
 }

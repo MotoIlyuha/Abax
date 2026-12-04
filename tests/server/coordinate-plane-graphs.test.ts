@@ -90,6 +90,25 @@ it('проверяет только настройки значимых точе
   expect(sanitizeElement({ ...plain, significantPoints: { coordinates: true } })).toBeNull();
 });
 
+it('проверяет состояние легенды одинаково в TypeScript и Electron', () => {
+  const withLegend = { ...plane, graphLegend: true };
+  expect(sanitizeElement(withLegend)).toEqual(withLegend);
+  expect(validCoordinatePlane(withLegend)).toBe(true);
+  const resized = { ...withLegend, graphLegendScale: 1.5 };
+  expect(sanitizeElement(resized)).toEqual(resized);
+  expect(validCoordinatePlane(resized)).toBe(true);
+  for (const malformed of [
+    { ...plain, graphLegend: true },
+    { ...withLegend, graphLegend: 'true' },
+    { ...plain, graphLegendScale: 1.5 },
+    { ...withLegend, graphLegendScale: 0 },
+    { ...withLegend, graphLegendScale: 10 },
+  ]) {
+    expect(sanitizeElement(malformed)).toBeNull();
+    expect(validCoordinatePlane(malformed)).toBe(false);
+  }
+});
+
 it('REST защищает графики, разрешая правку владельцу и штрих редактору', async () => {
   const app = await makeApp();
   const { id, token } = await anon(app);
@@ -179,6 +198,12 @@ it.each([
   hub.attach(guest, { patches: true });
   guest.recv({ t: 'caps', patches: true, ...caps });
   expect(guest.last('init')?.project.pages[0].elements).toContainEqual(plane);
+  const withLegend = { ...plane, graphLegend: true as const, graphLegendScale: 1.5 };
+  owner.recv(patch([{ op: 'put', el: withLegend }]));
+  expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: withLegend }]);
+  guest.recv(patch([{ op: 'put', el: { ...withLegend, graphLegendScale: 2 } }]));
+  expect(guest.last('patch')?.by).toBe(-1);
+  expect(guest.last('patch')?.ops).toContainEqual({ op: 'put', el: withLegend });
   owner.recv(patch([{ op: 'put', el: edited }]));
   expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: edited }]);
   owner.recv(patch([{ op: 'put', el: withPoints }]));

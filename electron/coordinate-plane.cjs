@@ -6,7 +6,13 @@ const planePointOptions = (el) => (el?.type === 'coordinatePlane' ? el.significa
 const parameterLimits = require('../shared/coordinate-plane-parameter-limits.json');
 const parameterSymbol = new RegExp(parameterLimits.symbol);
 const planeParameters = (el) => (el?.type === 'coordinatePlane' ? el.parameters : undefined);
-const planeGraphState = (el) => [planeGraphs(el), planePointOptions(el), planeParameters(el)];
+const planeGraphState = (el) => [
+  planeGraphs(el),
+  planePointOptions(el),
+  planeParameters(el),
+  el?.type === 'coordinatePlane' && el.graphLegend === true,
+  el?.type === 'coordinatePlane' ? el.graphLegendScale : undefined,
+];
 const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 
 function validPlanePointOptions(raw, graphs) {
@@ -123,6 +129,9 @@ function validCoordinatePlane(el) {
   const s = el.settings;
   return (
     validPlaneGraphs(el.graphs) &&
+    (el.graphLegend === undefined || (el.graphLegend === true && el.graphs?.length > 0)) &&
+    (el.graphLegendScale === undefined ||
+      (el.graphs?.length > 0 && within(el.graphLegendScale, graphLimits.legendScale))) &&
     validPlaneParameters(el.parameters, el.graphs) &&
     validPlanePointOptions(el.significantPoints, el.graphs) &&
     within(el.x, limits.position) &&

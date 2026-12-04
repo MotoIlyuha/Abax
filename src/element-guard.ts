@@ -75,7 +75,7 @@ export function guardElementPut(known: Element | undefined, incoming: Element, w
   if (isElementLocked(known)) {
     if (incoming.type !== known.type) return null;
     // Замок КП сохраняет её геометрию, а владелец может менять формулы.
-    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, significantPoints: undefined, parameters: undefined } : {};
+    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, graphLegend: undefined, graphLegendScale: undefined, significantPoints: undefined, parameters: undefined } : {};
     if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {

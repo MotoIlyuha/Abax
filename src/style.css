@@ -3300,6 +3300,18 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
 /* ----- Плашки объектов: реакции и комментарии (src/annot-layer.ts, SPEC_COMMENTS §1–4) ----- */
 #annot-layer { position: absolute; inset: 0; pointer-events: none; z-index: 8; overflow: hidden; }
 .plane-controls { position: absolute; inset: 0; z-index: 7; overflow: hidden; pointer-events: none; }
+.plane-legend-resize {
+  position: absolute; top: 0; left: 0; display: grid; justify-items: end; align-items: end;
+  width: 18px; height: 18px; padding: 0 1px 1px 0; margin: -18px 0 0 -18px;
+  border: 0; border-radius: 4px; background: transparent; color: #607186;
+  pointer-events: auto; cursor: nwse-resize; touch-action: none;
+}
+.plane-legend-resize[hidden] { display: none; }
+.plane-legend-resize svg { width: 12px; height: 12px; }
+.plane-legend-resize:is(:hover, :focus-visible) svg { border-radius: 3px; background: #dce8f4; color: #243f63; }
+@media (any-pointer: coarse) {
+  .plane-legend-resize { width: 28px; height: 28px; margin: -28px 0 0 -28px; }
+}
 :is(.plane-trigger, .plane-lock, .plane-graph-trigger, .plane-view) {
   position: absolute; top: 0; left: 0;
   pointer-events: none; opacity: 0;
@@ -7931,6 +7943,7 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
 }
 .plane-point-flags { display: grid; }
 .plane-point-shared { display: grid; gap: 4px; }
+.plane-point-shared[hidden], .plane-point-flags > [hidden] { display: none; }
 .plane-point-tooltip {
   position: absolute; z-index: 20; pointer-events: none; box-sizing: border-box;
   padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; max-width: 240px;
