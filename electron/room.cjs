@@ -323,7 +323,7 @@ function validSelection(m) {
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
 const tableData = require('./room-tables.cjs');
 const { validMathElement } = require('./math-element.cjs');
-const { validCoordinatePlane, planeGraphs, readParameterTracks, applyParameterTracks } = require('./coordinate-plane.cjs');
+const { validCoordinatePlane, planeGraphs, readParameterTracks, applyParameterTracks, storedParameter } = require('./coordinate-plane.cjs');
 const reactionStamps = require('../shared/reaction-stamps.json');
 
 function validStamp(el) {
@@ -452,7 +452,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
   function prunePlayback() {
     for (const [id, run] of playback) {
       const plane = playbackPlane(run.pageId, run.elId);
-      const tracks = Object.entries(run.tracks).filter(([name]) => plane?.parameters && Object.hasOwn(plane.parameters, name));
+      const tracks = Object.entries(run.tracks).filter(([name]) => plane && storedParameter(plane, name));
       if (!tracks.length) {
         playback.delete(id);
         broadcastPlayback(run, false);

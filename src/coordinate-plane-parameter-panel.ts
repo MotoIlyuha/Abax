@@ -1,18 +1,25 @@
-import { DEFAULT_PARAMETER, PARAMETER_LIMITS, readPlaneParameters } from './coordinate-plane-parameters';
+import {
+  DEFAULT_PARAMETER,
+  PARAMETER_LIMITS,
+  graphParameterKey,
+  readPlaneParameters,
+  storedParameter,
+} from './coordinate-plane-parameters';
 import {
   finishPlaneParameterDrag,
-  onPlanePlaybackChange,
-  pausePlaneParameter,
   planePlaybackMotion,
   planePlaybackSnapshot,
   setPlaneParameterSettings,
   setPlaneParameterValue,
   togglePlaneParameter,
+  updatePlaneParameterOptions,
+  type PlaneParameterOptions,
 } from './coordinate-plane-playback';
 import { ICONS } from './icons';
 import { createNumberInput } from './number-input';
 import { createRangeInput } from './range-input';
 import { createSpoiler } from './spoiler';
+import { createSpringSelect } from './spring-select';
 import { state } from './state';
 import type { CoordinatePlaneEl, PlaneParameter } from './types';
 
@@ -54,17 +61,26 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return element;
 }
 
+export interface PlaneParameterTarget {
+  key: string;
+  label: string;
+  row: HTMLElement;
+  trigger: HTMLButtonElement;
+}
+
 export function createPlaneParameterPanel(
+  graphId: string,
   current: () => CoordinatePlaneEl | undefined,
-  position: () => void,
+  configure: (target: PlaneParameterTarget) => void,
+  onToggle: (section: HTMLElement, open: boolean) => void,
   button: (label: string, action: () => void, icon?: string) => HTMLButtonElement,
 ) {
   const list = node('div', 'plane-parameter-list');
   const section = createSpoiler({
-    className: 'plane-point-settings plane-parameter-settings',
+    className: 'plane-parameter-section',
     summary: 'Переменные',
     content: list,
-    onToggle: () => requestAnimationFrame(position),
+    onToggle: (open) => onToggle(section, open),
   });
   section.open = true;
   section.classList.add('spoiler-on');
@@ -72,6 +88,7 @@ export function createPlaneParameterPanel(
 
   function makeRow(name: string, initial: PlaneParameter, ownerId: string) {
     const pageId = state.pageId;
+    const key = graphParameterKey(graphId, name);
     const [symbol, index] = name.split('_');
     const glyph = greek[symbol] ?? symbol;
     const label = index ? glyph + ' ' + index : glyph;
@@ -87,7 +104,7 @@ export function createPlaneParameterPanel(
       label: 'Значение ' + label,
       onChange: (value) => {
         const plane = current();
-        if (plane?.id === ownerId) setPlaneParameterValue(plane, name, value);
+        if (plane?.id === ownerId) setPlaneParameterValue(plane, key, value);
       },
     });
     const [lowerLimit, upperLimit] = PARAMETER_LIMITS.value;
@@ -97,124 +114,61 @@ export function createPlaneParameterPanel(
       upperLimit,
       label: 'Диапазон ' + label,
       valueLabel: 'Ползунок ' + label,
-      onDragEnd: () => finishPlaneParameterDrag(pageId, ownerId, name),
+      onDragEnd: () => finishPlaneParameterDrag(pageId, ownerId, key),
       onChange: (next, { field, dragging }) => {
         const plane = current();
         if (plane?.id !== ownerId) return;
         if (field === 'value') {
-          setPlaneParameterValue(plane, name, next.value, dragging);
+          setPlaneParameterValue(plane, key, next.value, dragging);
           return;
         }
-        const parameter = planePlaybackSnapshot(plane, pageId).parameters?.[name];
+        const parameter = storedParameter(planePlaybackSnapshot(plane, pageId), key);
         if (!parameter) return;
         const valid = readPlaneParameters({ [name]: { ...parameter, ...next } });
         if (!valid) {
           range.setValues(parameter);
           return;
         }
-        setPlaneParameterSettings(plane, name, valid[name], dragging);
+        setPlaneParameterSettings(plane, key, valid[name], dragging);
       },
     });
-    const settings = node('form', 'plane-parameter-options');
-    settings.hidden = true;
-    settings.setAttribute('aria-label', 'Настройки ' + label);
-    const values = node('div', 'plane-parameter-fields');
-    const error = node('p', 'plane-graph-status plane-graph-error');
-    error.setAttribute('aria-live', 'polite');
-    error.hidden = true;
-    const inputs = [
-      ['step', 'Шаг'],
-      ['duration', 'Время прохода, с'],
-    ].map(([key, title]) => {
-      const field = node('label', 'plane-number');
-      const input = node('input');
-      input.type = 'number';
-      input.step = 'any';
-      input.required = true;
-      field.append(node('span', '', title), input);
-      values.append(field);
-      return [key as 'step' | 'duration', input] as const;
-    });
-    const modes = node('select');
-    for (const [mode, title] of [
-      ['once', 'Однократно'],
-      ['loop', 'По кругу'],
-      ['alternate', 'Туда и обратно'],
-    ]) {
-      const option = node('option', '', title);
-      option.value = mode;
-      modes.append(option);
-    }
-    const modeField = node('label', 'plane-number');
-    modeField.append(node('span', '', 'Повтор'), modes);
-    const reset = button('Сбросить значение', () => {
-      const plane = current();
-      if (plane) setPlaneParameterValue(plane, name, DEFAULT_PARAMETER.value);
-    });
-    const apply = node('button', 'plane-menu-button plane-graph-save', 'Применить');
-    apply.type = 'submit';
-    const actions = node('div', 'plane-graph-actions');
-    actions.append(reset, apply);
-    settings.append(values, modeField, error, actions);
-
     const play = button(
       'Запустить анимацию ' + label,
       () => {
         const plane = current();
-        if (plane) togglePlaneParameter(plane, name);
+        if (plane?.id === ownerId) togglePlaneParameter(plane, key);
       },
       ICONS.play,
     );
-    const configure = button(
-      'Настройки переменной ' + label,
+    const options = button('Настройки переменной ' + label, () => configure(target), ICONS.settings);
+    options.setAttribute('aria-expanded', 'false');
+    options.setAttribute('aria-controls', 'plane-parameter-settings');
+    options.setAttribute('aria-haspopup', 'dialog');
+    const reset = button(
+      'Сбросить значение и диапазон ' + label,
       () => {
         const plane = current();
-        if (!plane) return;
-        settings.hidden = !settings.hidden;
-        configure.setAttribute('aria-expanded', String(!settings.hidden));
-        error.hidden = true;
-        if (settings.hidden) return;
-        pausePlaneParameter(plane, name);
-        const parameter = planePlaybackSnapshot(plane, state.pageId).parameters?.[name];
+        if (plane?.id !== ownerId) return;
+        const parameter = storedParameter(planePlaybackSnapshot(plane, pageId), key);
         if (!parameter) return;
-        for (const [key, input] of inputs) input.value = String(parameter[key]);
-        modes.value = parameter.mode;
-        inputs[0][1].focus({ preventScroll: true });
+        const { value, min, max, step } = DEFAULT_PARAMETER;
+        setPlaneParameterSettings(plane, key, { ...parameter, value, min, max, step }, false);
       },
-      ICONS.settings,
+      ICONS.resetView,
     );
-    configure.setAttribute('aria-expanded', 'false');
-    settings.addEventListener('input', () => {
-      error.hidden = true;
-    });
-    settings.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const plane = current();
-      const parameter = plane && planePlaybackSnapshot(plane, state.pageId).parameters?.[name];
-      if (!plane || !parameter) return;
-      const options = Object.fromEntries(inputs.map(([key, input]) => [key, input.valueAsNumber]));
-      const valid = readPlaneParameters({ [name]: { ...parameter, ...options, mode: modes.value } });
-      if (!valid) {
-        error.textContent =
-          'Проверьте диапазон, шаг и время прохода от ' + PARAMETER_LIMITS.duration.join(' до ') + ' с.';
-        error.hidden = false;
-        return;
-      }
-      setPlaneParameterSettings(plane, name, valid[name]);
-      settings.hidden = true;
-      configure.setAttribute('aria-expanded', 'false');
-      configure.focus({ preventScroll: true });
-    });
     const controls = node('div', 'plane-parameter-row');
     const header = node('div', 'plane-parameter-header');
     const value = node('div', 'plane-parameter-value');
     value.append(notation, numberField.el);
-    header.append(value, configure);
+    const actions = node('div', 'plane-parameter-actions');
+    actions.append(reset, options);
+    header.append(value, actions);
     const footer = node('div', 'plane-parameter-range');
     footer.append(range.el, play);
     controls.append(header, footer);
-    const row = node('div');
-    row.append(controls, settings);
+    const row = node('div', 'plane-parameter-item');
+    row.append(controls);
+    const target = { key, label, row, trigger: options };
     let motion: ReturnType<typeof planePlaybackMotion>;
     return {
       row,
@@ -248,23 +202,156 @@ export function createPlaneParameterPanel(
     };
   }
 
-  let rows = new Map<string, ReturnType<typeof makeRow>>();
-  let planeId: string | undefined;
-  function update(plane?: CoordinatePlaneEl): void {
-    const parameters = plane?.parameters;
-    section.hidden = !parameters;
-    if (!plane || !parameters) return;
-    const snapshot = planePlaybackSnapshot(plane, state.pageId).parameters!;
-    const names = Object.keys(parameters);
-    if (plane.id !== planeId || names.length !== rows.size || names.some((name) => !rows.has(name))) {
-      planeId = plane.id;
-      rows = new Map(names.map((name) => [name, makeRow(name, snapshot[name], plane.id)]));
-      list.replaceChildren(...Array.from(rows.values(), (item) => item.row));
+  const rows = new Map<string, ReturnType<typeof makeRow>>();
+  function update(plane: CoordinatePlaneEl, snapshot: CoordinatePlaneEl, names: readonly string[]): void {
+    for (const [name, item] of rows) {
+      if (names.includes(name) && storedParameter(snapshot, graphParameterKey(graphId, name))) continue;
+      item.row.remove();
+      rows.delete(name);
     }
-    for (const [name, item] of rows) item.update(snapshot[name], planePlaybackMotion(plane, name));
+    let sibling = list.firstElementChild;
+    for (const name of names) {
+      const key = graphParameterKey(graphId, name);
+      const parameter = storedParameter(snapshot, key);
+      if (!parameter) continue;
+      const item = rows.get(name) ?? makeRow(name, parameter, plane.id);
+      rows.set(name, item);
+      if (item.row !== sibling) list.insertBefore(item.row, sibling);
+      sibling = item.row.nextElementSibling;
+      item.update(parameter, planePlaybackMotion(plane, key));
+    }
+    section.hidden = !rows.size;
   }
-  onPlanePlaybackChange(() => {
-    if (!section.hidden) update(current());
-  });
   return { section, update };
+}
+
+export function createPlaneParameterSettings(current: () => CoordinatePlaneEl | undefined) {
+  const surface = node('section', 'plane-graph-settings');
+  surface.id = 'plane-parameter-settings';
+  surface.hidden = true;
+  surface.tabIndex = -1;
+  surface.setAttribute('role', 'dialog');
+  const scroller = node('div', 'plane-graph-scroll');
+  const content = node('div', 'plane-graph-settings-content');
+  const values = node('div', 'plane-parameter-fields');
+  const error = node('p', 'plane-graph-status plane-graph-error');
+  error.setAttribute('aria-live', 'polite');
+  error.hidden = true;
+  const clearError = () => {
+    error.hidden = true;
+  };
+  let target: PlaneParameterTarget | undefined;
+  function apply(options: PlaneParameterOptions): PlaneParameter | undefined {
+    const plane = current();
+    if (!plane || !target) return;
+    const { key } = target;
+    const parameter = storedParameter(planePlaybackSnapshot(plane, state.pageId), key);
+    if (!parameter) return;
+    const valid = readPlaneParameters({ [key]: { ...parameter, ...options } }, plane.graphs);
+    if (!valid) {
+      error.textContent = 'Шаг не должен превышать длину диапазона.';
+      error.hidden = false;
+      return parameter;
+    }
+    clearError();
+    updatePlaneParameterOptions(plane, key, options);
+  }
+  const numberField = (key: 'step' | 'duration', label: string, increment: number) => {
+    const [min, max] = PARAMETER_LIMITS[key];
+    const input = createNumberInput({
+      value: DEFAULT_PARAMETER[key],
+      min,
+      max,
+      step: increment,
+      label,
+      onChange(value) {
+        const previous = apply({ [key]: value });
+        if (previous) input.setValue(previous[key], true);
+      },
+    });
+    const field = node('div', 'plane-number');
+    field.append(node('span', '', label), input.el);
+    values.append(field);
+    return input;
+  };
+  const step = numberField('step', 'Шаг', 0.1);
+  const duration = numberField('duration', 'Время прохода, с', 0.5);
+  const mode = createSpringSelect({
+    className: 'plane-menu-button plane-parameter-mode',
+    label: 'Повтор',
+    options: [
+      { value: 'once', label: 'Однократно' },
+      { value: 'loop', label: 'По кругу' },
+      { value: 'alternate', label: 'Туда и обратно' },
+    ],
+    value: DEFAULT_PARAMETER.mode,
+    onChange(value) {
+      apply({ mode: value as PlaneParameter['mode'] });
+    },
+  });
+  const modeField = node('div', 'plane-number');
+  modeField.append(node('span', '', 'Повтор'), mode.el);
+  const speedLabel = 'Скорость анимации';
+  const speed = createSpringSelect({
+    className: 'plane-menu-button plane-parameter-mode',
+    label: speedLabel,
+    options: PARAMETER_LIMITS.speeds.map((value) => ({ value: String(value), label: value + 'x' })),
+    value: '1',
+    onChange(value) {
+      apply({ speed: Number(value) });
+    },
+  });
+  const speedField = node('div', 'plane-number');
+  speedField.append(node('span', '', speedLabel), speed.el);
+  content.append(values, modeField, speedField, error);
+  scroller.append(content);
+  surface.append(scroller);
+  content.addEventListener('input', clearError);
+
+  function sync(parameter: PlaneParameter, force = false): void {
+    for (const [field, value] of [
+      [step, parameter.step],
+      [duration, parameter.duration],
+    ] as const) {
+      if (force || (field.value !== value && !field.el.hasAttribute('data-editing'))) field.setValue(value, true);
+    }
+    mode.setValue(parameter.mode, true);
+    speed.setValue(String(parameter.speed ?? 1), true);
+  }
+
+  return {
+    surface,
+    scroller,
+    get dropdown() {
+      return [mode, speed].find((item) => item.open);
+    },
+    get target() {
+      return target;
+    },
+    open(next: PlaneParameterTarget) {
+      const plane = current();
+      const parameter = plane && storedParameter(planePlaybackSnapshot(plane, state.pageId), next.key);
+      if (!plane || !parameter) return;
+      target = next;
+      surface.hidden = false;
+      surface.setAttribute('aria-label', 'Настройки переменной ' + next.label);
+      next.trigger.setAttribute('aria-expanded', 'true');
+      sync(parameter, true);
+      scroller.scrollTop = 0;
+      clearError();
+    },
+    update(snapshot: CoordinatePlaneEl) {
+      const parameter = target && storedParameter(snapshot, target.key);
+      if (parameter) sync(parameter);
+    },
+    close() {
+      const previous = target;
+      target = undefined;
+      previous?.trigger.setAttribute('aria-expanded', 'false');
+      mode.close(true);
+      speed.close(true);
+      surface.hidden = true;
+      return previous?.trigger;
+    },
+  };
 }

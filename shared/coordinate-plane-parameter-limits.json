@@ -3,6 +3,7 @@
   "value": [-1000000, 1000000],
   "step": [0.000001, 2000000],
   "duration": [0.5, 120],
+  "speeds": [0.25, 0.5, 1, 2, 3, 5],
   "modes": ["once", "loop", "alternate"],
   "symbol": "^(?!(?:[eixy]|pi)(?:_|$))(?:[a-zA-Z]|alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|omicron|rho|varrho|sigma|varsigma|tau|upsilon|phi|varphi|chi|psi|omega)(?:_[a-zA-Z0-9]{1,6})?$"
 }

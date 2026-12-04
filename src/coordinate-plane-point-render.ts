@@ -1,5 +1,6 @@
 import { localToMath, mathToLocal } from './coordinate-plane';
 import { graphParameterValues, resourceForGraph } from './coordinate-plane-graph-render';
+import { graphParameterIsMoving } from './coordinate-plane-parameters';
 import { movingPlaneParameters } from './coordinate-plane-playback';
 import {
   searchGraphPoints,
@@ -84,9 +85,13 @@ function steadyPointPlane(plane: CoordinatePlaneEl): CoordinatePlaneEl {
   const graphs = (plane.graphs ?? []).filter((graph) => {
     if (!graph.visible) return false;
     const expression = resourceForGraph(graph).result;
-    if (!expression || !('function' in expression) || expression.parameters.some((name) => moving.names.has(name)))
+    if (
+      !expression ||
+      !('function' in expression) ||
+      expression.parameters.some((name) => graphParameterIsMoving(plane, graph.id, name, moving.names))
+    )
       return false;
-    keyParts.push(graph.id, ...Object.values(graphParameterValues(plane, expression)));
+    keyParts.push(graph.id, ...Object.values(graphParameterValues(plane, graph.id, expression)));
     return true;
   });
   const key = JSON.stringify(keyParts);
@@ -170,7 +175,7 @@ function pointEntry(
             return [
               {
                 id,
-                fn: result.parameters.length ? result.bind(graphParameterValues(plane, result)) : result.function,
+                fn: result.parameters.length ? result.bind(graphParameterValues(plane, id, result)) : result.function,
                 options: prefs.graphs && Object.hasOwn(prefs.graphs, id) ? prefs.graphs[id] : undefined,
               },
             ];

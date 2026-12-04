@@ -2,8 +2,8 @@ import { showPill } from './activity-pills';
 import { animateCameraTo } from './camera-anim';
 import { planeAt } from './coordinate-plane-content';
 import { frameVisible, planeForFunction, planePlacement } from './coordinate-plane-formula-layout';
-import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
-import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
+import { graphExpressionResource } from './coordinate-plane-graph-render';
+import { PARAMETER_LIMITS, withGraphParameters } from './coordinate-plane-parameters';
 import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs } from './coordinate-plane-graphs';
 import { canonicalMathLatex, mathExpression } from './math/expression';
 import { claimMenu, releaseMenu } from './menu-motion';
@@ -36,10 +36,8 @@ export function appendFormulaGraph(plane: CoordinatePlaneEl, latex: string, name
   const graphs = planeGraphs(plane);
   if (!elements.includes(plane) || !canManagePlaneGraphs() || !canTouchElement(plane)) return;
   if (graphs.length >= GRAPH_LIMITS.count || names.length > PARAMETER_LIMITS.count) return;
-  const next = withPlaneParameters(
-    withPlaneGraphs(plane, [...graphs, newPlaneGraph(uid(), graphs.length, latex)]),
-    names,
-  );
+  const graph = newPlaneGraph(uid(), graphs.length, latex);
+  const next = withGraphParameters(withPlaneGraphs(plane, [...graphs, graph]), graph.id, names);
   pushHistory(elements);
   replaceElements(
     elements.map((el) => (el === plane ? next : el)),
@@ -76,7 +74,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     project: string;
     page: string;
     tool: typeof state.tool;
-    latex?: string;
+    graph?: { latex: string; parameters: readonly string[] };
   }
   let request: Request | undefined;
   let pointer: { x: number; y: number } | undefined;
@@ -107,7 +105,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
   }
 
   function cancelPick() {
-    const picking = !!request?.latex;
+    const picking = !!request?.graph;
     stop();
     if (picking) wrap.querySelector<HTMLElement>('.qm-math-graph summary')?.focus({ preventScroll: true });
   }
@@ -127,7 +125,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
   }
 
   function position(cam: Camera) {
-    if (!request?.latex || !pointer) {
+    if (!request?.graph || !pointer) {
       highlight.hidden = true;
       return;
     }
@@ -150,13 +148,13 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     if (
       request &&
       (!current(request) ||
-        (request.latex && !state.board.elements.some((el) => el.type === 'coordinatePlane' && available(el))))
+        (request.graph && !state.board.elements.some((el) => el.type === 'coordinatePlane' && available(el))))
     )
       stop();
   });
   onBoardFrame(position);
   canvas.addEventListener('pointermove', (event) => {
-    if (!request?.latex) return;
+    if (!request?.graph) return;
     pointer = eventPoint(event);
     if (pressed?.id === event.pointerId && Math.hypot(pointer.x - pressed.x, pointer.y - pressed.y) > 10)
       pressed = undefined;
@@ -166,12 +164,12 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     pressed = undefined;
     pointer = undefined;
     position(state.camera);
-    if (request?.latex) status.textContent = 'Выберите координатную плоскость';
+    if (request?.graph) status.textContent = 'Выберите координатную плоскость';
   });
   canvas.addEventListener(
     'pointerdown',
     (event) => {
-      if (!request?.latex || !current(request) || event.button !== 0) return;
+      if (!request?.graph || !current(request) || event.button !== 0) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       pressed = event.isPrimary ? { id: event.pointerId, ...eventPoint(event) } : undefined;
@@ -183,8 +181,8 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
   });
   canvas.addEventListener(
     'pointerup',
-    async (event) => {
-      if (!request?.latex || !current(request) || event.pointerId !== pressed?.id || event.button !== 0) return;
+    (event) => {
+      if (!request?.graph || !current(request) || event.pointerId !== pressed?.id || event.button !== 0) return;
       event.stopImmediatePropagation();
       const point = eventPoint(event);
       const tap = Math.hypot(point.x - pressed.x, point.y - pressed.y) <= 10;
@@ -196,26 +194,9 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
         status.textContent = CAPACITY;
         return;
       }
-      const graphs = planeGraphs(plane);
-      const graph = newPlaneGraph(uid(), graphs.length, request.latex);
-      const active = request;
-      const next = [...graphs, graph];
-      let names: string[];
-      try {
-        names = await graphParameterNames(next);
-      } catch (error) {
-        if (current(active) && error instanceof Error) status.textContent = error.message;
-        return;
-      }
-      const latest = state.board.elements.find((el) => el.id === plane.id);
-      if (!current(active) || latest?.type !== 'coordinatePlane' || latest.graphs !== plane.graphs) return;
-      if (names.length > PARAMETER_LIMITS.count) {
-        status.textContent = 'Достигнут предел переменных в этой плоскости';
-        return;
-      }
-      if (!available(latest)) return;
+      const { latex, parameters } = request.graph;
       stop();
-      appendFormulaGraph(latest, active.latex!, names);
+      appendFormulaGraph(plane, latex, parameters);
       selectInserted(plane.id);
     },
     { capture: true },
@@ -255,7 +236,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
         return;
       }
       claimMenu(MENU, stop);
-      active.latex = result.latex;
+      active.graph = result;
       guide.hidden = false;
       status.textContent = 'Выберите координатную плоскость';
       wrap.classList.add('formula-graph-picking');
@@ -273,7 +254,8 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     if (!placement) return warn('Не удалось разместить координатную плоскость рядом с формулой');
     const plane = planeForFunction(uid(), placement.frame, result.function);
     if (!plane) return warn('Не удалось подобрать видимый диапазон функции');
-    addElement(withPlaneParameters(withPlaneGraphs(plane, [newPlaneGraph(uid(), 0, result.latex)]), result.parameters));
+    const graph = newPlaneGraph(uid(), 0, result.latex);
+    addElement(withGraphParameters(withPlaneGraphs(plane, [graph]), graph.id, result.parameters));
     selectInserted(plane.id);
     if (!frameVisible(plane, placement.view)) animateCameraTo(plane.x + plane.w / 2, plane.y + plane.h / 2);
   };

@@ -200,6 +200,7 @@ export interface PlaneParameter {
   max: number;
   step: number;
   duration: number;
+  speed?: number;
   mode: 'once' | 'loop' | 'alternate';
 }
 
@@ -211,6 +212,7 @@ export interface CoordinatePlaneEl extends BaseEl {
   graphLegend?: true;
   graphLegendScale?: number;
   significantPoints?: PlanePointOptions;
+  /** Ключи вида «id графика:имя». В старых досках общие значения хранятся по имени. */
   parameters?: Record<string, PlaneParameter>;
   color?: string;
   width?: number;

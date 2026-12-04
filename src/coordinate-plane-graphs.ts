@@ -1,5 +1,5 @@
 import limits from '../shared/coordinate-plane-graph-limits.json';
-import { planeParameters } from './coordinate-plane-parameters';
+import { parametersForGraphs, planeParameters } from './coordinate-plane-parameters';
 import type {
   CoordinatePlaneEl,
   CoordinatePlaneGraph,
@@ -20,12 +20,13 @@ export function withPlaneGraphs(plane: CoordinatePlaneEl, graphs: CoordinatePlan
   const { graphs: _graphs, graphLegend, graphLegendScale, significantPoints, parameters, ...rest } = plane;
   if (!graphs.length) return rest;
   const options = significantPoints && withPointGraphIds(significantPoints, graphs);
+  const graphParameters = parametersForGraphs(parameters, graphs);
   const next = {
     ...rest,
     graphs,
     ...(graphLegend && { graphLegend }),
     ...(graphLegendScale !== undefined && { graphLegendScale }),
-    ...(parameters && { parameters }),
+    ...(graphParameters && { parameters: graphParameters }),
   };
   return options ? { ...next, significantPoints: options } : next;
 }

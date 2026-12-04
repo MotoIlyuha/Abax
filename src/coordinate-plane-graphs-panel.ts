@@ -1,8 +1,12 @@
 import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs, withPointOptions } from './coordinate-plane-graphs';
 import type { BindGraphDrag } from './coordinate-plane-formula-drag';
-import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
-import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
-import { createPlaneParameterPanel } from './coordinate-plane-parameter-panel';
+import { graphExpressionResource, resourceForGraph } from './coordinate-plane-graph-render';
+import { withGraphParameters } from './coordinate-plane-parameters';
+import {
+  createPlaneParameterPanel,
+  createPlaneParameterSettings,
+  type PlaneParameterTarget,
+} from './coordinate-plane-parameter-panel';
 import { planePlaybackSnapshot } from './coordinate-plane-playback';
 import { planePointPresence, planePointViewport } from './coordinate-plane-point-render';
 import { hitTest } from './geom';
@@ -63,6 +67,8 @@ interface Row {
   image: HTMLSpanElement;
   visibility: HTMLButtonElement;
   settings: HTMLButtonElement;
+  variables: ReturnType<typeof createPlaneParameterPanel>;
+  variableNames: readonly string[];
   graph?: Graph;
 }
 
@@ -122,6 +128,7 @@ export function createPlaneGraphsPanel(
   let pageId: string;
   let projectId: string;
   let shownPlane: CoordinatePlaneEl | undefined;
+  let variableSnapshot: CoordinatePlaneEl | undefined;
   let draft: Draft | undefined;
   let settingsId: string | undefined;
   let shownDraftGraph: Graph | undefined;
@@ -261,6 +268,9 @@ export function createPlaneGraphsPanel(
   settingsScroller.append(settingsContent);
   settings.append(settingsScroller);
   attachOverlayScroll(settingsScroller, { axis: 'y', host: settings });
+  const variableSettings = createPlaneParameterSettings(current);
+  wrap.append(variableSettings.surface);
+  attachOverlayScroll(variableSettings.scroller, { axis: 'y', host: variableSettings.surface });
 
   const shared = node('section', 'plane-point-shared');
   const planeFlags = node('div', 'plane-point-flags');
@@ -279,10 +289,9 @@ export function createPlaneGraphsPanel(
     commitPlane(plane, enabled ? { ...rest, graphLegend: true } : rest);
   });
   shared.append(showHeading(), planeFlags);
-  const variables = createPlaneParameterPanel(current, position, button);
   const scroller = node('div', 'plane-graph-scroll');
   const content = node('div', 'plane-graphs-content');
-  content.append(title, empty, list, shared, variables.section);
+  content.append(title, empty, list, shared);
   scroller.append(content);
   panel.append(scroller);
   attachOverlayScroll(scroller, { axis: 'y', host: panel });
@@ -319,28 +328,30 @@ export function createPlaneGraphsPanel(
     panel.style.left = px(left);
     panel.style.width = px(right - left);
 
-    const row = settingsId && rows.get(settingsId);
-    const beside = row && right + gap + SETTINGS_WIDTH <= rightLimit;
-    if (row) {
-      const parent = beside ? wrap : row.group;
-      if (settings.parentElement !== parent) {
-        parent.append(settings);
-        if (!beside) settings.removeAttribute('style');
+    const inline = variableSettings.target?.row ?? (settingsId ? rows.get(settingsId)?.group : undefined);
+    const surface = variableSettings.target ? variableSettings.surface : settings;
+    const subScroller = variableSettings.target ? variableSettings.scroller : settingsScroller;
+    const beside = inline && right + gap + SETTINGS_WIDTH <= rightLimit;
+    if (inline) {
+      const parent = beside ? wrap : inline;
+      if (surface.parentElement !== parent) {
+        parent.append(surface);
+        if (!beside) surface.removeAttribute('style');
       }
-      settings.classList.toggle('plane-graph-settings-floating', !!beside);
+      surface.classList.toggle('plane-graph-settings-floating', !!beside);
     }
 
-    const preferredHeight = Math.max(scroller.scrollHeight + 2, beside ? settingsScroller.scrollHeight + 2 : 0);
+    const preferredHeight = Math.max(scroller.scrollHeight + 2, beside ? subScroller.scrollHeight + 2 : 0);
     const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
     const space = Math.max(0, useBelow ? spaceBelow : above - margin);
     panel.style.maxHeight = px(space);
     const top = useBelow ? below : Math.max(margin, above - Math.min(space, preferredHeight));
     panel.style.top = px(top);
     if (beside) {
-      settings.style.left = px(right + gap);
-      settings.style.top = px(top);
-      settings.style.width = px(SETTINGS_WIDTH);
-      settings.style.maxHeight = px(Math.max(0, available - top - margin));
+      surface.style.left = px(right + gap);
+      surface.style.top = px(top);
+      surface.style.width = px(SETTINGS_WIDTH);
+      surface.style.maxHeight = px(Math.max(0, available - top - margin));
     }
   }
 
@@ -419,16 +430,39 @@ export function createPlaneGraphsPanel(
   }
 
   function toggleSettings(id: string): void {
-    const plane = current();
-    if (!plane) return;
+    if (!current()) return;
+    closeVariableSettings(false);
     settingsId = settingsId === id ? undefined : id;
     render();
-    if (!settings.hidden && settings.parentElement !== wrap) {
-      const top = settings.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-      if (top + settings.offsetHeight > scroller.clientHeight)
-        scroller.scrollTop += Math.min(top - 8, top + settings.offsetHeight - scroller.clientHeight + 8);
+    focusSettings(settings);
+  }
+
+  function toggleVariableSettings(target: PlaneParameterTarget): void {
+    const same = target === variableSettings.target;
+    closeVariableSettings(false);
+    if (same) return;
+    settingsId = undefined;
+    variableSettings.open(target);
+    render();
+    focusSettings(variableSettings.surface);
+  }
+
+  function closeVariableSettings(focus: boolean): void {
+    const trigger = variableSettings.close();
+    if (!trigger) return;
+    if (variableSettings.surface.parentElement !== wrap) wrap.append(variableSettings.surface);
+    position();
+    if (focus) trigger.focus({ preventScroll: true });
+  }
+
+  function focusSettings(surface: HTMLElement): void {
+    if (surface.hidden) return;
+    if (surface.parentElement !== wrap) {
+      const top = surface.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      if (top + surface.offsetHeight > scroller.clientHeight)
+        scroller.scrollTop += Math.min(top - 8, top + surface.offsetHeight - scroller.clientHeight + 8);
     }
-    if (!settings.hidden) settings.focus({ preventScroll: true });
+    surface.focus({ preventScroll: true });
   }
 
   function changeStyle(change: Partial<Pick<Graph, 'color' | 'style' | 'width'>>, first = true): void {
@@ -519,7 +553,14 @@ export function createPlaneGraphsPanel(
         if (draft?.graph.id === id && !draft.original) {
           finishDraft();
           add.focus({ preventScroll: true });
-        } else void removeGraph(plane.id, id);
+        } else {
+          if (draft?.graph.id === id) finishDraft();
+          add.focus({ preventScroll: true });
+          commit(
+            plane,
+            planeGraphs(plane).filter((graph) => graph.id !== id),
+          );
+        }
       },
       ICONS.zoomOut,
     );
@@ -540,8 +581,19 @@ export function createPlaneGraphsPanel(
     options.setAttribute('aria-controls', settings.id);
     options.setAttribute('aria-haspopup', 'dialog');
     row.append(remove, formula, visibility, options);
-    group.append(row);
-    return { group, row, formula, image, visibility, settings: options };
+    const variables = createPlaneParameterPanel(
+      id,
+      current,
+      toggleVariableSettings,
+      (section, open) => {
+        if (!open && variableSettings.target && section.contains(variableSettings.target.row))
+          closeVariableSettings(false);
+        position();
+      },
+      button,
+    );
+    group.append(row, variables.section);
+    return { group, row, formula, image, visibility, settings: options, variables, variableNames: [] };
   }
 
   function render(): void {
@@ -561,11 +613,18 @@ export function createPlaneGraphsPanel(
     if (changed || shownDraftGraph !== draft?.graph || shownSettingsId !== settingsId) {
       updateSettings(plane);
       renderRows(graphs);
+      variableSnapshot = undefined;
       shownDraftGraph = draft?.graph;
       shownSettingsId = settingsId;
     }
     updateShared(plane, previous);
-    variables.update(plane);
+    const snapshot = planePlaybackSnapshot(plane, pageId);
+    if (variableSnapshot !== snapshot) {
+      variableSnapshot = snapshot;
+      for (const row of rows.values()) row.variables.update(plane, snapshot, row.variableNames);
+      variableSettings.update(snapshot);
+    }
+    if (variableSettings.target && !list.contains(variableSettings.target.row)) closeVariableSettings(false);
     position();
     if (changed && draft?.field) void validate(false);
   }
@@ -595,7 +654,20 @@ export function createPlaneGraphsPanel(
       }
       const previous = row.graph;
       row.graph = graph;
-      if (graph.latex && previous?.latex !== graph.latex) showFormula(row, graph);
+      if (graph.latex && previous?.latex !== graph.latex) {
+        showFormula(row, graph);
+        const resource = resourceForGraph(graph);
+        const updateNames = (result: NonNullable<typeof resource.result>) => {
+          const plane = current();
+          if (!plane || rows.get(graph.id) !== row || row.graph?.latex !== graph.latex) return;
+          row.variableNames = 'function' in result ? result.parameters : [];
+          row.variables.update(plane, planePlaybackSnapshot(plane, pageId), row.variableNames);
+          if (variableSettings.target && !list.contains(variableSettings.target.row)) closeVariableSettings(false);
+          position();
+        };
+        if (resource.result) updateNames(resource.result);
+        else void resource.promise.then(updateNames);
+      }
       if (editing && fieldSlot.parentElement !== row.row) {
         row.row.insertBefore(fieldSlot, row.visibility);
         row.row.insertBefore(keyboard, row.settings);
@@ -609,27 +681,6 @@ export function createPlaneGraphsPanel(
 
   function commit(plane: CoordinatePlaneEl, graphs: Graph[]): void {
     commitPlane(plane, withPlaneGraphs(plane, graphs));
-  }
-
-  async function removeGraph(planeId: string, graphId: string): Promise<void> {
-    if (draft?.graph.id === graphId) finishDraft();
-    if (settingsId === graphId) settingsId = undefined;
-    add.focus({ preventScroll: true });
-    try {
-      let plane = current();
-      while (plane?.id === planeId && planeGraphs(plane).some((graph) => graph.id === graphId)) {
-        const graphs = planeGraphs(plane).filter((graph) => graph.id !== graphId);
-        const names = await graphParameterNames(graphs);
-        const latest = current();
-        if (latest?.id === planeId && latest.graphs === plane.graphs) {
-          commitPlane(latest, withPlaneParameters(withPlaneGraphs(latest, graphs), names));
-          return;
-        }
-        plane = latest;
-      }
-    } catch (error) {
-      if (current()?.id === planeId && error instanceof Error) report(error.message, true);
-    }
   }
 
   function commitPlane(plane: CoordinatePlaneEl, replacement: CoordinatePlaneEl, record = true): void {
@@ -693,29 +744,24 @@ export function createPlaneGraphsPanel(
       report('Достигнут предел графиков в этой плоскости', true);
       return;
     }
-    const graph = { ...(original ?? active.graph), latex };
-    const next = original ? before.map((item) => (item === original ? graph : item)) : [...before, graph];
-    let names: string[];
-    try {
-      names = await graphParameterNames(next);
-    } catch (error) {
-      if (active === draft && revision === active.revision && error instanceof Error) report(error.message, true);
-      return;
-    }
+    const previous = original && (await resourceForGraph(original).promise);
+    const previousNames = previous && 'function' in previous ? previous.parameters : [];
     const latest = current();
     if (active !== draft || revision !== active.revision || latest?.id !== plane.id || latest.graphs !== plane.graphs)
       return;
-    if (names.length > PARAMETER_LIMITS.count) {
-      setPlaneGraphPreview();
-      report('В одной плоскости доступно до ' + PARAMETER_LIMITS.count + ' переменных', true);
-      return;
-    }
+    const graph = { ...(original ?? active.graph), latex };
+    const next = original ? before.map((item) => (item === original ? graph : item)) : [...before, graph];
     if (saving) {
       const keepSettings = settingsId === graph.id;
       finishDraft(false);
       if (keepSettings) settingsId = graph.id;
       if (!original || original.latex !== graph.latex) {
-        let replacement = withPlaneParameters(withPlaneGraphs(latest, next), names);
+        let replacement = withGraphParameters(
+          withPlaneGraphs(latest, next),
+          graph.id,
+          result.parameters,
+          previousNames,
+        );
         if (active.flags) {
           const options = replacement.significantPoints;
           replacement = withPointOptions(replacement, {
@@ -735,9 +781,11 @@ export function createPlaneGraphsPanel(
       return;
     }
     const preview = original ? before.map((item) => (item === original ? { ...graph, visible: true } : item)) : next;
-    const { significantPoints: _options, ...previewPlane } = withPlaneParameters(
+    const { significantPoints: _options, ...previewPlane } = withGraphParameters(
       withPlaneGraphs(latest, preview),
-      names,
+      graph.id,
+      result.parameters,
+      previousNames,
     );
     setPlaneGraphPreview(latest, previewPlane);
   }
@@ -858,6 +906,7 @@ export function createPlaneGraphsPanel(
     const trigger = anchor;
     anchor = undefined;
     finishDraft();
+    closeVariableSettings(false);
     settingsId = shownPlane = undefined;
     settings.hidden = true;
     if (settings.parentElement !== wrap) wrap.append(settings);
@@ -894,7 +943,7 @@ export function createPlaneGraphsPanel(
       from: trigger,
       place: position,
       onSettled: position,
-      items: () => [title, empty, list, shared, variables.section].filter((item) => !item.hidden),
+      items: () => [title, empty, list, shared].filter((item) => !item.hidden),
     });
     if (!draft?.field) add.focus({ preventScroll: true });
   }
@@ -908,6 +957,7 @@ export function createPlaneGraphsPanel(
         !(target instanceof Element) ||
         panel.contains(target) ||
         settings.contains(target) ||
+        variableSettings.surface.contains(target) ||
         anchor.contains(target)
       )
         return;
@@ -933,9 +983,23 @@ export function createPlaneGraphsPanel(
   function keydown(event: KeyboardEvent): void {
     if (event.isComposing || draft?.field?.mode === 'latex') return;
     if (event.key === 'Escape') {
+      const dropdown = variableSettings.dropdown;
+      if (dropdown) {
+        dropdown.close();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (
+        event.target instanceof HTMLInputElement &&
+        event.target.closest('.number-input') &&
+        event.target.value !== event.target.getAttribute('aria-valuetext')
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       if (draft?.field && window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide();
+      else if (variableSettings.target) closeVariableSettings(true);
       else if (settingsId) {
         const trigger = rows.get(settingsId)?.settings;
         settingsId = undefined;
@@ -957,7 +1021,12 @@ export function createPlaneGraphsPanel(
     'keydown',
     (event) => {
       if (!anchor || event.key !== 'Escape' || !(event.target instanceof Node)) return;
-      if (!panel.contains(event.target) && !settings.contains(event.target)) keydown(event);
+      if (
+        !panel.contains(event.target) &&
+        !settings.contains(event.target) &&
+        !variableSettings.surface.contains(event.target)
+      )
+        keydown(event);
     },
     { capture: true },
   );
@@ -968,7 +1037,14 @@ export function createPlaneGraphsPanel(
     },
     { capture: true },
   );
-  for (const surface of [panel, settings]) {
+  variableSettings.surface.addEventListener(
+    'keydown',
+    (event) => {
+      if (variableSettings.surface.parentElement === wrap) keydown(event);
+    },
+    { capture: true },
+  );
+  for (const surface of [panel, settings, variableSettings.surface]) {
     for (const name of ['keydown', 'copy', 'cut', 'paste', 'contextmenu'])
       surface.addEventListener(name, (event) => event.stopPropagation());
   }

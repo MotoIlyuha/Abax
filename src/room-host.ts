@@ -12,7 +12,7 @@ import { CHAT_HISTORY, chatMessageFor, cleanChatAttachment, createRateLimiter, n
 import { cleanCursorId } from './cursors';
 import { avatarKey, cleanAvatar, isAvatarPhoto } from './avatar-value';
 import { planeGraphs } from './coordinate-plane-graphs';
-import { applyParameterTracks, readParameterTracks, type ParameterTracks } from './coordinate-plane-parameters';
+import { applyParameterTracks, readParameterTracks, storedParameter, type ParameterTracks } from './coordinate-plane-parameters';
 import { guardPageReplace, guardPatch, type GuardWho } from './element-guard';
 import { addCommentReply, createCommentThread, deleteCommentThread, moveCommentThread, resolveCommentThread, toggleElementReaction } from './comments';
 import { mergeGuestTask, mergeHostTask, projectTaskForRole, submitTaskAttempt, updateStudentDraft } from './task-element';
@@ -625,7 +625,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     for (const [id, run] of playback) {
       const plane = playbackPlane(run.pageId, run.elId);
       const tracks = Object.entries(run.tracks).filter(([name]) =>
-        plane?.type === 'coordinatePlane' && plane.parameters && Object.hasOwn(plane.parameters, name),
+        plane?.type === 'coordinatePlane' && storedParameter(plane, name),
       );
       if (!tracks.length) {
         playback.delete(id);

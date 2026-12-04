@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { afterEach, expect, it } from 'vitest';
 import { createCoordinatePlane } from '../../src/coordinate-plane';
 import { sanitizeElement } from '../../src/file';
-import { DEFAULT_PARAMETER } from '../../src/coordinate-plane-parameters';
+import { DEFAULT_PARAMETER, graphParameterKey } from '../../src/coordinate-plane-parameters';
 import { createRoomHub, type RoomSocket } from '../../src/room-host';
 import type { BoardPatch } from '../../src/delta';
 import type { CoordinatePlaneEl, CoordinatePlaneGraph, StrokeEl } from '../../src/types';
@@ -247,10 +247,11 @@ it.each([
 });
 
 const parameterCaps = { ...caps, coordinatePlaneParameters: true };
+const parameterKey = graphParameterKey(graph.id, 'a');
 const parametric: CoordinatePlaneEl = {
   ...plane,
   graphs: [{ ...graph, latex: 'y=a*x' }],
-  parameters: { a: { ...DEFAULT_PARAMETER } },
+  parameters: { [parameterKey]: { ...DEFAULT_PARAMETER } },
 };
 const parametricProject = {
   ...project,
@@ -260,12 +261,21 @@ const parametricProject = {
 it('проверяет формат переменных и защищает данные в REST', async () => {
   expect(sanitizeElement(parametric)).toEqual(parametric);
   expect(validCoordinatePlane(parametric)).toBe(true);
+  const legacy = { ...parametric, parameters: { a: DEFAULT_PARAMETER } };
+  expect(sanitizeElement(legacy)).toEqual(legacy);
+  expect(validCoordinatePlane(legacy)).toBe(true);
+  const faster = { ...parametric, parameters: { [parameterKey]: { ...DEFAULT_PARAMETER, speed: 3 } } };
+  expect(sanitizeElement(faster)).toEqual(faster);
+  expect(validCoordinatePlane(faster)).toBe(true);
   for (const parameters of [
+    { 'missing:a': DEFAULT_PARAMETER },
+    { [graphParameterKey(graph.id, 'x')]: DEFAULT_PARAMETER },
     { x: DEFAULT_PARAMETER },
     { a: { ...DEFAULT_PARAMETER, min: 5 } },
     { a: { ...DEFAULT_PARAMETER, step: 0 } },
     { a: { ...DEFAULT_PARAMETER, value: Infinity } },
     { a: { ...DEFAULT_PARAMETER, duration: 0 } },
+    { a: { ...DEFAULT_PARAMETER, speed: 4 } },
     { a: { ...DEFAULT_PARAMETER, phase: 1 } },
   ]) {
     const invalid = { ...parametric, parameters };
@@ -277,7 +287,7 @@ it('проверяет формат переменных и защищает д�
   const url = '/api/projects/' + project.id;
   expect((await call(app, 'PUT', url, { project: parametricProject, ...parameterCaps }, { token })).status).toBe(200);
   expect((await call(app, 'PUT', url, { project, ...caps }, { token })).status).toBe(409);
-  const next = { ...parametric, parameters: { a: { ...DEFAULT_PARAMETER, value: 3 } } };
+  const next = { ...parametric, parameters: { [parameterKey]: { ...DEFAULT_PARAMETER, value: 3 } } };
   const update = patch([{ op: 'put', el: next }]);
   expect((await call(app, 'POST', url + '/patch', { ...update, ...caps }, { token })).body.refused).toEqual([plane.id]);
   const invite = addInvite(app, 'parameter-room-editor', project.id, id, { defaultRole: 'edit' });
@@ -307,7 +317,7 @@ it.each([
     pageId,
     elId: plane.id,
     active: true,
-    tracks: { a: { parameter: DEFAULT_PARAMETER, phase: 0.6, motion: 'playing' } },
+    tracks: { [parameterKey]: { parameter: DEFAULT_PARAMETER, phase: 0.6, motion: 'playing' } },
   };
   guest.recv(start);
   expect(owner.last('plane-playback')).toBeUndefined();
@@ -321,16 +331,23 @@ it.each([
   hub.attach(late, { patches: true });
   late.recv({ t: 'caps', patches: true, ...parameterCaps });
   expect(late.last('init')?.planePlayback).toMatchObject([{ ...start, ageMs: expect.any(Number) }]);
-  const paused = { ...start, tracks: { a: { ...start.tracks.a, phase: 0.75, motion: 'paused' } } };
+  const paused = {
+    ...start,
+    tracks: { [parameterKey]: { ...start.tracks[parameterKey], phase: 0.75, motion: 'paused' } },
+  };
   owner.recv(paused);
   expect(late.last('plane-playback')).toMatchObject(paused);
-  guest.recv({ ...start, tracks: { a: { ...start.tracks.a, phase: 1.6 } } });
+  guest.recv({ ...start, tracks: { [parameterKey]: { ...start.tracks[parameterKey], phase: 1.6 } } });
   expect(late.last('plane-playback')).toMatchObject(paused);
   owner.disconnect();
   expect(late.last('plane-playback')).toMatchObject({ active: false });
-  expect(late.last('patch')?.ops).toMatchObject([{ op: 'put', el: { parameters: { a: { value: 2.5 } } } }]);
+  expect(late.last('patch')?.ops).toMatchObject([
+    { op: 'put', el: { parameters: { [parameterKey]: { value: 2.5 } } } },
+  ]);
   const reopened = new Socket();
   hub.attach(reopened, { patches: true });
   expect(reopened.last('init')?.planePlayback).toEqual([]);
-  expect(reopened.last('init')?.project.pages[0].elements).toMatchObject([{ parameters: { a: { value: 2.5 } } }]);
+  expect(reopened.last('init')?.project.pages[0].elements).toMatchObject([
+    { parameters: { [parameterKey]: { value: 2.5 } } },
+  ]);
 });

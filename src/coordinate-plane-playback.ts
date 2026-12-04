@@ -2,6 +2,7 @@ import {
   advanceParameterTracks,
   applyParameterTracks,
   readParameterTracks,
+  storedParameter,
   trackPhase,
   type ParameterTrack,
   type ParameterTracks,
@@ -124,7 +125,7 @@ export function initPlanePlayback(send: (update: PlaybackUpdate) => void): void 
     for (const [id, session] of sessions) {
       const plane = currentPlane(session);
       const tracks = Object.entries(session.tracks);
-      const retained = tracks.filter(([name]) => plane?.parameters && Object.hasOwn(plane.parameters, name));
+      const retained = tracks.filter(([name]) => plane && storedParameter(plane, name));
       if (tracks.length === retained.length) continue;
       if (retained.length) {
         session.tracks = Object.fromEntries(retained);
@@ -218,7 +219,7 @@ export function planePlaybackMotion(plane: CoordinatePlaneEl, name: string): Par
 }
 
 function editSession(plane: CoordinatePlaneEl, name: string): Playback | undefined {
-  if (!editable(plane) || !plane.parameters || !Object.hasOwn(plane.parameters, name)) return;
+  if (!editable(plane) || !storedParameter(plane, name)) return;
   const id = key(state.pageId, plane.id);
   const now = performance.now();
   const previous = sessions.get(id);
@@ -277,7 +278,7 @@ export function togglePlaneParameter(plane: CoordinatePlaneEl, name: string): vo
   if (track?.motion === 'playing' || track?.motion === 'paused') {
     track.motion = track.motion === 'playing' ? 'paused' : 'playing';
   } else {
-    const parameter = track?.parameter ?? plane.parameters![name];
+    const parameter = track?.parameter ?? storedParameter(plane, name)!;
     const phase = (parameter.value - parameter.min) / (parameter.max - parameter.min);
     session.tracks[name] = { parameter, phase: phase >= 1 && parameter.mode === 'once' ? 0 : phase, motion: 'playing' };
   }
@@ -295,15 +296,42 @@ export function setPlaneParameterValue(plane: CoordinatePlaneEl, name: string, v
   if (!Number.isFinite(value)) return;
   const session = editSession(plane, name);
   if (!session) return;
-  const parameter = session.tracks[name]?.parameter ?? plane.parameters![name];
+  const parameter = session.tracks[name]?.parameter ?? storedParameter(plane, name)!;
   const clamped = Math.max(parameter.min, Math.min(parameter.max, value));
   session.tracks[name] = { parameter: { ...parameter, value: clamped }, phase: 0, motion: 'held' };
   session.dragging = dragging ? name : undefined;
   publish(session, dragging);
 }
 
-export function pausePlaneParameter(plane: CoordinatePlaneEl, name: string): void {
-  if (planePlaybackMotion(plane, name) === 'playing') togglePlaneParameter(plane, name);
+export type PlaneParameterOptions = Partial<Pick<PlaneParameter, 'step' | 'duration' | 'mode' | 'speed'>>;
+
+export function updatePlaneParameterOptions(
+  plane: CoordinatePlaneEl,
+  name: string,
+  options: PlaneParameterOptions,
+): void {
+  const saved = storedParameter(plane, name);
+  if (!saved || !editable(plane)) return;
+  const active = sessions.get(key(state.pageId, plane.id));
+  if (active?.remote) return;
+  const session = active?.tracks[name] && editSession(plane, name);
+  let replacement = { ...saved, ...options };
+  if (session) {
+    const track = session.tracks[name];
+    const parameter = { ...track.parameter, ...options };
+    const phase =
+      parameter.mode === track.parameter.mode
+        ? track.phase
+        : (parameter.value - parameter.min) / (parameter.max - parameter.min);
+    session.tracks[name] = { ...track, parameter, phase };
+    replacement =
+      track.motion === 'held'
+        ? parameter
+        : { ...parameter, value: Math.max(parameter.min, Math.min(parameter.max, saved.value)) };
+  }
+  // Настройки записываются сразу, текущее значение анимации - при завершении сеанса.
+  persist(plane, { ...plane, parameters: { ...plane.parameters, [name]: replacement } });
+  if (session) publish(session);
 }
 
 export function setPlaneParameterSettings(

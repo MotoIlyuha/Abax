@@ -38,16 +38,41 @@ function validPlanePointOptions(raw, graphs) {
 
 const within = (value, [min, max]) => Number.isFinite(value) && value >= min && value <= max;
 
+function splitParameterKey(key) {
+  const separator = key.indexOf(':');
+  return separator <= 0 ? ['', key] : [key.slice(0, separator), key.slice(separator + 1)];
+}
+
+function storedParameter(plane, key) {
+  const parameters = plane.parameters;
+  if (!parameters) return;
+  if (Object.hasOwn(parameters, key)) return parameters[key];
+  const [scope, name] = splitParameterKey(key);
+  if (scope && plane.graphs?.some(({ id }) => id === scope) && Object.hasOwn(parameters, name)) return parameters[name];
+}
+
 function validPlaneParameters(raw, graphs) {
   if (raw === undefined) return true;
   if (!graphs?.length || !record(raw)) return false;
   const entries = Object.entries(raw);
+  const counts = new Map();
+  const graphIds = new Set(graphs.map(({ id }) => id));
   return (
     entries.length > 0 &&
-    entries.length <= parameterLimits.count &&
-    entries.every(([name, data]) => {
-      if (!parameterSymbol.test(name) || !record(data) || Object.keys(data).length !== 6) return false;
-      const { value, min, max, step, duration, mode } = data;
+    entries.length <= parameterLimits.count * (graphs.length + 1) &&
+    entries.every(([key, data]) => {
+      const [scope, name] = splitParameterKey(key);
+      if (scope && !graphIds.has(scope)) return false;
+      const count = (counts.get(scope) ?? 0) + 1;
+      if (
+        count > parameterLimits.count ||
+        !parameterSymbol.test(name) ||
+        !record(data) ||
+        Object.keys(data).length !== (Object.hasOwn(data, 'speed') ? 7 : 6)
+      )
+        return false;
+      counts.set(scope, count);
+      const { value, min, max, step, duration, mode, speed } = data;
       return (
         within(min, parameterLimits.value) &&
         within(max, parameterLimits.value) &&
@@ -56,6 +81,7 @@ function validPlaneParameters(raw, graphs) {
         within(step, parameterLimits.step) &&
         step <= max - min &&
         within(duration, parameterLimits.duration) &&
+        (!Object.hasOwn(data, 'speed') || parameterLimits.speeds.includes(speed)) &&
         parameterLimits.modes.includes(mode)
       );
     })
@@ -65,10 +91,11 @@ function validPlaneParameters(raw, graphs) {
 function readParameterTracks(raw, plane) {
   if (!record(raw) || !plane.parameters) return null;
   const entries = Object.entries(raw);
-  if (!entries.length || entries.length > parameterLimits.count) return null;
+  if (!entries.length || entries.length > parameterLimits.count * (graphLimits.count + 1)) return null;
   const tracks = {};
+  const parameters = { ...plane.parameters };
   for (const [name, entry] of entries) {
-    if (!Object.hasOwn(plane.parameters, name) || !record(entry)) return null;
+    if (!storedParameter(plane, name) || !record(entry)) return null;
     const { parameter, phase, motion } = entry;
     if (
       !validPlaneParameters({ [name]: parameter }, plane.graphs) ||
@@ -77,14 +104,15 @@ function readParameterTracks(raw, plane) {
     )
       return null;
     tracks[name] = { parameter, phase, motion };
+    parameters[name] = parameter;
   }
-  return tracks;
+  return validPlaneParameters(parameters, plane.graphs) ? tracks : null;
 }
 
 function trackValue(track, elapsedMs) {
   if (track.motion === 'held') return track.parameter.value;
-  const { duration, mode, min, max } = track.parameter;
-  const position = track.phase + (track.motion === 'playing' ? Math.max(0, elapsedMs) / 1000 / duration : 0);
+  const { duration, mode, min, max, speed = 1 } = track.parameter;
+  const position = track.phase + (track.motion === 'playing' ? (Math.max(0, elapsedMs) * speed) / 1000 / duration : 0);
   const phase = mode === 'once' ? Math.min(1, position) : position % (mode === 'alternate' ? 2 : 1);
   return Math.min(max, min + (phase <= 1 ? phase : 2 - phase) * (max - min));
 }
@@ -92,7 +120,7 @@ function trackValue(track, elapsedMs) {
 function applyParameterTracks(plane, tracks, elapsedMs) {
   const parameters = { ...plane.parameters };
   for (const [name, track] of Object.entries(tracks)) {
-    if (Object.hasOwn(parameters, name)) parameters[name] = { ...track.parameter, value: trackValue(track, elapsedMs) };
+    if (storedParameter(plane, name)) parameters[name] = { ...track.parameter, value: trackValue(track, elapsedMs) };
   }
   return { ...plane, parameters };
 }
@@ -155,6 +183,7 @@ module.exports = {
   planeGraphState,
   planePointOptions,
   planeParameters,
+  storedParameter,
   readParameterTracks,
   applyParameterTracks,
 };

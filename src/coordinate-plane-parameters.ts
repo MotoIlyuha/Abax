@@ -1,5 +1,6 @@
 import limits from '../shared/coordinate-plane-parameter-limits.json';
-import type { CoordinatePlaneEl, Element, PlaneParameter } from './types';
+import graphLimits from '../shared/coordinate-plane-graph-limits.json';
+import type { CoordinatePlaneEl, CoordinatePlaneGraph, Element, PlaneParameter } from './types';
 
 export const PARAMETER_LIMITS = limits;
 export const PARAMETER_SYMBOL = new RegExp(limits.symbol);
@@ -20,14 +21,29 @@ function within(value: unknown, [min, max]: number[]): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
 }
 
-export function readPlaneParameters(raw: unknown): Record<string, PlaneParameter> | null {
+export function readPlaneParameters(
+  raw: unknown,
+  graphs: readonly CoordinatePlaneGraph[] = [],
+): Record<string, PlaneParameter> | null {
   if (!record(raw)) return null;
   const entries = Object.entries(raw);
-  if (!entries.length || entries.length > limits.count) return null;
+  if (!entries.length || entries.length > limits.count * (graphs.length + 1)) return null;
   const parameters: Record<string, PlaneParameter> = {};
-  for (const [name, data] of entries) {
-    if (!PARAMETER_SYMBOL.test(name) || !record(data) || Object.keys(data).length !== 6) return null;
-    const { value, min, max, step, duration, mode } = data;
+  const counts = new Map<string, number>();
+  const graphIds = new Set(graphs.map(({ id }) => id));
+  for (const [key, data] of entries) {
+    const [scope, name] = splitParameterKey(key);
+    if (scope && !graphIds.has(scope)) return null;
+    const count = (counts.get(scope) ?? 0) + 1;
+    if (
+      count > limits.count ||
+      !PARAMETER_SYMBOL.test(name) ||
+      !record(data) ||
+      Object.keys(data).length !== (Object.hasOwn(data, 'speed') ? 7 : 6)
+    )
+      return null;
+    counts.set(scope, count);
+    const { value, min, max, step, duration, mode, speed } = data;
     if (
       !within(min, limits.value) ||
       !within(max, limits.value) ||
@@ -36,10 +52,11 @@ export function readPlaneParameters(raw: unknown): Record<string, PlaneParameter
       !within(step, limits.step) ||
       step > max - min ||
       !within(duration, limits.duration) ||
+      (Object.hasOwn(data, 'speed') && (typeof speed !== 'number' || !limits.speeds.includes(speed))) ||
       (mode !== 'once' && mode !== 'loop' && mode !== 'alternate')
     )
       return null;
-    parameters[name] = { value, min, max, step, duration, mode };
+    parameters[key] = { value, min, max, step, duration, mode, ...(typeof speed === 'number' && { speed }) };
   }
   return parameters;
 }
@@ -48,14 +65,63 @@ export function planeParameters(el: Element | undefined): CoordinatePlaneEl['par
   return el?.type === 'coordinatePlane' ? el.parameters : undefined;
 }
 
-export function withPlaneParameters(plane: CoordinatePlaneEl, names: readonly string[]): CoordinatePlaneEl {
+// Двоеточие допустимо только как разделитель между id графика и именем переменной.
+export function graphParameterKey(graphId: string, name: string): string {
+  return graphId + ':' + name;
+}
+
+function splitParameterKey(key: string): [scope: string, name: string] {
+  const separator = key.indexOf(':');
+  return separator <= 0 ? ['', key] : [key.slice(0, separator), key.slice(separator + 1)];
+}
+
+export function storedParameter(plane: CoordinatePlaneEl, key: string): PlaneParameter | undefined {
+  const parameters = plane.parameters;
+  if (!parameters) return;
+  if (Object.hasOwn(parameters, key)) return parameters[key];
+  const [scope, name] = splitParameterKey(key);
+  // Общие переменные из старых досок становятся начальными значениями каждого графика.
+  if (scope && plane.graphs?.some(({ id }) => id === scope) && Object.hasOwn(parameters, name)) return parameters[name];
+}
+
+export function withGraphParameters(
+  plane: CoordinatePlaneEl,
+  graphId: string,
+  names: readonly string[],
+  previousNames: readonly string[] = [],
+): CoordinatePlaneEl {
   const { parameters, ...rest } = plane;
-  return names.length
-    ? {
-        ...rest,
-        parameters: Object.fromEntries(names.map((name) => [name, parameters?.[name] ?? { ...DEFAULT_PARAMETER }])),
-      }
-    : rest;
+  const entries = Object.entries(parameters ?? {}).filter(([key]) => splitParameterKey(key)[0] !== graphId);
+  for (const name of names) {
+    const key = graphParameterKey(graphId, name);
+    const previous = parameters?.[key] ?? (previousNames.includes(name) ? parameters?.[name] : undefined);
+    entries.push([key, previous ?? { ...DEFAULT_PARAMETER }]);
+  }
+  return entries.length ? { ...rest, parameters: Object.fromEntries(entries) } : rest;
+}
+
+export function graphParameterIsMoving(
+  plane: CoordinatePlaneEl,
+  graphId: string,
+  name: string,
+  moving: ReadonlySet<string>,
+): boolean {
+  const key = graphParameterKey(graphId, name);
+  return moving.has(key) || (moving.has(name) && !Object.hasOwn(plane.parameters ?? {}, key));
+}
+
+export function parametersForGraphs(
+  parameters: CoordinatePlaneEl['parameters'],
+  graphs: readonly CoordinatePlaneGraph[],
+): CoordinatePlaneEl['parameters'] {
+  if (!parameters || !Object.keys(parameters).some((key) => key.includes(':'))) return parameters;
+  const ids = new Set(graphs.map(({ id }) => id));
+  const entries = Object.entries(parameters).filter(([key]) => {
+    const [scope] = splitParameterKey(key);
+    return !scope || ids.has(scope);
+  });
+  if (entries.length === Object.keys(parameters).length) return parameters;
+  return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
 export interface ParameterTrack {
@@ -68,7 +134,10 @@ export type ParameterTracks = Record<string, ParameterTrack>;
 
 export function trackPhase(track: ParameterTrack, elapsedMs: number): number {
   const phase =
-    track.phase + (track.motion === 'playing' ? Math.max(0, elapsedMs) / 1000 / track.parameter.duration : 0);
+    track.phase +
+    (track.motion === 'playing'
+      ? (Math.max(0, elapsedMs) * (track.parameter.speed ?? 1)) / 1000 / track.parameter.duration
+      : 0);
   if (track.parameter.mode === 'once') return Math.min(1, phase);
   return phase % (track.parameter.mode === 'alternate' ? 2 : 1);
 }
@@ -96,17 +165,19 @@ export function advanceParameterTracks(tracks: ParameterTracks, elapsedMs: numbe
 export function readParameterTracks(raw: unknown, plane: CoordinatePlaneEl): ParameterTracks | null {
   if (!record(raw) || !plane.parameters) return null;
   const entries = Object.entries(raw);
-  if (!entries.length || entries.length > limits.count) return null;
+  if (!entries.length || entries.length > limits.count * (graphLimits.count + 1)) return null;
   const tracks: ParameterTracks = {};
+  const parameters = { ...plane.parameters };
   for (const [name, entry] of entries) {
-    if (!Object.hasOwn(plane.parameters, name) || !record(entry)) return null;
+    if (!storedParameter(plane, name) || !record(entry)) return null;
     const { parameter, phase, motion } = entry;
-    const parsed = readPlaneParameters({ [name]: parameter });
+    const parsed = readPlaneParameters({ [name]: parameter }, plane.graphs);
     if (!parsed || !within(phase, [0, 2]) || (motion !== 'playing' && motion !== 'paused' && motion !== 'held'))
       return null;
     tracks[name] = { parameter: parsed[name], phase, motion };
+    parameters[name] = parsed[name];
   }
-  return tracks;
+  return readPlaneParameters(parameters, plane.graphs) ? tracks : null;
 }
 
 export function applyParameterTracks(
@@ -116,7 +187,7 @@ export function applyParameterTracks(
 ): CoordinatePlaneEl {
   const parameters = { ...plane.parameters };
   for (const [name, track] of Object.entries(tracks)) {
-    if (Object.hasOwn(parameters, name)) parameters[name] = { ...track.parameter, value: trackValue(track, elapsedMs) };
+    if (storedParameter(plane, name)) parameters[name] = { ...track.parameter, value: trackValue(track, elapsedMs) };
   }
   return { ...plane, parameters };
 }

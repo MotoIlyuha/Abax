@@ -1,6 +1,11 @@
 import { localToMath, mathToLocal } from './coordinate-plane';
 import { analyzeGraphExpression, type GraphExpression, type GraphFunction } from './math/graph-expression';
-import { DEFAULT_PARAMETER } from './coordinate-plane-parameters';
+import {
+  DEFAULT_PARAMETER,
+  graphParameterIsMoving,
+  graphParameterKey,
+  storedParameter,
+} from './coordinate-plane-parameters';
 import { movingPlaneParameters } from './coordinate-plane-playback';
 import type { CoordinatePlaneEl, CoordinatePlaneGraph } from './types';
 
@@ -23,17 +28,16 @@ const resources = new Map<string, Resource>();
 const graphResources = new WeakMap<CoordinatePlaneGraph, Resource>();
 type ParsedGraph = Extract<GraphExpression, { function: GraphFunction }>;
 
-export async function graphParameterNames(graphs: readonly CoordinatePlaneGraph[]): Promise<string[]> {
-  const results = await Promise.all(graphs.map(({ latex }) => graphExpressionResource(latex).promise));
-  if (results.some((result) => 'code' in result && result.code === 'unavailable')) {
-    throw new Error('Не удалось загрузить математический модуль');
-  }
-  return [...new Set(results.flatMap((result) => ('function' in result ? result.parameters : [])))].sort();
-}
-
-export function graphParameterValues(plane: CoordinatePlaneEl, result: ParsedGraph): Record<string, number> {
+export function graphParameterValues(
+  plane: CoordinatePlaneEl,
+  graphId: string,
+  result: ParsedGraph,
+): Record<string, number> {
   return Object.fromEntries(
-    result.parameters.map((name) => [name, plane.parameters?.[name]?.value ?? DEFAULT_PARAMETER.value]),
+    result.parameters.map((name) => [
+      name,
+      storedParameter(plane, graphParameterKey(graphId, name))?.value ?? DEFAULT_PARAMETER.value,
+    ]),
   );
 }
 export function graphExpressionResource(latex: string): Resource {
@@ -179,7 +183,8 @@ export function drawPlaneGraphs(
     }
     if (!('function' in resource.result)) continue;
     const { parameters } = resource.result;
-    const moving = !!active && parameters.some((name) => active.has(name));
+    const moving = !!active && parameters.some((name) => graphParameterIsMoving(plane, graph.id, name, active));
+    const values = graphParameterValues(plane, graph.id, resource.result);
     const key = [
       plane.settings.originX,
       plane.settings.originY,
@@ -191,14 +196,12 @@ export function drawPlaneGraphs(
       view.minY,
       view.maxY,
       moving,
-      ...parameters.map((name) => plane.parameters?.[name]?.value ?? DEFAULT_PARAMETER.value),
+      ...Object.values(values),
     ].join('/');
     let cached = paths.get(graph);
     if (cached?.key !== key) {
       const path = new Path2D();
-      const fn = parameters.length
-        ? resource.result.bind(graphParameterValues(plane, resource.result))
-        : resource.result.function;
+      const fn = parameters.length ? resource.result.bind(values) : resource.result.function;
       for (const points of samplePlaneGraph(plane, fn, zoom, view, moving)) {
         const [start, ...rest] = points;
         path.moveTo(start.x, start.y);

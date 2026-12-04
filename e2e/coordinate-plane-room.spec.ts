@@ -1,3 +1,4 @@
+import { graphParameterKey } from '../src/coordinate-plane-parameters';
 import { mathToBoard } from '../src/coordinate-plane';
 import type { CoordinatePlaneEl } from '../src/types';
 import { expect, test } from './host';
@@ -70,12 +71,13 @@ test('автор меняет график и точки заблокирова�
   await options.getByRole('switch', { name: 'Нули функции', exact: true }).check();
   await options.getByRole('switch', { name: 'Экстремумы', exact: true }).check();
   await panel.getByRole('switch', { name: 'Показывать координаты точек' }).check();
+  const key = graphParameterKey((await host.board.elements())[0].graphs[0].id, 'a');
   await expect
     .poll(async () => (await guest.board.elements())[0])
     .toMatchObject({
       locked: true,
       graphs: [{ latex: 'y=x^2-a+1', visible: true }],
-      parameters: { a: { value: 1 } },
+      parameters: { [key]: { value: 1 } },
       significantPoints: { coordinates: true },
     });
   await guest.board.tool('v');
@@ -110,11 +112,11 @@ test('автор меняет график и точки заблокирова�
   expect(initialY).toBeGreaterThan(0);
   await panel.getByRole('button', { name: 'Запустить анимацию a' }).click();
   await expect.poll(async () => (await curveY()) - initialY).toBeGreaterThan(4);
-  expect((await guest.board.elements())[0].parameters.a.value).toBe(1);
+  expect((await guest.board.elements())[0].parameters[key].value).toBe(1);
   await panel.getByRole('button', { name: 'Приостановить анимацию a' }).click();
   await panel.getByRole('slider', { name: 'Ползунок a' }).press('End');
-  await expect.poll(async () => (await host.board.elements())[0].parameters.a.value).toBe(5);
-  await expect.poll(async () => (await guest.board.elements())[0].parameters.a.value).toBe(5);
+  await expect.poll(async () => (await host.board.elements())[0].parameters[key].value).toBe(5);
+  await expect.poll(async () => (await guest.board.elements())[0].parameters[key].value).toBe(5);
   await guest.board.tool('p');
   await guest.board.drag([
     { x: 570, y: 420 },

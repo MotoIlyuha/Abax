@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { Board, type El } from './fixtures';
 import { createCoordinatePlane } from '../src/coordinate-plane';
 import { GRAPH_LIMITS } from '../src/coordinate-plane-graphs';
-import { DEFAULT_PARAMETER, PARAMETER_LIMITS } from '../src/coordinate-plane-parameters';
+import { DEFAULT_PARAMETER, graphParameterKey, PARAMETER_LIMITS } from '../src/coordinate-plane-parameters';
 
 const formulaEditor = (page: Page) => page.getByRole('region', { name: 'Редактор формулы' });
 const graphPanel = (page: Page) => page.getByRole('dialog', { name: 'Графики', exact: true });
@@ -58,7 +58,7 @@ test('клавиатурная формула, размещение, истор�
   expect(plane).toMatchObject({
     type: 'coordinatePlane',
     graphs: [{ latex: 'y=ax^2' }],
-    parameters: { a: { value: 1 } },
+    parameters: { [graphParameterKey(plane.graphs[0].id, 'a')]: { value: 1 } },
   });
   expect(plane.x).toBeGreaterThan(source.x + source.w);
   expect((await board.state()).selection).toEqual([plane.id]);
@@ -118,7 +118,7 @@ test('выбор существующей КП, Escape, несколько гр�
   const updated = (await board.elements()).find((el) => el.id === plane.id)!;
   expect(updated.settings).toEqual(plane.settings);
   expect(updated.graphs).toMatchObject([plane.graphs[0], { latex: 'y=a/x' }]);
-  expect(updated.parameters).toMatchObject({ a: { value: 1 } });
+  expect(updated.parameters).toMatchObject({ [graphParameterKey(updated.graphs[1].id, 'a')]: { value: 1 } });
   expect((await board.elements()).find((el) => el.id === source.id)).toEqual(source);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await board.elements()).find((el) => el.id === plane.id)).toEqual(plane);
@@ -304,7 +304,10 @@ test('перенос из панели графиков вставляет MathE
   await page.mouse.up();
   const after = await board.elements();
   expect(after[0]).toEqual(plane);
-  expect(after[1]).toMatchObject({ graphs: [{ latex: 'a+x' }], parameters: { a: DEFAULT_PARAMETER } });
+  expect(after[1]).toMatchObject({
+    graphs: [{ latex: 'a+x' }],
+    parameters: { [graphParameterKey(after[1].graphs[0].id, 'a')]: DEFAULT_PARAMETER },
+  });
   expect(after.slice(2)).toEqual(before.slice(2));
   await expect(field).toBeVisible();
 });
@@ -364,7 +367,10 @@ test('перенос формулы, предпросмотр, отклонен�
     locked: true,
     settings: plane.settings,
     graphs: [{ latex: 'y=ax+b' }],
-    parameters: { a: DEFAULT_PARAMETER, b: DEFAULT_PARAMETER },
+    parameters: {
+      [graphParameterKey(added[0].graphs[0].id, 'a')]: DEFAULT_PARAMETER,
+      [graphParameterKey(added[0].graphs[0].id, 'b')]: DEFAULT_PARAMETER,
+    },
   });
 
   await grabFormula(board, bad);
@@ -425,7 +431,7 @@ test('верхняя КП, лимиты и изменение цели во вр
   await board.move(point, 10);
   await expect(hint).toHaveText('Достигнут лимит графиков');
   await updateFront(1, names.join('+'));
-  await expect(hint).toHaveText('Достигнут лимит переменных');
+  await expect(hint).toHaveText('Построить график');
   await updateFront(1, 'z');
   await expect(hint).toHaveText('Построить график');
   await page.mouse.up();
@@ -531,7 +537,7 @@ test('загрузка математики, раннее отпускание �
   expect(await board.elements()).toEqual(baseline);
 });
 
-test('рукописная формула использует общую переменную без остановки анимации', async ({ page }) => {
+test('рукописная формула получает свои переменные без остановки анимации соседнего графика', async ({ page }) => {
   const board = await open(page);
   const plane = {
     ...dropPlane(),
@@ -593,7 +599,11 @@ test('рукописная формула использует общую пер
   const [updated, original] = await board.elements();
   expect(original).toEqual(ink);
   expect(updated.graphs).toMatchObject([plane.graphs[0], { latex: ink.latex }]);
-  expect(updated.parameters).toEqual({ a: plane.parameters.a, b: DEFAULT_PARAMETER });
+  expect(updated.parameters).toEqual({
+    a: plane.parameters.a,
+    [graphParameterKey(updated.graphs[1].id, 'a')]: DEFAULT_PARAMETER,
+    [graphParameterKey(updated.graphs[1].id, 'b')]: DEFAULT_PARAMETER,
+  });
   const after = await curve();
   await expect.poll(async () => Math.abs((await curve()) - after)).toBeGreaterThan(5);
 });

@@ -183,7 +183,7 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     const significantPoints = readPlanePointOptions(raw.significantPoints, graphs);
     if (significantPoints === null) return null;
     if (raw.parameters !== undefined) {
-      const parameters = readPlaneParameters(raw.parameters);
+      const parameters = readPlaneParameters(raw.parameters, graphs);
       if (!parameters || !graphs.length) return null;
       out.parameters = parameters;
     } else delete out.parameters;

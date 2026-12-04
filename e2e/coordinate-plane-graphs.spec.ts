@@ -3,12 +3,13 @@ import { expect, test, type Page } from '@playwright/test';
 import { Board } from './fixtures';
 import { createCoordinatePlane, mathToBoard } from '../src/coordinate-plane';
 import { newPlaneGraph } from '../src/coordinate-plane-graphs';
-import { DEFAULT_PARAMETER } from '../src/coordinate-plane-parameters';
+import { DEFAULT_PARAMETER, graphParameterKey } from '../src/coordinate-plane-parameters';
 import type { CoordinatePlaneEl } from '../src/types';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Настройки координатной плоскости' });
 const panel = (page: Page) => page.getByRole('dialog', { name: 'Графики', exact: true });
 const graphSettings = (page: Page) => page.getByRole('dialog', { name: 'Параметры графика' });
+const parameterSettings = (page: Page) => page.getByRole('dialog', { name: 'Настройки переменной a' });
 const formula = (page: Page) => panel(page).locator('math-field');
 const graphButton = (page: Page, id: string) => page.locator('.plane-graph-trigger[data-plane-id="' + id + '"]');
 
@@ -448,7 +449,7 @@ test.describe('сенсорный экран', () => {
     await trigger.tap();
     await panel(page).getByRole('button', { name: 'Математическая клавиатура' }).tap();
     await expect.poll(() => page.evaluate(() => window.mathVirtualKeyboard?.visible)).toBe(true);
-    await input(page, 'y=x^2');
+    await input(page, 'y=x^2+a');
     await expect(panel(page).getByRole('button', { name: 'Сохранить' })).toBeEnabled();
     await expect
       .poll(async () => {
@@ -458,7 +459,7 @@ test.describe('сенсорный экран', () => {
       })
       .toBe(true);
     await panel(page).getByRole('button', { name: 'Сохранить' }).tap();
-    expect((await planes(board))[0].graphs?.[0].latex).toBe('y=x^2');
+    expect((await planes(board))[0].graphs?.[0].latex).toBe('y=x^2+a');
     await expect.poll(() => page.evaluate(() => window.mathVirtualKeyboard.visible)).toBe(false);
     await panel(page).getByRole('button', { name: 'Параметры', exact: true }).tap();
     await expect(panel(page).getByRole('dialog', { name: 'Параметры графика' })).toBeVisible();
@@ -467,6 +468,17 @@ test.describe('сенсорный экран', () => {
       graphSettings(page).boundingBox(),
     ]);
     expect(optionsBox!.y).toBeGreaterThan(formulaBox!.y + formulaBox!.height);
+    await panel(page).getByRole('button', { name: 'Настройки переменной a' }).tap();
+    const variables = panel(page).getByRole('group', { name: 'Диапазон a' });
+    const variableOptions = panel(page).getByRole('dialog', { name: 'Настройки переменной a' });
+    await expect(variableOptions).toBeVisible();
+    await expect(graphSettings(page)).toBeHidden();
+    expect((await variableOptions.boundingBox())!.y).toBeGreaterThan((await variables.boundingBox())!.y);
+    await variableOptions.getByRole('button', { name: 'Повтор' }).tap();
+    await page.getByRole('option', { name: 'По кругу' }).tap();
+    await expect(variableOptions).toBeVisible();
+    const [updated] = await planes(board);
+    expect(updated.parameters?.[graphParameterKey(updated.graphs![0].id, 'a')].mode).toBe('loop');
   });
 });
 
@@ -718,7 +730,9 @@ test.describe('значимые точки на сенсорном экране'
   });
 });
 
-test('переменные общие для графиков одной КП, ползунок и сеанс анимации отменяются целиком', async ({ page }, info) => {
+test('переменные независимы для каждого графика, ползунок и сеанс анимации отменяются целиком', async ({
+  page,
+}, info) => {
   const board = await open(page);
   const first = await drawPlane(board, 425, 350);
   const second = await drawPlane(board, 950, 350);
@@ -728,22 +742,40 @@ test('переменные общие для графиков одной КП, �
   await clickGraph(board, first.id);
   await add(page, 'y=x^2-a');
   const ui = panel(page);
-  const value = ui.getByRole('spinbutton', { name: 'Значение a' });
+  const firstGraph = ui.locator('.plane-graph-group').first();
+  const secondGraph = ui.locator('.plane-graph-group').nth(1);
+  const value = firstGraph.getByRole('spinbutton', { name: 'Значение a' });
   await value.fill('2');
   await value.press('Enter');
-  const parameter = async (id = first.id) => (await planes(board)).find((plane) => plane.id === id)?.parameters?.a;
+  const parameter = async (id = first.id, graphIndex = 0) => {
+    const plane = (await planes(board)).find((candidate) => candidate.id === id);
+    const graph = plane?.graphs?.[graphIndex];
+    return graph && plane?.parameters?.[graphParameterKey(graph.id, 'a')];
+  };
   await expect.poll(async () => (await parameter())?.value).toBe(2);
   await add(page, 'y=ax+b');
   await expect(value).toHaveValue('2');
+  const otherValue = secondGraph.getByRole('spinbutton', { name: 'Значение a' });
+  await expect(otherValue).toHaveValue('1');
+  await otherValue.fill('3');
+  await otherValue.press('Enter');
+  await expect.poll(() => parameter(first.id, 1)).toMatchObject({ value: 3 });
+  await expect(value).toHaveValue('2');
   expect((await parameter(second.id))?.value).toBe(1);
-  const slider = ui.getByRole('slider', { name: 'Ползунок a' });
-  const range = ui.getByRole('group', { name: 'Диапазон a' });
+  const slider = firstGraph.getByRole('slider', { name: 'Ползунок a' });
+  const range = firstGraph.getByRole('group', { name: 'Диапазон a' });
   const min = range.getByRole('spinbutton', { name: 'Минимум' });
   const max = range.getByRole('spinbutton', { name: 'Максимум' });
-  const settings = ui.getByRole('button', { name: 'Настройки переменной a' });
-  const play = ui.getByRole('button', { name: 'Запустить анимацию a' });
+  const settings = firstGraph.getByRole('button', { name: 'Настройки переменной a' });
   expect((await value.boundingBox())!.y).toBeLessThan((await slider.boundingBox())!.y);
-  expect((await settings.boundingBox())!.x).toBe((await play.boundingBox())!.x);
+  const reset = firstGraph.getByRole('button', { name: 'Сбросить значение и диапазон a' });
+  expect((await reset.boundingBox())!.x).toBeLessThan((await settings.boundingBox())!.x);
+  const variables = firstGraph.locator('summary').filter({ hasText: 'Переменные' });
+  await variables.click();
+  await expect(value).toBeHidden();
+  await expect(otherValue).toBeVisible();
+  await variables.click();
+  await expect(value).toBeVisible();
   await expect(ui.getByRole('button', { name: /Остановить анимацию/ })).toHaveCount(0);
   const bounds = (await slider.boundingBox())!;
   await page.mouse.move(bounds.x + bounds.width * 0.69, bounds.y + bounds.height / 2);
@@ -780,30 +812,47 @@ test('переменные общие для графиков одной КП, �
   await expect.poll(parameter).toMatchObject({ min: -3, max: 4 });
 
   await settings.click();
-  const options = ui.getByRole('form', { name: 'Настройки a' });
-  await options.getByLabel('Шаг', { exact: true }).fill('8');
-  await options.getByRole('button', { name: 'Применить' }).click();
-  await expect(ui.getByText('Проверьте диапазон', { exact: false })).toBeVisible();
-  await options.getByLabel('Шаг', { exact: true }).fill('0.25');
-  await options.getByLabel('Время прохода, с').fill('1');
-  await options.getByLabel('Повтор').selectOption('loop');
+  const options = parameterSettings(page);
+  await expect(options).toHaveClass(/plane-graph-settings-floating/);
+  const step = options.getByRole('spinbutton', { name: 'Шаг', exact: true });
+  await step.fill('8');
+  await step.press('Enter');
+  await expect(options.getByText('Шаг не должен превышать длину диапазона.')).toBeVisible();
+  await expect.poll(parameter).toMatchObject({ step: 0.1 });
+  await step.fill('0.25');
+  await options.getByRole('spinbutton', { name: 'Время прохода, с' }).fill('1');
+  await options.getByRole('button', { name: 'Повтор' }).click();
+  await page.getByRole('option', { name: 'По кругу' }).click();
+  const speed = options.getByRole('button', { name: 'Скорость анимации' });
+  await expect(speed).toHaveAttribute('data-value', '1');
+  await speed.click();
+  await expect(page.getByRole('listbox', { name: 'Скорость анимации' }).getByRole('option')).toHaveCount(6);
+  await page.getByRole('option', { name: '0.5x', exact: true }).click();
   await page.screenshot({ path: info.outputPath('parameter-settings.png') });
-  await ui.getByRole('button', { name: 'Применить' }).click();
-  await expect.poll(parameter).toMatchObject({ min: -3, max: 4, step: 0.25, duration: 1, mode: 'loop' });
+  await expect(options.getByRole('button', { name: 'Применить' })).toHaveCount(0);
+  await expect.poll(parameter).toMatchObject({ min: -3, max: 4, step: 0.25, duration: 1, mode: 'loop', speed: 0.5 });
+  await page.keyboard.press('Escape');
   await value.fill('0');
   await value.press('Enter');
-  await ui.getByRole('button', { name: 'Запустить анимацию a' }).click();
+  await firstGraph.getByRole('button', { name: 'Запустить анимацию a' }).click();
   await ui.getByRole('button', { name: 'Запустить анимацию b' }).click();
   await expect(value).not.toHaveValue('0');
+  await expect(otherValue).toHaveValue('3');
+  await settings.click();
+  await speed.click();
+  await page.getByRole('option', { name: '2x', exact: true }).click();
+  await expect(firstGraph.getByRole('button', { name: 'Приостановить анимацию a' })).toBeVisible();
+  await expect.poll(parameter).toMatchObject({ speed: 2, value: 0 });
+  await page.keyboard.press('Escape');
   await page.screenshot({ path: info.outputPath('parameters-running.png') });
   expect((await parameter())?.value).toBe(0);
-  await ui.getByRole('button', { name: 'Приостановить анимацию a' }).click();
+  await firstGraph.getByRole('button', { name: 'Приостановить анимацию a' }).click();
   const paused = await value.inputValue();
   const wave = ui.getByRole('spinbutton', { name: 'Значение b' });
   const previousB = await wave.inputValue();
   await expect(wave).not.toHaveValue(previousB);
   expect(await value.inputValue()).toBe(paused);
-  await ui.getByRole('button', { name: 'Продолжить анимацию a' }).click();
+  await firstGraph.getByRole('button', { name: 'Продолжить анимацию a' }).click();
   await expect(value).not.toHaveValue(paused);
   await ui.getByRole('slider', { name: 'Ползунок b' }).press('End');
   await slider.press('End');
@@ -820,6 +869,12 @@ test('переменные общие для графиков одной КП, �
   await board.ready();
   await expect.poll(async () => (await parameter())?.value).toBe(stopped);
   expect((await parameter(second.id))?.value).toBe(1);
+  expect((await parameter(first.id, 1))?.value).toBe(3);
+  await clickGraph(board, first.id);
+  await reset.click();
+  await expect.poll(parameter).toMatchObject({ min: -5, max: 5, step: 0.1, value: 1, duration: 1, speed: 2 });
+  await expect(min).toHaveValue('-5');
+  await expect(max).toHaveValue('5');
 });
 
 test('остановка возвращает актуальные точки, а копия и экспорт сохраняют переменные', async ({ page }, info) => {
@@ -839,14 +894,15 @@ test('остановка возвращает актуальные точки, �
   await board.move(root);
   await expect(tooltip).toContainText('Нуль функции');
   await clickGraph(board, plane.id);
-  const options = ui.getByRole('form', { name: 'Настройки a' });
+  const options = parameterSettings(page);
   const max = ui.getByRole('group', { name: 'Диапазон a' }).getByRole('spinbutton', { name: 'Максимум' });
   await max.fill('2');
   await max.press('Enter');
   await ui.getByRole('button', { name: 'Настройки переменной a' }).click();
-  await options.getByLabel('Время прохода, с').fill('0.5');
-  await options.getByLabel('Повтор').selectOption('once');
-  await options.getByRole('button', { name: 'Применить' }).click();
+  await options.getByRole('spinbutton', { name: 'Время прохода, с' }).fill('0.5');
+  await options.getByRole('button', { name: 'Повтор' }).click();
+  await page.getByRole('option', { name: 'Однократно' }).click();
+  await page.keyboard.press('Escape');
   const value = ui.getByRole('spinbutton', { name: 'Значение a' });
   await value.fill('-2');
   await value.press('Enter');
@@ -1004,11 +1060,9 @@ test('две КП по 12 графиков одновременно анимир
   await board.settleCamera();
   for (const plane of await planes(board)) {
     await clickGraph(board, plane.id);
-    for (const name of ['a', 'b'])
-      await panel(page)
-        .getByRole('button', { name: 'Запустить анимацию ' + name })
-        .click();
-    await expect(panel(page).getByRole('spinbutton', { name: 'Значение a' })).not.toHaveValue('1');
+    const graph = panel(page).locator('.plane-graph-group').first();
+    for (const name of ['a', 'b']) await graph.getByRole('button', { name: 'Запустить анимацию ' + name }).click();
+    await expect(graph.getByRole('spinbutton', { name: 'Значение a' })).not.toHaveValue('1');
     if (plane.id === 'busy-plane-0') await page.keyboard.press('Escape');
   }
   const measured = await page.evaluate(

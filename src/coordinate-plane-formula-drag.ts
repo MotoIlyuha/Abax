@@ -1,9 +1,7 @@
 import { showPill } from './activity-pills';
 import { fromPlane, isPlaneContent, planeById, planeContains, planeLayerOrder } from './coordinate-plane-content';
 import { appendFormulaGraph, formulaGraphExpression } from './coordinate-plane-formula';
-import { resourceForGraph } from './coordinate-plane-graph-render';
 import { GRAPH_LIMITS, newPlaneGraph, planeGraphs } from './coordinate-plane-graphs';
-import { PARAMETER_LIMITS } from './coordinate-plane-parameters';
 import { hitTest } from './geom';
 import { ICONS } from './icons';
 import { onCancelInteraction } from './interaction';
@@ -21,7 +19,7 @@ export type BindGraphDrag = (handle: HTMLElement, read: () => GraphDragSource | 
 
 type Check =
   | { kind: 'checking' | 'blocked'; message: string }
-  | { kind: 'ready'; message: string; latex: string; names: string[] };
+  | { kind: 'ready'; message: string; latex: string; names: readonly string[] };
 
 type HintKind = Check['kind'] | 'insert';
 const checking: Check = { kind: 'checking', message: 'Проверяем формулу…' };
@@ -44,7 +42,6 @@ export function initFormulaDrag(canvas: HTMLCanvasElement, canEdit: () => boolea
     page: string;
     pointer: Pointer;
     source?: ReturnType<typeof formulaGraphExpression>;
-    graphs: WeakMap<readonly CoordinatePlaneGraph[], ReturnType<typeof resourceForGraph>[]>;
     draft?: { index: number; graph: CoordinatePlaneGraph };
     colors?: Record<Check['kind'], string>;
   }
@@ -94,7 +91,7 @@ export function initFormulaDrag(canvas: HTMLCanvasElement, canEdit: () => boolea
     }
   }
 
-  function refreshWhenReady(active: Drag, resource: ReturnType<typeof resourceForGraph>): void {
+  function refreshWhenReady(active: Drag, resource: ReturnType<typeof formulaGraphExpression>): void {
     if (!resource.result)
       void resource.promise.then(() => {
         if (drag === active) requestRender();
@@ -120,20 +117,7 @@ export function initFormulaDrag(canvas: HTMLCanvasElement, canEdit: () => boolea
       return blocked(result.message);
     }
 
-    let resources = active.graphs.get(graphs);
-    if (!resources) {
-      resources = graphs.map(resourceForGraph);
-      active.graphs.set(graphs, resources);
-      for (const resource of resources) refreshWhenReady(active, resource);
-    }
-    const names = new Set(result.parameters);
-    for (const { result: existing } of resources) {
-      if (!existing) return checking;
-      if ('function' in existing) for (const name of existing.parameters) names.add(name);
-      else if (existing.code === 'unavailable') return blocked(existing.message);
-    }
-    if (names.size > PARAMETER_LIMITS.count) return blocked('Достигнут лимит переменных');
-    return { kind: 'ready', message: 'Построить график', latex: result.latex, names: [...names].sort() };
+    return { kind: 'ready', message: 'Построить график', latex: result.latex, names: result.parameters };
   }
 
   function hide() {
@@ -215,7 +199,7 @@ export function initFormulaDrag(canvas: HTMLCanvasElement, canEdit: () => boolea
 
   function track(formula: Drag['formula'], pointer: Pointer): boolean {
     if (drag?.formula !== formula) {
-      drag = { formula, project: state.project.id, page: state.pageId, pointer, graphs: new WeakMap() };
+      drag = { formula, project: state.project.id, page: state.pageId, pointer };
     }
     drag.pointer = pointer;
     return refresh();

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createCoordinatePlane, mathToLocal, readPlaneSettings } from '../../src/coordinate-plane';
 import { planeForFunction, planePlacement } from '../../src/coordinate-plane-formula-layout';
+import { newPlaneGraph, withPlaneGraphs } from '../../src/coordinate-plane-graphs';
 import { samplePlaneGraph } from '../../src/coordinate-plane-graph-render';
 import {
   DEFAULT_PARAMETER,
   advanceParameterTracks,
   trackValue,
-  withPlaneParameters,
+  applyParameterTracks,
+  graphParameterKey,
+  storedParameter,
+  withGraphParameters,
 } from '../../src/coordinate-plane-parameters';
 import { canonicalMathLatex } from '../../src/math/expression';
 import { analyzeGraphExpression, type GraphFunction } from '../../src/math/graph-expression';
@@ -117,13 +121,28 @@ describe('явная функция из LaTeX', () => {
 });
 
 it('сохраняет только используемые настройки и моделирует паузу в трёх режимах', () => {
-  const plane = withPlaneParameters(createCoordinatePlane('p', { x: 0, y: 0, w: 360, h: 280 }), ['a', 'b']);
-  const changed = { ...plane, parameters: { ...plane.parameters, a: { ...DEFAULT_PARAMETER, value: 3 } } };
-  expect(withPlaneParameters(changed, ['a', 'c']).parameters).toEqual({
-    a: changed.parameters.a,
-    c: DEFAULT_PARAMETER,
+  const first = newPlaneGraph('first', 0, 'a');
+  const second = newPlaneGraph('second', 1, 'a');
+  const plane = withPlaneGraphs(createCoordinatePlane('p', { x: 0, y: 0, w: 360, h: 280 }), [first, second]);
+  const legacy = { ...plane, parameters: { a: { ...DEFAULT_PARAMETER, value: 3 } } };
+  const firstKey = graphParameterKey(first.id, 'a');
+  const secondKey = graphParameterKey(second.id, 'a');
+  expect(storedParameter(legacy, firstKey)?.value).toBe(3);
+  expect(storedParameter(legacy, secondKey)?.value).toBe(3);
+  const changed = applyParameterTracks(
+    legacy,
+    {
+      [firstKey]: { parameter: { ...DEFAULT_PARAMETER, value: 4 }, phase: 0, motion: 'held' },
+    },
+    0,
+  );
+  expect(storedParameter(changed, firstKey)?.value).toBe(4);
+  expect(storedParameter(changed, secondKey)?.value).toBe(3);
+  expect(withGraphParameters(changed, first.id, ['c']).parameters).toEqual({
+    ...legacy.parameters,
+    [graphParameterKey(first.id, 'c')]: DEFAULT_PARAMETER,
   });
-  expect(withPlaneParameters(changed, []).parameters).toBeUndefined();
+  expect(withPlaneGraphs(changed, [second]).parameters).toEqual(legacy.parameters);
   for (const [mode, expected] of [
     ['once', 5],
     ['loop', -2.5],
@@ -131,6 +150,8 @@ it('сохраняет только используемые настройки 
   ] as const) {
     const track = { motion: 'playing' as const, phase: 0, parameter: { ...DEFAULT_PARAMETER, mode } };
     expect(trackValue(track, 7500)).toBeCloseTo(expected);
+    expect(trackValue({ ...track, parameter: { ...track.parameter, speed: 0.5 } }, 15000)).toBeCloseTo(expected);
+    expect(trackValue({ ...track, parameter: { ...track.parameter, speed: 5 } }, 1500)).toBeCloseTo(expected);
     const paused = { ...advanceParameterTracks({ a: track }, 7500).a, motion: 'paused' as const };
     expect(trackValue(paused, 100000)).toBeCloseTo(expected);
     expect(trackValue({ ...paused, motion: 'playing' }, 600)).toBeCloseTo(

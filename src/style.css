@@ -8118,9 +8118,12 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
 .plane-graph-toggle:has(input:disabled) { opacity: .48; cursor: default; }
 .plane-point-settings { border-top: 1px solid var(--border); }
 .plane-point-settings > summary { cursor: pointer; min-height: 32px; font-size: 13px; font-weight: 600; }
+.plane-parameter-section { margin-inline-start: 10px; padding-inline-start: 8px; border-inline-start: 1px solid var(--border); }
+.plane-parameter-section > .spoiler-body { padding-top: 2px; }
 .plane-parameter-list { display: grid; gap: 8px; padding-block-end: 4px; }
+.plane-parameter-item { display: grid; gap: 6px; min-width: 0; }
 .plane-parameter-row { display: grid; gap: 4px; }
-.plane-parameter-header, .plane-parameter-value, .plane-parameter-range {
+.plane-parameter-header, .plane-parameter-value, .plane-parameter-range, .plane-parameter-actions {
   display: flex; align-items: center; gap: 5px; min-width: 0;
 }
 .plane-parameter-header { justify-content: space-between; }
@@ -8138,12 +8141,9 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
 }
 .plane-parameter-range .range-input-joystick span { width: 24px; }
 .plane-parameter-range .number-input-arrows { flex-basis: 18px; }
-.plane-parameter-options {
-  display: grid; gap: 8px; padding: 8px; margin-block: 4px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--surface-sunken);
-}
 .plane-parameter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.plane-parameter-settings [hidden] { display: none; }
+.plane-parameter-mode { display: flex; justify-content: space-between; }
+#plane-parameter-settings:has(.plane-parameter-mode[aria-expanded="true"]) { overflow: visible; }
 .plane-point-flags { display: grid; }
 .plane-point-shared { display: grid; gap: 4px; }
 .plane-point-shared[hidden], .plane-point-flags > [hidden] { display: none; }
