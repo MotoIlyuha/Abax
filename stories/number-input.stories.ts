@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/html-vite';
 import { fn } from 'storybook/test';
+import { PLANE_LIMITS } from '../src/coordinate-plane';
 import { createNumberInput, type NumberInputOptions } from '../src/number-input';
 
 const meta = {
@@ -12,6 +13,7 @@ const meta = {
     min: { name: 'Минимум', control: 'number' },
     max: { name: 'Максимум', control: 'number' },
     step: { name: 'Шаг', control: { type: 'number', min: 0.001 } },
+    precision: { name: 'Знаков после запятой', control: { type: 'number', min: 0, max: 100, step: 1 } },
     prefix: { name: 'Префикс', control: 'text' },
     label: { name: 'Подпись', control: 'text' },
   },
@@ -34,8 +36,24 @@ export const Dimensions: Story = {
 
 export const Scale: Story = {
   name: 'Масштаб X/Y',
-  args: { value: 1, min: 0.1, max: 10, step: 0.1, prefix: 'X', label: 'Масштаб по X' },
-  render: (args) => renderPair(args, { ...args, prefix: 'Y', label: 'Масштаб по Y' }),
+  args: {
+    value: 40,
+    min: PLANE_LIMITS.numbers.scaleX[0],
+    max: PLANE_LIMITS.numbers.scaleX[1],
+    step: 0.5,
+    precision: 1,
+    clampOnInput: false,
+    prefix: 'X',
+    label: 'Масштаб X',
+  },
+  render: (args) => {
+    const example = document.createElement('div');
+    example.style.cssText = 'display: grid; justify-items: start; gap: 8px; max-width: 32ch;';
+    const hint = document.createElement('p');
+    hint.textContent = 'Удерживайте стрелку, чтобы ускорить изменение. При удержании цифры обновляются сразу.';
+    example.append(renderPair(args, { ...args, prefix: 'Y', label: 'Масштаб Y' }), hint);
+    return example;
+  },
 };
 
 export const WithoutPrefix: Story = {
