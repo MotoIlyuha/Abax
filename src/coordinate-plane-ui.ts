@@ -1,6 +1,12 @@
 import { createPlaneGraphsPanel } from './coordinate-plane-graphs-panel';
 import { GRAPH_LIMITS } from './coordinate-plane-graphs';
-import { defaultPlaneSettings, navigatePlane, PLANE_LIMITS, readPlaneSettings } from './coordinate-plane';
+import {
+  defaultPlaneSettings,
+  navigatePlane,
+  PLANE_BACKGROUND,
+  PLANE_LIMITS,
+  readPlaneSettings,
+} from './coordinate-plane';
 import { planeColors } from './coordinate-plane-render';
 import { ICONS, svg } from './icons';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
@@ -8,11 +14,12 @@ import { createNumberInput } from './number-input';
 import { coordinatePlaneLegendLayout, onBoardFrame, planeGraphPreviewActive, setPlaneLegendResize } from './renderer';
 import { canTouchElement, onChange, pushHistory, replaceElements, state } from './state';
 import { createTabPill } from './tab-pill';
+import { createToggleSwitch, setToggleChecked } from './toggle-switch';
 import type { Camera, CoordinatePlaneEl, CoordinatePlaneSettings } from './types';
 
 type Settings = CoordinatePlaneSettings;
 type NumberField = 'scaleX' | 'scaleY' | 'gridStep' | 'labelStep' | 'axisWidth' | 'gridWidth' | 'gridOpacity';
-type Flag = 'linkedScales' | 'showGrid' | 'showAxes' | 'showLabels' | 'showArrows';
+type Flag = 'showGrid' | 'showAxes' | 'showLabels' | 'showArrows' | 'graphLegend';
 type ColorField = 'axisColor' | 'gridColor' | 'backgroundColor';
 const CLOSED_LOCK = svg(
   '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>',
@@ -20,6 +27,51 @@ const CLOSED_LOCK = svg(
 const OPEN_LOCK = svg('<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0M12 14v3"/>');
 const ZOOM_STEP = 1.2;
 const LEGEND_RESIZE = svg('<path d="M7 17 17 7M12 17l5-5"/>');
+const STEP_OPTIONS = { min: 0.25, step: 0.25 };
+const PLANE_PALETTES = {
+  axisColor: [
+    ['Графитовый', '#354256'],
+    ['Чёрный', '#171d26'],
+    ['Синий', '#244dac'],
+    ['Фиолетовый', '#6338a1'],
+    ['Малиновый', '#9c285a'],
+    ['Красный', '#aa2d36'],
+    ['Терракотовый', '#993e21'],
+    ['Охра', '#805410'],
+    ['Оливковый', '#546512'],
+    ['Зелёный', '#246043'],
+    ['Бирюзовый', '#186366'],
+    ['Насыщенный серый', '#555b68'],
+  ],
+  gridColor: [
+    ['Серо-голубой', '#a9bbd1'],
+    ['Серый', '#b9c1cb'],
+    ['Голубой', '#b4c9e5'],
+    ['Сиреневый', '#c5b9dd'],
+    ['Розовый', '#d9b8cb'],
+    ['Пыльно-красный', '#dfbaba'],
+    ['Персиковый', '#dec1b2'],
+    ['Песочный', '#d7c8a9'],
+    ['Оливковый', '#c5cfae'],
+    ['Зелёный', '#b4cdb9'],
+    ['Мятный', '#add0ca'],
+    ['Холодный серый', '#c9d2dc'],
+  ],
+  backgroundColor: [
+    ['Белый', PLANE_BACKGROUND],
+    ['Светло-серый', '#f1f3f6'],
+    ['Голубой', '#edf4ff'],
+    ['Сиреневый', '#f4effb'],
+    ['Розовый', '#fcf0f6'],
+    ['Пудровый', '#fcf0ef'],
+    ['Персиковый', '#fdf2ea'],
+    ['Кремовый', '#fbf7ea'],
+    ['Оливковый', '#f3f6e8'],
+    ['Зелёный', '#edf7ee'],
+    ['Мятный', '#eaf7f4'],
+    ['Серо-голубой', '#eaf0f6'],
+  ],
+} as const;
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text?: string): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
@@ -28,9 +80,12 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
   return el;
 }
 
-function button(text: string, action: () => void): HTMLButtonElement {
-  const el = node('button', 'plane-menu-button', text);
+function iconButton(label: string, icon: string, action: () => void): HTMLButtonElement {
+  const el = node('button', 'plane-menu-button plane-icon-button');
   el.type = 'button';
+  el.title = label;
+  el.setAttribute('aria-label', label);
+  el.innerHTML = icon;
   el.addEventListener('click', action);
   return el;
 }
@@ -115,14 +170,15 @@ export function initCoordinatePlaneUI(
     key: NumberField,
     title: string,
     {
+      min = PLANE_LIMITS.numbers[key][0],
       step = 1,
       factor = 1,
       prefix,
       precision,
-    }: { step?: number; factor?: number; prefix?: string; precision?: number } = {},
+    }: { min?: number; step?: number; factor?: number; prefix?: string; precision?: number } = {},
   ): HTMLDivElement {
     const row = node('div', 'plane-number');
-    const [min, max] = PLANE_LIMITS.numbers[key];
+    const [, max] = PLANE_LIMITS.numbers[key];
     const field = createNumberInput({
       label: title,
       value: min * factor,
@@ -146,47 +202,74 @@ export function initCoordinatePlaneUI(
     row.append(label, field.el);
     fields.push(({ settings }, force, instant) => {
       if (!force && document.activeElement === field.input) return;
-      const value = Number((settings[key] * factor).toPrecision(10));
+      const value = Math.max(min * factor, Number((settings[key] * factor).toPrecision(10)));
       if (field.value !== value) field.setValue(value, instant || menu.hidden);
     });
     return row;
   }
 
   function flag(key: Flag, title: string): HTMLLabelElement {
-    const label = node('label', 'plane-flag');
-    const input = node('input');
-    input.type = 'checkbox';
-    label.append(input, node('span', '', title));
-    fields.push(({ settings }) => {
-      input.checked = settings[key];
+    const row = createToggleSwitch({
+      label: title,
+      className: 'grid-switch plane-flag',
+      checked: false,
+      onChange: (checked) => {
+        if (key !== 'graphLegend') {
+          edit(() => ({ [key]: checked }));
+          return;
+        }
+        const plane = current();
+        if (!plane?.graphs?.length || plane.locked || !!plane.graphLegend === checked) return;
+        const { graphLegend: _legend, ...rest } = plane;
+        replace(plane, checked ? { ...rest, graphLegend: true } : rest);
+      },
     });
-    input.addEventListener('change', () => {
-      edit(({ settings }) =>
-        key === 'linkedScales' && input.checked
-          ? { linkedScales: true, scaleY: settings.scaleX }
-          : { [key]: input.checked },
+    const input = row.querySelector('input')!;
+    fields.push((plane, _force, instant) => {
+      if (key === 'graphLegend') {
+        input.disabled = !plane.graphs?.length;
+        row.title = input.disabled ? 'Добавьте график, чтобы показать легенду' : '';
+      }
+      setToggleChecked(
+        input,
+        key === 'graphLegend' ? !!plane.graphLegend : plane.settings[key],
+        !instant && !menu.hidden,
       );
     });
-    return label;
+    return row;
   }
 
-  function color(key: ColorField, title: string, automaticLabel?: string): HTMLDivElement {
+  function color(key: ColorField, title: string): HTMLDivElement {
     const row = node('div', 'plane-color');
-    const input = node('input');
-    input.type = 'color';
-    input.setAttribute('aria-label', title);
-    const automatic = automaticLabel ? button(automaticLabel, () => edit(() => ({ [key]: null }))) : null;
-    const label = node('label', '', title);
-    label.append(input);
-    row.append(label);
-    if (automatic) row.append(automatic);
-    fields.push((plane) => {
-      const palette = planeColors(plane);
-      input.value =
-        plane.settings[key] ?? (key === 'axisColor' ? palette.axis : key === 'gridColor' ? palette.grid : '#ffffff');
-      automatic?.setAttribute('aria-pressed', String(plane.settings[key] === null));
+    const palette = node('div', 'plane-palette');
+    palette.setAttribute('role', 'group');
+    palette.setAttribute('aria-label', title);
+    const swatches = PLANE_PALETTES[key].map(([name, value]) => {
+      const swatch = node('button', 'ctx-swatch');
+      swatch.type = 'button';
+      swatch.title = name;
+      swatch.setAttribute('aria-label', name);
+      swatch.style.backgroundColor = value;
+      swatch.style.setProperty('--check', key === 'axisColor' ? '#fff' : '#242b36');
+      swatch.addEventListener('click', () => edit(() => ({ [key]: value })));
+      palette.append(swatch);
+      return { swatch, value };
     });
-    input.addEventListener('change', () => edit(() => ({ [key]: input.value })));
+    row.append(node('span', '', 'Цвет'), palette);
+    fields.push((plane) => {
+      const colors = planeColors(plane);
+      const currentColor =
+        key === 'axisColor'
+          ? colors.axis
+          : key === 'gridColor'
+            ? colors.grid
+            : (plane.settings.backgroundColor ?? PLANE_BACKGROUND);
+      for (const { swatch, value } of swatches) {
+        const selected = value === currentColor.toLowerCase();
+        swatch.classList.toggle('active', selected);
+        swatch.setAttribute('aria-pressed', String(selected));
+      }
+    });
     return row;
   }
 
@@ -203,27 +286,38 @@ export function initCoordinatePlaneUI(
   }
 
   const heading = node('h2', '', 'Координатная плоскость');
-  const coordinates = node('fieldset');
-  coordinates.append(
-    pair(
-      numberField('scaleX', 'Масштаб X', { prefix: 'X', step: 0.5, precision: 1 }),
-      numberField('scaleY', 'Масштаб Y', { prefix: 'Y', step: 0.5, precision: 1 }),
+  const linkScales = iconButton('Связать масштабы X и Y', ICONS.link, () =>
+    edit(({ settings }) =>
+      settings.linkedScales ? { linkedScales: false } : { linkedScales: true, scaleY: settings.scaleX },
     ),
-    flag('linkedScales', 'Связать масштабы X и Y'),
-    pair(numberField('gridStep', 'Шаг сетки'), numberField('labelStep', 'Шаг делений')),
-    pair(flag('showGrid', 'Сетка'), flag('showAxes', 'Оси')),
-    pair(flag('showLabels', 'Числа'), flag('showArrows', 'Стрелки')),
-    node('p', 'plane-hint', 'Жесты над плоскостью сдвигают или масштабируют её сетку.'),
   );
+  linkScales.classList.add('plane-link-scales');
+  fields.push(({ settings }) => linkScales.setAttribute('aria-pressed', String(settings.linkedScales)));
+  const scales = pair(
+    numberField('scaleX', 'Масштаб X', { prefix: 'X', step: 0.5, precision: 1 }),
+    numberField('scaleY', 'Масштаб Y', { prefix: 'Y', step: 0.5, precision: 1 }),
+    linkScales,
+    numberField('gridStep', 'Шаг сетки', STEP_OPTIONS),
+    numberField('labelStep', 'Шаг делений', STEP_OPTIONS),
+  );
+  scales.classList.add('plane-scales');
+  const coordinates = node('fieldset');
+  const visibility = styleGroup(
+    'Показать',
+    flag('showGrid', 'Сетка'),
+    flag('showAxes', 'Оси'),
+    flag('showLabels', 'Числа'),
+    flag('showArrows', 'Стрелки'),
+    flag('graphLegend', 'Легенда графиков'),
+  );
+  visibility.classList.add('plane-visibility');
+  coordinates.append(scales, visibility);
   const appearance = node('fieldset');
   appearance.append(
-    styleGroup(
-      'Оси',
-      pair(color('axisColor', 'Цвет осей', 'Авто'), numberField('axisWidth', 'Толщина осей', { step: 0.1 })),
-    ),
+    styleGroup('Оси', color('axisColor', 'Цвет осей'), numberField('axisWidth', 'Толщина осей', { step: 0.1 })),
     styleGroup(
       'Сетка',
-      color('gridColor', 'Цвет сетки', 'Авто'),
+      color('gridColor', 'Цвет сетки'),
       pair(
         numberField('gridWidth', 'Толщина сетки', { step: 0.1 }),
         numberField('gridOpacity', 'Непрозрачность, %', { factor: 100 }),
@@ -259,11 +353,11 @@ export function initCoordinatePlaneUI(
     positionMenu();
   }
 
-  const reset = button('Сбросить', () => edit(defaultPlaneSettings));
+  const reset = iconButton('Сбросить', ICONS.resetView, () => edit(defaultPlaneSettings));
   reset.title = 'Восстановить стандартные параметры';
-  const footer = node('div', 'plane-settings-footer');
-  footer.append(reset);
-  menu.append(heading, tabs.el, coordinateTab, appearanceTab, footer);
+  const header = node('header', 'plane-settings-header');
+  header.append(heading, reset);
+  menu.append(header, tabs.el, coordinateTab, appearanceTab);
 
   function syncControls(force = false, instant = false): void {
     const plane = current();

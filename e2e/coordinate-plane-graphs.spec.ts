@@ -87,6 +87,12 @@ async function coloredAt(board: Board, point: { x: number; y: number }, hex: str
 test('легенда отображает формулу в углу КП и попадает в скопированный PNG', async ({ page }) => {
   const board = await open(page);
   const plane = await drawPlane(board, 460, 345);
+  const settingsTrigger = page.locator(`.plane-trigger[data-plane-id="${plane.id}"]`);
+  const settingsLegend = settings(page).getByRole('switch', { name: 'Легенда графиков' });
+  await settingsTrigger.click();
+  await expect(settingsLegend).toBeDisabled();
+  await expect(settingsLegend).not.toBeChecked();
+  await page.keyboard.press('Escape');
   await clickGraph(board, plane.id);
   const legend = panel(page).getByRole('switch', { name: 'Легенда графиков' });
   await expect(legend).toBeHidden();
@@ -110,8 +116,12 @@ test('легенда отображает формулу в углу КП и п�
       return pixels.some((channel, index) => index % 4 === 0 && channel < 95 && pixels[index + 1] < 95);
     }, formulaSpot);
   expect(await formulaOnBoard()).toBe(false);
-  await legend.check();
+  await clickGraph(board, plane.id);
+  await settingsTrigger.click();
+  await expect(settingsLegend).toBeEnabled();
+  await settingsLegend.check();
   await expect.poll(async () => (await planes(board))[0].graphLegend).toBe(true);
+  await page.keyboard.press('Escape');
 
   await page.evaluate(() => {
     navigator.clipboard.write = async ([item]) => {
@@ -365,7 +375,7 @@ test('несколько КП, разрывы, различные масштаб
   await expect.poll(() => coloredAt(board, mathToBoard(first, { x: 1, y: 1 }), '#235ccc')).toBe(true);
   await board.click({ x: 725, y: 260 });
   await page.locator('.plane-trigger[data-plane-id="' + second.id + '"]').click();
-  await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
+  await settings(page).getByRole('button', { name: 'Связать масштабы X и Y', pressed: true }).click();
   await settings(page).getByRole('spinbutton', { name: 'Масштаб Y' }).fill('26');
   await settings(page).getByRole('spinbutton', { name: 'Масштаб Y' }).press('Enter');
   await page.keyboard.press('Escape');
@@ -597,7 +607,7 @@ test('значимые точки: фильтры, подсказки, исто�
   await expect(tooltip).toContainText('Нуль функции');
   await board.move({ x: moved.x + moved.w / 2, y: moved.y + moved.h / 2 });
   await page.locator('.plane-trigger[data-plane-id="' + second.id + '"]').click();
-  await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
+  await settings(page).getByRole('button', { name: 'Связать масштабы X и Y', pressed: true }).click();
   const scaleY = settings(page).getByRole('spinbutton', { name: 'Масштаб Y' });
   await scaleY.fill('29');
   await scaleY.press('Enter');

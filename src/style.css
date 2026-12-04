@@ -3342,24 +3342,30 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
   scrollbar-width: thin;
 }
 .coordinate-plane-menu h2 { margin: 0; font-size: 15px; line-height: 1.3; }
+.plane-settings-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .coordinate-plane-menu .tp { width: 100%; }
 .coordinate-plane-menu .tp-tab { flex: 1; }
 .coordinate-plane-menu [hidden] { display: none; }
 .coordinate-plane-menu fieldset { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
 .coordinate-plane-menu fieldset:disabled { opacity: .58; }
 .plane-settings-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.plane-scales { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
 .plane-number { display: grid; gap: 3px; min-width: 0; color: var(--fg-secondary); font-size: 12px; }
 .plane-number .number-input { width: 100%; background: var(--surface-sunken); }
 .coordinate-plane-menu fieldset:disabled .number-input { pointer-events: none; }
-.plane-flag { display: flex; align-items: center; gap: 6px; min-height: 27px; font-size: 12px; cursor: pointer; }
-.plane-flag input { margin: 0; accent-color: var(--accent); }
+.plane-visibility.plane-style-group { gap: 2px; }
+.plane-visibility h3 { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; color: var(--fg-secondary); }
+.plane-visibility h3::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
+.grid-switch.plane-flag { gap: 8px; min-height: 27px; padding: 2px 0; margin: 0; border: 0; font-size: 12px; }
+.plane-flag:has(input:disabled) { opacity: .58; cursor: default; }
 .plane-hint { color: var(--fg-secondary); font-size: 12px; line-height: 1.35; margin: 1px 0 0; }
 .plane-style-group { display: grid; gap: 6px; }
-.plane-style-group + .plane-style-group { padding-top: 7px; border-top: 1px solid var(--border); }
 .plane-style-group h3 { margin: 0; font-size: 12px; font-weight: 650; }
-.plane-color, .plane-color label { display: flex; gap: 5px; align-items: center; min-width: 0; font-size: 12px; }
-.plane-color label { font-size: 0; }
-.plane-color input { width: 38px; height: 28px; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-sunken); cursor: pointer; }
+.plane-color { display: flex; gap: 8px; align-items: center; justify-content: space-between; color: var(--fg-secondary); font-size: 12px; }
+.plane-palette { display: grid; width: min(100% - 42px, 196px); grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.plane-palette .ctx-swatch { width: 100%; max-width: 30px; height: auto; aspect-ratio: 1; padding: 0; }
+.plane-palette .ctx-swatch:disabled { cursor: default; }
+.plane-palette .ctx-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .plane-menu-button {
   padding: 5px 7px; border: 1px solid var(--border); border-radius: 7px; color: var(--fg);
   background: var(--panel); font: inherit; font-size: 12px; cursor: pointer;
@@ -3368,11 +3374,14 @@ body.no-ui-anim .cp-msg.cp-new { animation: none; }
   background: var(--surface-muted);
 }
 .plane-menu-button:disabled { opacity: .5; cursor: default; }
-.plane-settings-footer { display: flex; justify-content: space-between; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+.plane-menu-button.plane-icon-button { display: grid; place-items: center; width: 34px; min-height: 34px; padding: 0; }
+.plane-icon-button svg { width: 18px; height: 18px; }
+.plane-menu-button.plane-link-scales[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 @media (any-pointer: coarse) {
   :is(.plane-trigger, .plane-lock, .plane-graph-trigger) { width: 40px; height: 40px; }
   .plane-view-button { width: 40px; height: 38px; }
-  .plane-flag, .plane-number .number-input, .plane-menu-button, .plane-color input { min-height: 40px; }
+  .grid-switch.plane-flag, .plane-number .number-input, .plane-menu-button, .plane-menu-button.plane-icon-button { min-height: 40px; }
+  .plane-menu-button.plane-icon-button { width: 40px; }
 }
 .an-pin {
   position: absolute;

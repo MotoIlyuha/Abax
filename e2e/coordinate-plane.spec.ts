@@ -73,7 +73,7 @@ test('кнопки вида КП появляются при наведении 
   await expect(board.canvas).toBeFocused();
   await board.move(center);
   await settingsButton.click();
-  await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
+  await settings(page).getByRole('button', { name: 'Связать масштабы X и Y', pressed: true }).click();
   await setNumber(settings(page), 'Масштаб Y', '30');
   await setNumber(settings(page), 'Шаг сетки', '2');
   await page.keyboard.press('Escape');
@@ -174,21 +174,37 @@ test('настройки, локальные жесты и экспорт пер
   expect((await planes(board))[0].settings).toMatchObject({ scaleX: 60.2, scaleY: 60.2 });
   await setNumber(menu, 'Масштаб X', '60');
   await expect(menu.getByRole('spinbutton', { name: 'Масштаб Y' })).toHaveValue('60');
-  await menu.getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
+  await menu.getByRole('button', { name: 'Связать масштабы X и Y', pressed: true }).click();
   await setNumber(menu, 'Масштаб Y', '30');
-  await setNumber(menu, 'Шаг сетки', '0');
-  await expect(menu.getByRole('spinbutton', { name: 'Шаг сетки' })).toHaveValue('1');
-  await setNumber(menu, 'Шаг сетки', '0.5');
+  const gridStep = menu.getByRole('spinbutton', { name: 'Шаг сетки' });
+  const labelStep = menu.getByRole('spinbutton', { name: 'Шаг делений' });
+  await expect(gridStep).toHaveAttribute('aria-valuemin', '0.25');
+  await expect(labelStep).toHaveAttribute('aria-valuemin', '0.25');
+  await setNumber(menu, 'Шаг сетки', '0.25');
+  await gridStep.press('ArrowDown');
+  await expect(gridStep).toHaveValue('0,25');
+  await gridStep.press('ArrowUp');
+  await expect(gridStep).toHaveValue('0,5');
   await setNumber(menu, 'Шаг делений', '2');
-  await menu.getByRole('checkbox', { name: 'Сетка', exact: true }).uncheck();
-  await menu.getByRole('checkbox', { name: 'Оси', exact: true }).uncheck();
-  await menu.getByRole('checkbox', { name: 'Числа' }).uncheck();
-  await menu.getByRole('checkbox', { name: 'Стрелки' }).uncheck();
+  await labelStep.press('ArrowUp');
+  await menu.getByRole('switch', { name: 'Сетка', exact: true }).uncheck();
+  await menu.getByRole('switch', { name: 'Оси', exact: true }).uncheck();
+  await menu.getByRole('switch', { name: 'Числа' }).uncheck();
+  await menu.getByRole('switch', { name: 'Стрелки' }).uncheck();
   await menu.getByRole('tab', { name: 'Оформление' }).click();
   await expect(menu.getByRole('spinbutton')).toHaveCount(3);
   await setNumber(menu, 'Толщина осей', '2');
   await setNumber(menu, 'Непрозрачность, %', '45');
-  await menu.getByLabel('Цвет фона КП').fill('#192a3c');
+  for (const [group, swatch] of [
+    ['Цвет осей', 'Синий'],
+    ['Цвет сетки', 'Голубой'],
+    ['Цвет фона КП', 'Серо-голубой'],
+  ] as const) {
+    const palette = menu.getByRole('group', { name: group, exact: true });
+    await expect(palette.getByRole('button')).toHaveCount(12);
+    await palette.getByRole('button', { name: swatch, exact: true }).click();
+    await expect(palette.getByRole('button', { name: swatch, exact: true, pressed: true })).toBeVisible();
+  }
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await board.move({ x: 580, y: 440 });
@@ -200,14 +216,16 @@ test('настройки, локальные жесты и экспорт пер
       scaleX: 60,
       scaleY: 30,
       gridStep: 0.5,
-      labelStep: 2,
+      labelStep: 2.25,
       showGrid: false,
       showAxes: false,
       showLabels: false,
       showArrows: false,
       axisWidth: 2,
       gridOpacity: 0.45,
-      backgroundColor: '#192a3c',
+      axisColor: '#244dac',
+      gridColor: '#b4c9e5',
+      backgroundColor: '#eaf0f6',
     },
   });
   await board.drag([
@@ -286,7 +304,7 @@ test('настройки, локальные жесты и экспорт пер
     ctx.drawImage(preview, 0, 0);
     return [...ctx.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 5), 1, 1).data];
   }, base64);
-  expect(pixel).toEqual([25, 42, 60, 255]);
+  expect(pixel).toEqual([234, 240, 246, 255]);
   const projectDownload = page.waitForEvent('download');
   await page.locator('#btn-export').click();
   await page.locator('#export-menu [data-action="project"]').click();
@@ -323,7 +341,7 @@ test('фон страницы, группировка, слои и копиро�
   const [first, second] = await planes(board);
 
   await controls(page).nth(1).click();
-  await settings(page).getByRole('checkbox', { name: 'Числа' }).uncheck();
+  await settings(page).getByRole('switch', { name: 'Числа' }).uncheck();
   await page.keyboard.press('Escape');
   const modified = (await planes(board))[1];
   expect(modified.settings.showLabels).toBe(false);
