@@ -83,6 +83,23 @@ async function coloredAt(board: Board, point: { x: number; y: number }, hex: str
   );
 }
 
+test('панель графиков остаётся открытой при работе с КП', async ({ page }) => {
+  const board = await open(page);
+  const plane = await drawPlane(board, 460, 345);
+  const center = { x: plane.x + plane.w / 2, y: plane.y + plane.h / 2 };
+  const trigger = graphButton(page, plane.id);
+  await clickGraph(board, plane.id);
+  await board.click(center);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page
+    .getByRole('group', { name: 'Вид координатной плоскости' })
+    .getByRole('button', { name: 'Увеличить масштаб' })
+    .click();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await board.click({ x: plane.x - 50, y: center.y });
+  await expect(panel(page)).toBeHidden();
+});
+
 test('черновик, проверка ввода, оформление, блокировка, история и перенос графиков', async ({ page }) => {
   const board = await open(page);
   const plane = await drawPlane(board, 460, 345);
@@ -91,6 +108,14 @@ test('черновик, проверка ввода, оформление, бл�
   expect(triggerPos.y).toBeGreaterThan((await board.screen({ x: plane.x, y: plane.y + plane.h / 2 })).y);
   await clickGraph(board, plane.id);
   await expect(panel(page)).toBeVisible();
+  const planeLeft = (await board.screen({ x: plane.x, y: plane.y })).x;
+  const planeRight = (await board.screen({ x: plane.x + plane.w, y: plane.y })).x;
+  await expect
+    .poll(async () => {
+      const box = (await panel(page).boundingBox())!;
+      return Math.max(Math.abs(box.x - planeLeft), Math.abs(box.x + box.width - planeRight));
+    })
+    .toBeLessThan(1);
   await expect
     .poll(async () => (await panel(page).boundingBox())!.y)
     .toBeGreaterThan(triggerPos.y + triggerPos.height - 2);

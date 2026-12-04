@@ -2,6 +2,7 @@ import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs, withPointOpt
 import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
 import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
 import { createPlaneParameterPanel } from './coordinate-plane-parameter-panel';
+import { hitTest } from './geom';
 import { ICONS } from './icons';
 import { configureMathfield } from './math/field';
 import { canonicalMathLatex } from './math/expression';
@@ -12,7 +13,13 @@ import { mathPicture, setPlaneGraphPreview } from './renderer';
 import { pushHistory, replaceElements, state, uid } from './state';
 import { createSpoiler } from './spoiler';
 import { createTabPill } from './tab-pill';
-import type { CoordinatePlaneEl, CoordinatePlaneGraph, PlaneGraphPointOptions, PlanePointOptions } from './types';
+import type {
+  Camera,
+  CoordinatePlaneEl,
+  CoordinatePlaneGraph,
+  PlaneGraphPointOptions,
+  PlanePointOptions,
+} from './types';
 
 const MENU = 'coordinatePlaneGraphs';
 type Graph = CoordinatePlaneGraph;
@@ -57,6 +64,7 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
   wrap.append(panel);
 
   let anchor: HTMLButtonElement | undefined;
+  let camera = state.camera;
   let pageId: string;
   let projectId: string;
   let shown: readonly Graph[] | undefined;
@@ -264,7 +272,7 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
   }
 
   function position(): void {
-    if (!anchor || panel.hidden || panel.classList.contains('mm-morph')) return;
+    if (!anchor || !shownPlane || panel.hidden || panel.classList.contains('mm-morph')) return;
     const bounds = wrap.getBoundingClientRect();
     const buttonBounds = anchor.getBoundingClientRect();
     const margin = 8;
@@ -287,12 +295,14 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
             : 100;
     const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
     const space = Math.max(0, useBelow ? spaceBelow : above - margin);
-    panel.style.left = px(
-      Math.max(
-        margin,
-        Math.min(buttonBounds.right - bounds.left - panel.offsetWidth, wrap.clientWidth - panel.offsetWidth - margin),
-      ),
-    );
+    const planeLeft = (shownPlane.x - camera.x) * camera.zoom;
+    const planeRight = planeLeft + shownPlane.w * camera.zoom;
+    const rightLimit = wrap.clientWidth - margin;
+    const minWidth = Math.max(0, Math.min(292, rightLimit - margin));
+    const left = Math.max(margin, Math.min(planeLeft, rightLimit - minWidth));
+    const right = Math.min(rightLimit, Math.max(left + minWidth, planeRight));
+    panel.style.left = px(left);
+    panel.style.width = px(right - left);
     panel.style.maxHeight = px(space);
     panel.style.top = px(useBelow ? below : Math.max(margin, above - panel.offsetHeight));
   }
@@ -667,6 +677,14 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     (event) => {
       const target = event.target;
       if (!anchor || !(target instanceof Element) || panel.contains(target) || anchor.contains(target)) return;
+      const plane = current();
+      if (plane && target.closest<HTMLElement>('.plane-controls [data-plane-id]')?.dataset.planeId === plane.id) return;
+      if (plane && target === canvas) {
+        const bounds = canvas.getBoundingClientRect();
+        const x = camera.x + (event.clientX - bounds.left) / camera.zoom;
+        const y = camera.y + (event.clientY - bounds.top) / camera.zoom;
+        if (hitTest(plane, x, y, 0)) return;
+      }
       if (
         draft?.field &&
         (target.closest('.ML__keyboard, .ML__keyboard-container, .ML__popover, .ML__menu') ||
@@ -706,7 +724,8 @@ export function createPlaneGraphsPanel(canvas: HTMLCanvasElement, canEdit: () =>
     closeFor(id: string) {
       if (anchor?.dataset.planeId === id) close(false);
     },
-    sync() {
+    sync(cam?: Camera) {
+      if (cam) camera = cam;
       if (anchor) render();
     },
   };

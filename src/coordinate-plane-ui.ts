@@ -457,7 +457,7 @@ export function initCoordinatePlaneUI(
       trigger.remove();
       graphTriggers.delete(id);
     }
-    graphPanel.sync();
+    graphPanel.sync(cam);
     if (openId) {
       syncControls();
       positionMenu();
