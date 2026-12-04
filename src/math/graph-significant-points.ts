@@ -148,9 +148,7 @@ function endpoint(
     return;
   // Проба с противоположной стороны отличает границу области от одиночного отверстия.
   if (Number.isFinite(curve.at(edge.x - distance / 4096).y)) return;
-  const near = inside(Math.max((Math.abs(edge.x) * Number.EPSILON * 4) / Math.abs(distance), 1e-15));
-  const zero = edge.y === 0 || Math.abs(edge.y) <= Math.abs(near.y - edge.y) * 2;
-  return { ...edge, sense, zero };
+  return { ...edge, sense, zero: edge.y === 0 };
 }
 
 function* rootsNearGap(curve: Curve, lo: Sample, hi: Sample): Generator<Sample | undefined> {

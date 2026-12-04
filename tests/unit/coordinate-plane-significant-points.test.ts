@@ -114,6 +114,14 @@ describe('Значимые точки графиков', () => {
     }
   });
 
+  it('не отмечает нуль или пересечение рядом с закрытой границей, если кривые не соприкасаются', async () => {
+    const formula = '\\sqrt{x-0.123}+0.0000000001';
+    const curve = await points([formula]);
+    expectXs(curve, 'minimum', [0.123]);
+    expectXs(curve, 'root', []);
+    expectXs(await points([formula, '0']), 'intersection', []);
+  });
+
   it('находит пересечения параболы с прямой и их касание между узлами', async () => {
     expectXs(await points(['x^2', 'x+2']), 'intersection', [-1, 2]);
     const tangent = await points(['(x-0.129)^2+1', '1']);
