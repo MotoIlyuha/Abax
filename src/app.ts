@@ -1,4 +1,5 @@
 import { persistStyle, restoreStyle, restoreSettings, persistSettings } from './board-preferences';
+import { finishLocalPlanePlayback, graphExportSnapshot } from './coordinate-plane-playback';
 import { documentText } from './document-text';
 import { renderPdfPages } from './pdf-pages';
 import { tableUI, fitTableText } from './tables/ui';
@@ -692,7 +693,7 @@ function toolbarGrip(tb: HTMLElement): HTMLElement {
 
 export async function copySelectionAsImage(): Promise<void> {
   if (!canCopyCurrentBoard()) { showToast('Автор запретил копирование'); return; }
-  const scene = state.board.elements;
+  const scene = graphExportSnapshot(state.board.elements, state.pageId);
   const ids = withPlaneContents(state.selection, scene);
   const els = scene.filter(el => ids.has(el.id));
   if (!els.length) return;
@@ -732,7 +733,7 @@ export async function copySelectionAsImage(): Promise<void> {
 export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): Promise<void> {
   if (!canCopyCurrentBoard()) { showToast('Автор запретил копирование'); return; }
   const onlySelected = scope === 'selection' || (scope === 'auto' && state.selection.size > 0);
-  const scene = state.board.elements;
+  const scene = graphExportSnapshot(state.board.elements, state.pageId);
   const ids = withPlaneContents(state.selection, scene);
   const els = onlySelected
     ? scene.filter(e => ids.has(e.id))
@@ -1418,6 +1419,7 @@ function refreshPageAvatars(): void {
 
 async function switchPageHandler(pageId: string): Promise<void> {
   if (pageId === state.pageId || state.view !== 'board') return;
+  finishLocalPlanePlayback();
   await saveNow();
   changePage(() => switchPage(pageId));
 }
@@ -2754,7 +2756,7 @@ function wireTopbar(): void {
     const action = target.closest<HTMLButtonElement>('button[data-action]')?.dataset.action;
     if (!action) return;
     setMenuOpen(false);
-    if (action === 'home') void (async () => { await saveNow(); setView('home'); })();
+    if (action === 'home') void (async () => { finishLocalPlanePlayback(); await saveNow(); setView('home'); })();
     if (action === 'tutor') {
       if (userPlan() === 'tutor') location.assign(appHref('tutor'));
       else openTutorOffer();

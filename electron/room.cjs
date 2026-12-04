@@ -323,7 +323,7 @@ function validSelection(m) {
 /** Минимум, без которого клиент упадёт при отрисовке: страница с id и списком элементов с id и type. */
 const tableData = require('./room-tables.cjs');
 const { validMathElement } = require('./math-element.cjs');
-const { validCoordinatePlane, planeGraphs } = require('./coordinate-plane.cjs');
+const { validCoordinatePlane, planeGraphs, readParameterTracks, applyParameterTracks } = require('./coordinate-plane.cjs');
 const reactionStamps = require('../shared/reaction-stamps.json');
 
 function validStamp(el) {
@@ -424,6 +424,77 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
   let chatSeq = 0;
 
   const sendTo = (sock, obj) => { if (sock.readyState === 1) try { sock.send(JSON.stringify(obj)); } catch { /* канал закрывается */ } };
+  // Временное состояние воспроизведения. Контракт совпадает с src/room-host.ts.
+  const playback = new Map();
+  const clockRequests = new WeakMap();
+  const playbackNow = () => performance.now();
+  const playbackKey = (pageId, elId) => JSON.stringify([pageId, elId]);
+  const playbackPlane = (pageId, elId) =>
+    room.project?.pages.find(page => page.id === pageId)?.elements.find(el => el.id === elId && el.type === 'coordinatePlane');
+  const playbackPacket = (run, active) => ({
+    t: 'plane-playback', pageId: run.pageId, elId: run.elId, active,
+    tracks: run.tracks, ageMs: Math.max(0, playbackNow() - run.started),
+    ...(active && run.dragging && { dragging: run.dragging }),
+  });
+  const playbackFor = info => [...playback.values()].filter(run =>
+    info !== run.owner && room.userPageRight(info.uid, run.pageId) !== 'hidden' && playbackPlane(run.pageId, run.elId),
+  ).map(run => playbackPacket(run, true));
+
+  function broadcastPlayback(run, active) {
+    const packet = playbackPacket(run, active);
+    for (const info of room.clients.values()) {
+      if (info !== run.owner && info.coordinatePlaneParameters && room.userPageRight(info.uid, run.pageId) !== 'hidden') {
+        sendTo(info.sock, packet);
+      }
+    }
+  }
+
+  function prunePlayback() {
+    for (const [id, run] of playback) {
+      const plane = playbackPlane(run.pageId, run.elId);
+      const tracks = Object.entries(run.tracks).filter(([name]) => plane?.parameters && Object.hasOwn(plane.parameters, name));
+      if (!tracks.length) {
+        playback.delete(id);
+        broadcastPlayback(run, false);
+      } else if (tracks.length !== Object.keys(run.tracks).length) {
+        run.tracks = Object.fromEntries(tracks);
+        if (run.dragging && !Object.hasOwn(run.tracks, run.dragging)) run.dragging = undefined;
+      }
+    }
+  }
+
+  function finishPlayback(run, skipOwner) {
+    playback.delete(playbackKey(run.pageId, run.elId));
+    const plane = playbackPlane(run.pageId, run.elId);
+    if (plane?.parameters) {
+      const next = applyParameterTracks(plane, run.tracks, playbackNow() - run.started);
+      if (!guard.same(plane.parameters, next.parameters)) {
+        commitPatch({ t: 'patch', pageId: run.pageId, rev: 0, ops: [{ op: 'put', el: next }] }, -1,
+          skipOwner ? run.owner.sock : null);
+      }
+    }
+    broadcastPlayback(run, false);
+  }
+
+  function acceptPlayback(info, message) {
+    const { pageId, elId, active, ageMs, dragging } = message;
+    if (!info.host || !info.coordinatePlaneParameters || typeof pageId !== 'string'
+      || typeof elId !== 'string' || typeof active !== 'boolean') return;
+    const plane = playbackPlane(pageId, elId);
+    if (!plane) return;
+    const tracks = readParameterTracks(message.tracks, plane);
+    if (!tracks || (!active && Object.values(tracks).some(track => track.motion !== 'held'))) return;
+    const id = playbackKey(pageId, elId);
+    const previous = playback.get(id);
+    if ((previous && previous.owner !== info) || (!previous && playback.size >= 16)) return;
+    const flight = typeof ageMs === 'number' && Number.isFinite(ageMs) ? Math.min(1000, Math.max(0, ageMs)) : 0;
+    const run = { owner: info, pageId, elId, tracks, started: playbackNow() - flight };
+    if (typeof dragging === 'string' && tracks[dragging]?.motion === 'held') run.dragging = dragging;
+    if (active) {
+      playback.set(id, run);
+      broadcastPlayback(run, true);
+    } else finishPlayback(run, true);
+  }
 
   /** Лимит гостей: явный из опций или лимит автора у Pro/Tutor-проекта; без них — без ограничений. */
   function guestLimit() {
@@ -486,7 +557,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
 
   const principalOf = info => (info.host ? null : (room.access.get(info.uid) || {}).principal || null);
   /** Кто правит (зеркало whoOf): владелец, автор элементов участника, включена ли защита. */
-  const whoOf = info => ({ privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: access.hubPermissions(room.project).protectElements === true, graphClient: !info || info.coordinatePlaneGraphs === true, graphPointClient: !info || info.coordinatePlaneGraphPoints === true });
+  const whoOf = info => ({ privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: access.hubPermissions(room.project).protectElements === true, graphClient: !info || info.coordinatePlaneGraphs === true, graphPointClient: !info || info.coordinatePlaneGraphPoints === true, graphParameterClient: !info || info.coordinatePlaneParameters === true });
   const resumeOf = info => {
     const p = principalOf(info);
     if (!p) return undefined;
@@ -509,6 +580,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
     return {
       t: 'init', proto: PROTO, userId: info.uid, color: info.color, name: info.name, project: projectFor(info), ...accessFor(info),
       users: usersFor(info), patches: true, chat: chatFor(info), followHost: room.followHost, photos: photosNow(),
+      planePlayback: playbackFor(info),
       ...(principal ? { principal } : {}), ...(resume ? { resume } : {}),
     };
   };
@@ -570,6 +642,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (before.get(c.uid) === JSON.stringify(cur)) continue;
       any = true;
       sendTo(c.sock, { t: 'rights', ...cur });
+      if (c.coordinatePlaneParameters) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
     }
     if (any) broadcastUsers();
   }
@@ -608,6 +681,9 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
     const view = cleanView(m);
     if (!view || !(room.project && room.project.pages.some(p => p.id === view.pageId))) return;
     if (room.userPageRight(info.uid, view.pageId) === 'hidden') return;
+    for (const run of playback.values()) {
+      if (run.owner === info && run.pageId !== view.pageId) finishPlayback(run, false);
+    }
     info.view = view;
     info.pageId = view.pageId;
     broadcastUsers();
@@ -707,6 +783,16 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       info.last = Date.now();
       let m; try { m = JSON.parse(raw); } catch { return; }
       if (!isObj(m)) return;
+      if (m.t === 'plane-playback') { acceptPlayback(info, m); return; }
+      if (m.t === 'plane-playback-clock') {
+        const tick = playbackNow();
+        if (info.coordinatePlaneParameters && typeof m.id === 'number' && Number.isSafeInteger(m.id)
+          && tick - (clockRequests.get(info) ?? -Infinity) >= 300) {
+          clockRequests.set(info, tick);
+          sendTo(sock, { t: m.t, id: m.id, planePlayback: playbackFor(info) });
+        }
+        return;
+      }
       if (m.t === 'cursor') {
         if (!validCursor(m)) return;
         info.cursor = { x: m.x, y: m.y }; info.pageId = m.pageId ?? info.pageId; broadcastUsers(); return;
@@ -722,6 +808,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         info.coordinatePlaneContent = m.coordinatePlaneContent === true;
         info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
         info.coordinatePlaneGraphPoints = m.coordinatePlaneGraphPoints === true;
+        info.coordinatePlaneParameters = m.coordinatePlaneParameters === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -765,6 +852,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
           (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
           || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
           || (info.host && !info.coordinatePlaneGraphPoints && el.type === 'coordinatePlane' && el.significantPoints)
+          || (info.host && !info.coordinatePlaneParameters && el.type === 'coordinatePlane' && el.parameters)
           || (el.planeId && !info.coordinatePlaneContent)))) {
           sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
           return;
@@ -794,10 +882,15 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         }
         // отклонённое и поставленные хабом авторы — отправителю: его доска снова совпадает с хабом
         if (refusedProject) sendTo(sock, { t: 'project', project: projectFor(info), by: -1 });
+        prunePlayback();
         afterAccessChange(before);
       }
     });
-    sock.on('close', () => { room.clients.delete(sock); broadcastUsers(); });
+    sock.on('close', () => {
+      room.clients.delete(sock);
+      for (const run of playback.values()) if (run.owner === info) finishPlayback(run, false);
+      broadcastUsers();
+    });
 
     /** Страницы присланного проекта поверх известных — только те, где у отправителя есть edit (зеркало mergePages). */
     function mergePages(project) {
@@ -846,6 +939,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       if (c.patches) sendTo(c.sock, { ...clean, ops: c.host ? clean.ops : forGuest, by });
       else sendTo(c.sock, { t: 'project', project: projectFor(c), by });
     }
+    prunePlayback();
   }
 
   /** Принять патч страницы: нужен edit на ней. Применяется к странице хаба и уходит остальным; info = null — от автора. */
@@ -1007,6 +1101,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
     sendTo(c.sock, { t: 'rights', ...accessFor(c) });
     // состав видимых страниц мог измениться: скрытая страница пропадает у гостя сразу, открытая — появляется
     if (room.project) sendTo(c.sock, { t: 'project', project: projectFor(c), by: -1 });
+    if (c.coordinatePlaneParameters) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
   }
 
   /**
@@ -1038,6 +1133,7 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
       const before = accessBefore(project);
       room.project = project;
       for (const c of room.clients.values()) sendTo(c.sock, { t: 'project', project: projectFor(c), by: -1 });
+      prunePlayback();
       afterAccessChange(before);
     },
     users: () => room.usersSnapshot(),

@@ -1,4 +1,6 @@
 import { hitPlanePoint, planePointViewport, pointCoordinates, POINT_KINDS } from './coordinate-plane-point-render';
+import { planePlaybackSnapshot } from './coordinate-plane-playback';
+import { state } from './state';
 import type { Camera, CoordinatePlaneEl, Element } from './types';
 import type { GraphPoint } from './math/graph-significant-points';
 
@@ -76,7 +78,14 @@ export function createPlanePointTooltip(
     for (const plane of planes) {
       if (x < plane.x || y < plane.y || x > plane.x + plane.w || y > plane.y + plane.h) continue;
       const view = planePointViewport(plane, cam, w, h);
-      const marker = hitPlanePoint(plane, view, cam.zoom, x - plane.x, y - plane.y, !!pinned);
+      const marker = hitPlanePoint(
+        planePlaybackSnapshot(plane, state.pageId),
+        view,
+        cam.zoom,
+        x - plane.x,
+        y - plane.y,
+        !!pinned,
+      );
       if (marker && topAt(x, y) === plane) {
         show(
           marker.point,

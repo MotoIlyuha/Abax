@@ -3,7 +3,10 @@ const graphLimits = require('../shared/coordinate-plane-graph-limits.json');
 const planeGraphs = (el) => (el?.type === 'coordinatePlane' ? (el.graphs ?? []) : []);
 
 const planePointOptions = (el) => (el?.type === 'coordinatePlane' ? el.significantPoints : undefined);
-const planeGraphState = (el) => [planeGraphs(el), planePointOptions(el)];
+const parameterLimits = require('../shared/coordinate-plane-parameter-limits.json');
+const parameterSymbol = new RegExp(parameterLimits.symbol);
+const planeParameters = (el) => (el?.type === 'coordinatePlane' ? el.parameters : undefined);
+const planeGraphState = (el) => [planeGraphs(el), planePointOptions(el), planeParameters(el)];
 const record = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 
 function validPlanePointOptions(raw, graphs) {
@@ -28,6 +31,65 @@ function validPlanePointOptions(raw, graphs) {
 }
 
 const within = (value, [min, max]) => Number.isFinite(value) && value >= min && value <= max;
+
+function validPlaneParameters(raw, graphs) {
+  if (raw === undefined) return true;
+  if (!graphs?.length || !record(raw)) return false;
+  const entries = Object.entries(raw);
+  return (
+    entries.length > 0 &&
+    entries.length <= parameterLimits.count &&
+    entries.every(([name, data]) => {
+      if (!parameterSymbol.test(name) || !record(data) || Object.keys(data).length !== 6) return false;
+      const { value, min, max, step, duration, mode } = data;
+      return (
+        within(min, parameterLimits.value) &&
+        within(max, parameterLimits.value) &&
+        max > min &&
+        within(value, [min, max]) &&
+        within(step, parameterLimits.step) &&
+        step <= max - min &&
+        within(duration, parameterLimits.duration) &&
+        parameterLimits.modes.includes(mode)
+      );
+    })
+  );
+}
+
+function readParameterTracks(raw, plane) {
+  if (!record(raw) || !plane.parameters) return null;
+  const entries = Object.entries(raw);
+  if (!entries.length || entries.length > parameterLimits.count) return null;
+  const tracks = {};
+  for (const [name, entry] of entries) {
+    if (!Object.hasOwn(plane.parameters, name) || !record(entry)) return null;
+    const { parameter, phase, motion } = entry;
+    if (
+      !validPlaneParameters({ [name]: parameter }, plane.graphs) ||
+      !within(phase, [0, 2]) ||
+      !['playing', 'paused', 'held'].includes(motion)
+    )
+      return null;
+    tracks[name] = { parameter, phase, motion };
+  }
+  return tracks;
+}
+
+function trackValue(track, elapsedMs) {
+  if (track.motion === 'held') return track.parameter.value;
+  const { duration, mode, min, max } = track.parameter;
+  const position = track.phase + (track.motion === 'playing' ? Math.max(0, elapsedMs) / 1000 / duration : 0);
+  const phase = mode === 'once' ? Math.min(1, position) : position % (mode === 'alternate' ? 2 : 1);
+  return Math.min(max, min + (phase <= 1 ? phase : 2 - phase) * (max - min));
+}
+
+function applyParameterTracks(plane, tracks, elapsedMs) {
+  const parameters = { ...plane.parameters };
+  for (const [name, track] of Object.entries(tracks)) {
+    if (Object.hasOwn(parameters, name)) parameters[name] = { ...track.parameter, value: trackValue(track, elapsedMs) };
+  }
+  return { ...plane, parameters };
+}
 
 function validPlaneGraphs(raw) {
   if (raw === undefined) return true;
@@ -61,6 +123,7 @@ function validCoordinatePlane(el) {
   const s = el.settings;
   return (
     validPlaneGraphs(el.graphs) &&
+    validPlaneParameters(el.parameters, el.graphs) &&
     validPlanePointOptions(el.significantPoints, el.graphs) &&
     within(el.x, limits.position) &&
     within(el.y, limits.position) &&
@@ -77,4 +140,12 @@ function validCoordinatePlane(el) {
   );
 }
 
-module.exports = { validCoordinatePlane, planeGraphs, planeGraphState, planePointOptions };
+module.exports = {
+  validCoordinatePlane,
+  planeGraphs,
+  planeGraphState,
+  planePointOptions,
+  planeParameters,
+  readParameterTracks,
+  applyParameterTracks,
+};

@@ -62,7 +62,7 @@ test('автор меняет график и точки заблокирова�
   const panel = host.page.getByRole('dialog', { name: 'Графики' });
   await panel.getByRole('button', { name: 'Добавить график' }).click();
   await panel.locator('math-field').evaluate((el) => {
-    (el as HTMLElement & { value: string }).value = 'y=x^2';
+    (el as HTMLElement & { value: string }).value = 'y=x^2-a+1';
     el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await panel.getByRole('button', { name: 'Сохранить' }).click();
@@ -74,7 +74,8 @@ test('автор меняет график и точки заблокирова�
     .poll(async () => (await guest.board.elements())[0])
     .toMatchObject({
       locked: true,
-      graphs: [{ latex: 'y=x^2', visible: true }],
+      graphs: [{ latex: 'y=x^2-a+1', visible: true }],
+      parameters: { a: { value: 1 } },
       significantPoints: { coordinates: true },
     });
   await guest.board.tool('v');
@@ -83,6 +84,37 @@ test('автор меняет график и точки заблокирова�
   await expect(guest.page.locator('.plane-point-tooltip')).toContainText('Локальный минимум');
   await expect(guest.page.locator('.plane-point-tooltip')).toContainText('Нуль функции');
   await expect(guest.page.locator('.plane-graph-trigger')).toHaveCount(0);
+  const screen = await guest.board.screen(mathToBoard(rendered, { x: -1.4, y: 0 }));
+  const curveY = () =>
+    guest.board.canvas.evaluate((canvas, { x, y }) => {
+      const cv = canvas as HTMLCanvasElement;
+      const rect = cv.getBoundingClientRect();
+      const dpr = cv.width / rect.width;
+      const width = Math.round(7 * dpr);
+      const source = cv
+        .getContext('2d')!
+        .getImageData(
+          Math.round((x - rect.left - 3.5) * dpr),
+          Math.round((y - rect.top - 95) * dpr),
+          width,
+          Math.round(190 * dpr),
+        ).data;
+      for (let index = 0; index < source.length; index += 4) {
+        if (source[index] + 35 < source[index + 2] && source[index + 1] + 30 < source[index + 2]) {
+          return Math.floor(index / 4 / width);
+        }
+      }
+      return -1;
+    }, screen);
+  const initialY = await curveY();
+  expect(initialY).toBeGreaterThan(0);
+  await panel.getByRole('button', { name: 'Запустить анимацию a' }).click();
+  await expect.poll(async () => (await curveY()) - initialY).toBeGreaterThan(4);
+  expect((await guest.board.elements())[0].parameters.a.value).toBe(1);
+  await panel.getByRole('button', { name: 'Приостановить анимацию a' }).click();
+  await panel.getByRole('button', { name: 'Остановить анимацию a', exact: true }).click();
+  const finalValue = (await host.board.elements())[0].parameters.a.value;
+  await expect.poll(async () => (await guest.board.elements())[0].parameters.a.value).toBe(finalValue);
   await guest.board.tool('p');
   await guest.board.drag([
     { x: 570, y: 420 },

@@ -3,6 +3,7 @@ import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
 import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
+import { hasPlanePlayback, onPlanePlaybackChange, planePlaybackSnapshot } from './coordinate-plane-playback';
 import { preparePlanePoints } from './coordinate-plane-point-render';
 import { drawCoordinatePlane } from './coordinate-plane-render';
 import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
@@ -1117,16 +1118,52 @@ class SceneCache {
   /** Кэш показывает не ту страницу, что правят: выделение и перенос на ней ни при чём. */
   private held = false;
   private morphing = false;
+  private drawnPlayback = new Map<string, CoordinatePlaneEl>();
 
   invalidate(): void {
     this.stale = true;
   }
 
-  private elementsToDraw(): Element[] {
+  private playbackInView(cam: Camera, w: number, h: number): Map<string, CoordinatePlaneEl> {
+    const result = new Map<string, CoordinatePlaneEl>();
+    if (this.held || !hasPlanePlayback(this.pageId)) return result;
+    const right = cam.x + w / cam.zoom;
+    const bottom = cam.y + h / cam.zoom;
+    for (const el of this.board.elements) {
+      if (el.type !== 'coordinatePlane' || !el.parameters || el.x >= right || el.y >= bottom
+        || el.x + el.w <= cam.x || el.y + el.h <= cam.y) continue;
+      const source = this === mainCache && graphPreview?.plane === el && graphPreview.replacement.type === 'coordinatePlane'
+        ? graphPreview.replacement : el;
+      const snapshot = planePlaybackSnapshot(source, this.pageId);
+      if (snapshot !== source) result.set(el.id, snapshot);
+    }
+    return result;
+  }
+
+  refreshPlayback(): boolean {
+    if (!this.cam) return false;
+    const next = this.playbackInView(this.cam, this.w, this.h);
+    if (next.size === this.drawnPlayback.size && [...next].every(([id, value]) => this.drawnPlayback.get(id) === value)) return false;
+    this.invalidate();
+    return true;
+  }
+
+  private elementsToDraw(playback: Map<string, CoordinatePlaneEl>): Element[] {
     const elements = this.board.elements;
-    if (this !== mainCache || !graphPreview || !elements.includes(graphPreview.plane)) return elements;
-    const { plane, replacement } = graphPreview;
-    return elements.map(el => el === plane ? replacement : el);
+    if (this.held) return elements;
+    const preview = this === mainCache ? graphPreview : undefined;
+    if (!preview && !playback.size) return elements;
+    let result: Element[] | undefined;
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      if (el.type !== 'coordinatePlane') continue;
+      const next = playback.get(el.id) ?? (preview?.plane === el ? preview.replacement : el);
+      if (next !== el) {
+        result ??= elements.slice();
+        result[i] = next;
+      }
+    }
+    return result ?? elements;
   }
 
   resize(wPx: number, hPx: number): void {
@@ -1173,7 +1210,8 @@ class SceneCache {
       if (state.hideElId) excl.add(state.hideElId);
       if (state.dragHidden?.pageId === this.pageId) for (const id of state.dragHidden.ids) excl.add(id);
     }
-    renderScene(this.ctx!, this.elementsToDraw(), cam, w, h, dpr, this.board.grid, excl.size ? excl : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
+    this.drawnPlayback = this.playbackInView(cam, w, h);
+    renderScene(this.ctx!, this.elementsToDraw(this.drawnPlayback), cam, w, h, dpr, this.board.grid, excl.size ? excl : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
     this.cam = { ...cam };
     this.w = w;
     this.h = h;
@@ -1248,13 +1286,18 @@ class SceneCache {
         if (state.hideElId) exclude.add(state.hideElId);
         if (state.dragHidden?.pageId === this.pageId) for (const id of state.dragHidden.ids) exclude.add(id);
       }
-      renderScene(ctx, this.elementsToDraw(), cam, w, h, dpr, this.board.grid, exclude.size ? exclude : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
+      renderScene(ctx, this.elementsToDraw(this.playbackInView(cam, w, h)), cam, w, h, dpr, this.board.grid, exclude.size ? exclude : undefined, false, this.board.backgroundColor, this.board.coordLabels !== false);
       ctx.restore();
     }
   }
 }
 
 const mainCache = new SceneCache();
+onPlanePlaybackChange(() => {
+  const mainChanged = mainCache.refreshPlayback();
+  const presentChanged = present?.cache.refreshPlayback();
+  if (mainChanged || presentChanged) requestRender();
+});
 
 // ----- Основной канвас -----
 
@@ -1504,13 +1547,18 @@ function drawGuides(ctx: CanvasRenderingContext2D, cam: Camera): void {
   ctx.setLineDash([]);
 }
 
+function withCurrentPlayback(el: Element): Element {
+  return el.type === 'coordinatePlane' ? planePlaybackSnapshot(el, state.pageId) : el;
+}
+
 /** Содержимое доски без интерфейса: кэш статики и превью живых объектов. */
 function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Camera, w: number, h: number, dpr: number, camSettled: boolean): void {
   drawDpr = dpr;
   const preview = recognitionPreview();
   cache.sync(cam, w, h, dpr, camSettled, preview?.backdrop ?? state.board, state.pageId, false, !!preview);
   if (state.layerPreview) {
-    renderScene(ctx, state.layerPreview, cam, w, h, dpr, state.board.grid, undefined, false, state.board.backgroundColor, state.board.coordLabels !== false);
+    const layers = hasPlanePlayback(state.pageId) ? state.layerPreview.map(withCurrentPlayback) : state.layerPreview;
+    renderScene(ctx, layers, cam, w, h, dpr, state.board.grid, undefined, false, state.board.backgroundColor, state.board.coordLabels !== false);
   } else if (cache.cam) {
     cache.blit(ctx, cam, w, h, dpr);
     if (preview) {
@@ -1518,7 +1566,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       ctx.setTransform(z, 0, 0, z, -cam.x * z, -cam.y * z);
       const right = cam.x + w / cam.zoom, bottom = cam.y + h / cam.zoom;
       drawElement(ctx, preview.frame, cam.x, cam.y, right, bottom);
-      for (const el of preview.above) drawElement(ctx, el, cam.x, cam.y, right, bottom);
+      for (const el of preview.above) drawElement(ctx, withCurrentPlayback(el), cam.x, cam.y, right, bottom);
     }
     // во время перетаскивания выделенное исключено из кэша — рисуем поверх;
     // в покое выделенный рендерится в кэше на своём слое
@@ -1529,7 +1577,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       const ex1 = cam.x + w / cam.zoom, ey1 = cam.y + h / cam.zoom;
       for (const el of state.board.elements) {
         if (!state.selection.has(el.id) || el.id === state.hideElId) continue;
-        drawElement(ctx, el, ex0, ey0, ex1, ey1);
+        drawElement(ctx, withCurrentPlayback(el), ex0, ey0, ex1, ey1);
       }
     }
   }
@@ -1547,7 +1595,8 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
     const at = state.board.elements.findIndex(el => el.layerPin === 'top');
     const stroke: Element = { id: '', type: 'stroke', tool: ls.tool, color: ls.color,
       width: ls.tool === 'highlighter' ? ls.width * 3.2 : ls.width, opacity: ls.opacity, pts: ls.pts };
-    const visible = preview ? [...preview.backdrop.elements, preview.frame, ...preview.above] : state.board.elements;
+    const elements = preview ? [...preview.backdrop.elements, preview.frame, ...preview.above] : state.board.elements;
+    const visible = hasPlanePlayback(state.pageId) ? elements.map(withCurrentPlayback) : elements;
     renderScene(ctx, [...visible.slice(0, at), stroke, ...visible.slice(at)], cam, w, h, dpr, state.board.grid, undefined, false, state.board.backgroundColor, state.board.coordLabels !== false);
   } else if (state.liveStroke) {
     const ls = state.liveStroke;

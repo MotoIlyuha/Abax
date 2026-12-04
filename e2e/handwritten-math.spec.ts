@@ -77,7 +77,7 @@ test('рукописная формула строит график, а ПП п�
     localStorage.setItem('doska.settings', JSON.stringify({ animationMode: 'off' }));
   });
   await board.open('/', 'select');
-  await mockModel(page, [{ latex: 'y=x^2' }, { latex: 'x+1' }, { latex: String.raw`\frac{1}{x}` }], false);
+  await mockModel(page, [{ latex: 'y=ax^2' }, { latex: 'x+b' }, { latex: String.raw`\frac{1}{x-a}` }], false);
   await page.locator('.tool[data-tool="handwrittenMath"]').click();
   await page.getByRole('button', { name: /Рукописный ввод/ }).click();
   await page.locator('.math-model-popup').getByRole('button', { name: 'Скачать' }).click();
@@ -85,7 +85,7 @@ test('рукописная формула строит график, а ПП п�
   await board.drag([{ x: 290, y: 380 }, { x: 322, y: 354 }, { x: 350, y: 388 }]);
   await controls(page).getByRole('button', { name: 'Преобразовать' }).click();
   const [source] = await board.elements();
-  expect(source).toMatchObject({ type: 'math', source: 'handwritten', latex: 'y=x^2' });
+  expect(source).toMatchObject({ type: 'math', source: 'handwritten', latex: 'y=ax^2' });
   await board.quickMenu.getByRole('button', { name: 'Построить график' }).click();
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
   await page.getByRole('button', { name: 'Графики', exact: true }).click();
@@ -115,12 +115,13 @@ test('рукописная формула строит график, а ПП п�
   expect(await board.count('math')).toBe(1);
   await page.screenshot({ path: info.outputPath('handwritten-graph.png'), animations: 'disabled' });
   await field.press('Control+a');
-  await page.keyboard.type('x+3');
+  await page.keyboard.type('bx+3');
   await save.click();
   await expect(field).toHaveCount(0);
   const [unchanged, plane] = await board.elements();
   expect(unchanged).toEqual(source);
-  expect(plane.graphs).toMatchObject([{ latex: 'y=x^2' }, { latex: 'x+3' }]);
+  expect(plane.graphs).toMatchObject([{ latex: 'y=ax^2' }, { latex: 'bx+3' }]);
+  expect(plane.parameters).toMatchObject({ a: { value: 1 }, b: { value: 1 } });
 });
 
 test('предлагает скачать модель рядом с инструментом и ждёт подтверждения', async ({ page }) => {

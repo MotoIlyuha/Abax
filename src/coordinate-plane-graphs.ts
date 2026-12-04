@@ -1,4 +1,5 @@
 import limits from '../shared/coordinate-plane-graph-limits.json';
+import { planeParameters } from './coordinate-plane-parameters';
 import type {
   CoordinatePlaneEl,
   CoordinatePlaneGraph,
@@ -16,10 +17,11 @@ export function newPlaneGraph(id: string, index: number, latex = ''): Coordinate
 }
 
 export function withPlaneGraphs(plane: CoordinatePlaneEl, graphs: CoordinatePlaneGraph[]): CoordinatePlaneEl {
-  const { graphs: _graphs, significantPoints, ...rest } = plane;
+  const { graphs: _graphs, significantPoints, parameters, ...rest } = plane;
   if (!graphs.length) return rest;
   const options = significantPoints && withPointGraphIds(significantPoints, graphs);
-  return options ? { ...rest, graphs, significantPoints: options } : { ...rest, graphs };
+  const next = { ...rest, graphs, ...(parameters && { parameters }) };
+  return options ? { ...next, significantPoints: options } : next;
 }
 
 export function planeGraphs(el: Element | undefined): readonly CoordinatePlaneGraph[] {
@@ -27,7 +29,7 @@ export function planeGraphs(el: Element | undefined): readonly CoordinatePlaneGr
 }
 
 export function planeGraphState(el: Element | undefined) {
-  return [planeGraphs(el), planePointOptions(el)];
+  return [planeGraphs(el), planePointOptions(el), planeParameters(el)];
 }
 
 export function planePointOptions(el: Element | undefined): PlanePointOptions | undefined {

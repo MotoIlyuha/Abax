@@ -48,12 +48,16 @@ async function pickExisting(board: Board) {
 
 test('клавиатурная формула, размещение, история, сохранение и удаление оригинала', async ({ page }, info) => {
   const board = await open(page);
-  const source = await enterFormula(board, 'y=x^2', 325, 360);
+  const source = await enterFormula(board, 'y=ax^2', 325, 360);
   await build(board);
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
   const [original, plane] = await board.elements();
   expect(original).toEqual(source);
-  expect(plane).toMatchObject({ type: 'coordinatePlane', graphs: [{ latex: 'y=x^2' }] });
+  expect(plane).toMatchObject({
+    type: 'coordinatePlane',
+    graphs: [{ latex: 'y=ax^2' }],
+    parameters: { a: { value: 1 } },
+  });
   expect(plane.x).toBeGreaterThan(source.x + source.w);
   expect((await board.state()).selection).toEqual([plane.id]);
   await expect
@@ -89,7 +93,7 @@ test('выбор существующей КП, Escape, несколько гр�
   await build(board);
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
   const plane = (await board.elements()).find((element) => element.type === 'coordinatePlane')!;
-  await enterFormula(board, 'y=1/x', 280, 490);
+  await enterFormula(board, 'y=a/x', 280, 490);
   await pickExisting(board);
   const guide = page.locator('.formula-graph-guide');
   const highlight = page.locator('.formula-graph-target');
@@ -111,7 +115,8 @@ test('выбор существующей КП, Escape, несколько гр�
   await expect(guide).toBeHidden();
   const updated = (await board.elements()).find((el) => el.id === plane.id)!;
   expect(updated.settings).toEqual(plane.settings);
-  expect(updated.graphs).toMatchObject([plane.graphs[0], { latex: 'y=1/x' }]);
+  expect(updated.graphs).toMatchObject([plane.graphs[0], { latex: 'y=a/x' }]);
+  expect(updated.parameters).toMatchObject({ a: { value: 1 } });
   expect((await board.elements()).find((el) => el.id === source.id)).toEqual(source);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await board.elements()).find((el) => el.id === plane.id)).toEqual(plane);

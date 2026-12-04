@@ -188,7 +188,7 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
       const expectedRev = getSyncedRev(project.id);
       const baseSig = expectedRev !== null ? getSyncBase(project.id) : null;
       return api.request<PutResult>('PUT', `/api/projects/${encodeURIComponent(project.id)}`, {
-        project: strippedProject, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true,
+        project: strippedProject, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true, coordinatePlaneParameters: true,
         ...(expectedRev !== null ? { expectedRev } : {}), ...(baseSig ? { baseSig } : {}),
       });
     };

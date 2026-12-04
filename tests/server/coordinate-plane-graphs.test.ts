@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { afterEach, expect, it } from 'vitest';
 import { createCoordinatePlane } from '../../src/coordinate-plane';
 import { sanitizeElement } from '../../src/file';
+import { DEFAULT_PARAMETER } from '../../src/coordinate-plane-parameters';
 import { createRoomHub, type RoomSocket } from '../../src/room-host';
 import type { BoardPatch } from '../../src/delta';
 import type { CoordinatePlaneEl, CoordinatePlaneGraph, StrokeEl } from '../../src/types';
@@ -150,6 +151,10 @@ class Socket implements RoomSocket {
   close() {
     this.readyState = 3;
   }
+  disconnect() {
+    this.close();
+    for (const handler of this.handlers.get('close') ?? []) handler('');
+  }
   on(event: string, handler: (value: string) => void) {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
   }
@@ -214,4 +219,93 @@ it.each([
   expect(owner.last('project')?.project.pages).toHaveLength(pages.length);
   owner.recv(patch([{ op: 'put', el: fromFormula }]));
   expect(guest.last('patch')?.ops).toEqual([{ op: 'put', el: fromFormula }]);
+});
+
+const parameterCaps = { ...caps, coordinatePlaneParameters: true };
+const parametric: CoordinatePlaneEl = {
+  ...plane,
+  graphs: [{ ...graph, latex: 'y=a*x' }],
+  parameters: { a: { ...DEFAULT_PARAMETER } },
+};
+const parametricProject = {
+  ...project,
+  pages: [{ ...project.pages[0], elements: [parametric] }, ...project.pages.slice(1)],
+};
+
+it('проверяет формат переменных и защищает данные в REST', async () => {
+  expect(sanitizeElement(parametric)).toEqual(parametric);
+  expect(validCoordinatePlane(parametric)).toBe(true);
+  for (const parameters of [
+    { x: DEFAULT_PARAMETER },
+    { a: { ...DEFAULT_PARAMETER, min: 5 } },
+    { a: { ...DEFAULT_PARAMETER, step: 0 } },
+    { a: { ...DEFAULT_PARAMETER, value: Infinity } },
+    { a: { ...DEFAULT_PARAMETER, duration: 0 } },
+    { a: { ...DEFAULT_PARAMETER, phase: 1 } },
+  ]) {
+    const invalid = { ...parametric, parameters };
+    expect(sanitizeElement(invalid)).toBeNull();
+    expect(validCoordinatePlane(invalid)).toBe(false);
+  }
+  const app = await makeApp();
+  const { id, token } = await anon(app);
+  const url = '/api/projects/' + project.id;
+  expect((await call(app, 'PUT', url, { project: parametricProject, ...parameterCaps }, { token })).status).toBe(200);
+  expect((await call(app, 'PUT', url, { project, ...caps }, { token })).status).toBe(409);
+  const next = { ...parametric, parameters: { a: { ...DEFAULT_PARAMETER, value: 3 } } };
+  const update = patch([{ op: 'put', el: next }]);
+  expect((await call(app, 'POST', url + '/patch', { ...update, ...caps }, { token })).body.refused).toEqual([plane.id]);
+  const invite = addInvite(app, 'parameter-room-editor', project.id, id, { defaultRole: 'edit' });
+  const guest = await anon(app);
+  const sent = await call(app, 'POST', url + '/patch?invite=' + invite, { ...update, ...parameterCaps }, guest);
+  expect(sent.body.refused).toEqual([plane.id]);
+  expect((await call(app, 'POST', url + '/patch', { ...update, ...parameterCaps }, { token })).body.refused).toEqual(
+    [],
+  );
+  expect((await call(app, 'GET', url, undefined, { token })).body.project.pages[0].elements).toEqual([next]);
+});
+
+it.each([
+  ['TypeScript', createRoomHub],
+  ['Electron', desktop.createRoomHub],
+])('%s: синхронизирует фазу, защищает сеанс и сохраняет остановку при отключении автора', (_name, create) => {
+  const hub = create({ code: 'PARA', openEdit: true, maxGuests: 4 });
+  const owner = new Socket();
+  hub.attach(owner, { isHost: true, patches: true });
+  owner.recv({ t: 'caps', patches: true, ...parameterCaps });
+  owner.recv({ t: 'project', project: parametricProject });
+  const guest = new Socket();
+  hub.attach(guest, { patches: true });
+  guest.recv({ t: 'caps', patches: true, ...parameterCaps });
+  const start = {
+    t: 'plane-playback',
+    pageId,
+    elId: plane.id,
+    active: true,
+    tracks: { a: { parameter: DEFAULT_PARAMETER, phase: 0.6, motion: 'playing' } },
+  };
+  guest.recv(start);
+  expect(owner.last('plane-playback')).toBeUndefined();
+  expect(guest.last('plane-playback')).toBeUndefined();
+  owner.recv(start);
+  expect(guest.last('plane-playback')).toMatchObject(start);
+  expect(guest.last('patch')).toBeUndefined();
+  guest.recv({ t: 'plane-playback-clock', id: 12 });
+  expect(guest.last('plane-playback-clock')).toMatchObject({ id: 12, planePlayback: [start] });
+  const late = new Socket();
+  hub.attach(late, { patches: true });
+  late.recv({ t: 'caps', patches: true, ...parameterCaps });
+  expect(late.last('init')?.planePlayback).toMatchObject([{ ...start, ageMs: expect.any(Number) }]);
+  const paused = { ...start, tracks: { a: { ...start.tracks.a, phase: 0.75, motion: 'paused' } } };
+  owner.recv(paused);
+  expect(late.last('plane-playback')).toMatchObject(paused);
+  guest.recv({ ...start, tracks: { a: { ...start.tracks.a, phase: 1.6 } } });
+  expect(late.last('plane-playback')).toMatchObject(paused);
+  owner.disconnect();
+  expect(late.last('plane-playback')).toMatchObject({ active: false });
+  expect(late.last('patch')?.ops).toMatchObject([{ op: 'put', el: { parameters: { a: { value: 2.5 } } } }]);
+  const reopened = new Socket();
+  hub.attach(reopened, { patches: true });
+  expect(reopened.last('init')?.planePlayback).toEqual([]);
+  expect(reopened.last('init')?.project.pages[0].elements).toMatchObject([{ parameters: { a: { value: 2.5 } } }]);
 });

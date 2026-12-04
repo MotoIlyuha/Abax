@@ -252,6 +252,16 @@ export function onChange(fn: () => void): () => void {
   return () => { listeners.delete(fn); };
 }
 
+const finishBoardEditListeners = new Set<() => void>();
+export function onFinishBoardEdits(fn: () => void): () => void {
+  finishBoardEditListeners.add(fn);
+  return () => { finishBoardEditListeners.delete(fn); };
+}
+
+function finishBoardEdits(): void {
+  for (const fn of finishBoardEditListeners) fn();
+}
+
 function notify(): void {
   for (const fn of listeners) fn();
 }
@@ -363,7 +373,7 @@ function restoreHistory(back: boolean): boolean {
   return true;
 }
 
-export function undo(): void { restoreHistory(true); }
+export function undo(): void { finishBoardEdits(); restoreHistory(true); }
 export function redo(): void { restoreHistory(false); }
 
 /** Запись ленты «История изменений»: подпись, время и положение относительно текущего состояния. */
@@ -402,6 +412,7 @@ export function historyTimeline(): HistoryRecord[] {
 /** Переход к записи ленты: повторные undo()/redo() — тот же путь, что у кнопок (синхронизация с комнатой — как обычно). */
 export function jumpToHistory(index: number): void {
   if (!Number.isInteger(index)) return;
+  finishBoardEdits();
   const target = Math.max(0, Math.min(index, undoStack.length + redoStack.length));
   while (undoStack.length > target) if (!restoreHistory(true)) return;
   while (undoStack.length < target && redoStack.length > 0) if (!restoreHistory(false)) return;
@@ -481,6 +492,7 @@ export function cloneBoardElement(el: Element, id: string): Element {
     } else {
       delete copy.graphs;
       delete copy.significantPoints;
+      delete copy.parameters;
     }
   }
   return copy;
@@ -989,6 +1001,7 @@ export function moveItem<T>(list: readonly T[], from: number, to: number): T[] {
 
 /** Открывает проект на заданной (или первой) странице. */
 export function openProject(project: Project, pageId?: string, view: 'home' | 'board' = 'board'): void {
+  if (project.id !== state.project.id || (pageId && pageId !== state.pageId) || view !== state.view) finishBoardEdits();
   const sameProject = project.id === state.project.id;
   // черновики принадлежат открытому проекту: в другом их нет
   if (!sameProject) { state.drafts = []; state.hold = null; }
@@ -1021,6 +1034,7 @@ export function openProject(project: Project, pageId?: string, view: 'home' | 'b
 }
 
 export function setView(view: 'home' | 'board'): void {
+  if (view !== state.view) finishBoardEdits();
   state.view = view;
   update();
 }
@@ -1034,6 +1048,7 @@ function holdOrRelease(toDraft: boolean): void {
 export function switchPage(pageId: string): void {
   const page = state.project.pages.find(p => p.id === pageId) ?? state.drafts.find(d => d.id === pageId);
   if (!page || pageId === state.pageId) return;
+  finishBoardEdits();
   holdOrRelease(isDraftId(pageId));
   state.pageId = pageId;
   state.board = page;
@@ -1068,6 +1083,7 @@ export function addPage(): Page | null {
   if (!canAddPageTo(state.project)) return null;
   const page = blankPage(`Страница ${state.project.pages.length + 1}`);
   state.project = { ...state.project, pages: [...state.project.pages, page] };
+  finishBoardEdits();
   state.pageId = page.id;
   state.board = page;
   state.selection = new Set();
@@ -1082,6 +1098,7 @@ export function addDraft(): Page {
   const page = blankPage(draftSeq === 1 ? 'Черновик' : `Черновик ${draftSeq}`);
   holdOrRelease(true);
   state.drafts = [...state.drafts, page];
+  finishBoardEdits();
   state.pageId = page.id;
   state.board = page;
   state.selection = new Set();

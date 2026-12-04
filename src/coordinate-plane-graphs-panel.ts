@@ -1,5 +1,7 @@
 import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs, withPointOptions } from './coordinate-plane-graphs';
-import { graphExpressionResource } from './coordinate-plane-graph-render';
+import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
+import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
+import { createPlaneParameterPanel } from './coordinate-plane-parameter-panel';
 import { ICONS } from './icons';
 import { configureMathfield } from './math/field';
 import { canonicalMathLatex } from './math/expression';
@@ -131,7 +133,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
       if (!plane || !draft?.original) return;
       const id = draft.original.id;
       finishDraft();
-      commit(
+      void commitGraphs(
         plane,
         planeGraphs(plane).filter((g) => g.id !== id),
       );
@@ -191,7 +193,8 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
   });
   let shownPointGraphs: readonly Graph[] | undefined;
   let shownOptionsKey = '';
-  panel.append(title, empty, list, significantPoints);
+  const variables = createPlaneParameterPanel(current, position, button);
+  panel.append(title, empty, list, variables.section, significantPoints);
   new ResizeObserver(position).observe(panel);
   pointGraph.addEventListener('change', () => {
     const plane = current();
@@ -272,7 +275,15 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     const below = buttonBounds.bottom - bounds.top + 6;
     const above = Math.min(buttonBounds.top - bounds.top - 6, available - margin);
     const spaceBelow = available - below - margin;
-    const preferredHeight = draft?.handwriting ? 390 : draft ? 230 : significantPoints.open ? 380 : 100;
+    const preferredHeight = draft?.handwriting
+      ? 390
+      : draft
+        ? 230
+        : significantPoints.open
+          ? 380
+          : variables.section.open && !variables.section.hidden
+            ? 240
+            : 100;
     const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
     const space = Math.max(0, useBelow ? spaceBelow : above - margin);
     panel.style.left = px(
@@ -369,12 +380,25 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     add.disabled = (graphs?.length ?? 0) >= GRAPH_LIMITS.count;
     add.title = add.disabled ? 'До ' + GRAPH_LIMITS.count + ' графиков в одной плоскости' : 'Добавить график';
     updatePointSettings(plane);
+    variables.update(plane);
     position();
     if (changed && draft?.field) void validate(false);
   }
 
   function commit(plane: CoordinatePlaneEl, graphs: Graph[]): void {
     commitPlane(plane, withPlaneGraphs(plane, graphs));
+  }
+
+  async function commitGraphs(plane: CoordinatePlaneEl, graphs: Graph[]): Promise<void> {
+    try {
+      const names = await graphParameterNames(graphs);
+      const latest = current();
+      if (latest?.id === plane.id && latest.graphs === plane.graphs) {
+        commitPlane(latest, withPlaneParameters(withPlaneGraphs(latest, graphs), names));
+      }
+    } catch (error) {
+      if (current() === plane && error instanceof Error) report(error.message, true);
+    }
   }
 
   function commitPlane(plane: CoordinatePlaneEl, replacement: CoordinatePlaneEl): void {
@@ -414,7 +438,7 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     }
     const result = await graphExpressionResource(latex).promise;
     if (active !== draft || revision !== active.revision) return;
-    const plane = current();
+    let plane = current();
     if (!plane) return;
     if (!('function' in result)) {
       setPlaneGraphPreview();
@@ -449,6 +473,22 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
     const next = original
       ? before.map((item) => (item === original ? { ...graph, visible: item.visible } : item))
       : [...before, graph];
+    let names: string[];
+    try {
+      names = await graphParameterNames(next);
+    } catch (error) {
+      if (active === draft && revision === active.revision && error instanceof Error) report(error.message, true);
+      return;
+    }
+    const latest = current();
+    if (active !== draft || revision !== active.revision || latest?.id !== plane.id || latest.graphs !== plane.graphs)
+      return;
+    plane = latest;
+    if (names.length > PARAMETER_LIMITS.count) {
+      setPlaneGraphPreview();
+      report('В одной плоскости доступно до ' + PARAMETER_LIMITS.count + ' переменных', true);
+      return;
+    }
     if (saving) {
       finishDraft();
       if (
@@ -458,14 +498,17 @@ export function createPlaneGraphsPanel(wrap: HTMLElement, canEdit: () => boolean
         original.width !== graph.width ||
         original.style !== graph.style
       )
-        commit(plane, next);
+        commitPlane(plane, withPlaneParameters(withPlaneGraphs(plane, next), names));
       add.focus({ preventScroll: true });
       return;
     }
     report();
     save.disabled = false;
     const preview = original ? before.map((item) => (item === original ? { ...graph, visible: true } : item)) : next;
-    const { significantPoints: _options, ...previewPlane } = withPlaneGraphs(plane, preview);
+    const { significantPoints: _options, ...previewPlane } = withPlaneParameters(
+      withPlaneGraphs(plane, preview),
+      names,
+    );
     setPlaneGraphPreview(plane, previewPlane);
   }
 

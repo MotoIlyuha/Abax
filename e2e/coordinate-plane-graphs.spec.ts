@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { Board } from './fixtures';
 import { createCoordinatePlane, mathToBoard } from '../src/coordinate-plane';
 import { newPlaneGraph } from '../src/coordinate-plane-graphs';
+import { DEFAULT_PARAMETER } from '../src/coordinate-plane-parameters';
 import type { CoordinatePlaneEl } from '../src/types';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: 'Настройки координатной плоскости' });
@@ -502,15 +503,168 @@ test.describe('значимые точки на сенсорном экране'
   });
 });
 
-test('две КП по 12 графиков остаются отзывчивыми при локальных жестах', async ({ page }, info) => {
+test('переменные общие для графиков одной КП, ползунок и сеанс анимации отменяются целиком', async ({ page }, info) => {
   const board = await open(page);
-  const elements: CoordinatePlaneEl[] = [155, 760].map((x, planeIndex) => {
+  const first = await drawPlane(board, 425, 350);
+  const second = await drawPlane(board, 950, 350);
+  await graphButton(page, second.id).click();
+  await add(page, 'y=ax');
+  await page.keyboard.press('Escape');
+  await board.move({ x: 425, y: 350 });
+  await graphButton(page, first.id).click();
+  await add(page, 'y=x^2-a');
+  const ui = panel(page);
+  const value = ui.getByRole('spinbutton', { name: 'Значение a' });
+  await value.fill('2');
+  await value.press('Enter');
+  const parameter = async (id = first.id) => (await planes(board)).find((plane) => plane.id === id)?.parameters?.a;
+  await expect.poll(async () => (await parameter())?.value).toBe(2);
+  await add(page, 'y=ax+b');
+  await expect(value).toHaveValue('2');
+  expect((await parameter(second.id))?.value).toBe(1);
+  const slider = ui.getByRole('slider', { name: 'Ползунок a' });
+  const bounds = (await slider.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width * 0.69, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 12 });
+  expect((await parameter())?.value).toBe(2);
+  const dragged = Number(await value.inputValue());
+  expect(dragged).toBeLessThan(0);
+  await page.mouse.up();
+  await expect.poll(async () => (await parameter())?.value).toBe(dragged);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await parameter())?.value).toBe(2);
+  await page.keyboard.press('Control+y');
+  await expect.poll(async () => (await parameter())?.value).toBe(dragged);
+  await board.move({ x: 425, y: 350 });
+  await graphButton(page, first.id).click();
+  const settings = ui.getByRole('button', { name: 'Настройки переменной a' });
+  await settings.click();
+  const options = ui.getByRole('form', { name: 'Настройки a' });
+  await options.getByLabel('Максимум').fill('-6');
+  await options.getByRole('button', { name: 'Применить' }).click();
+  await expect(ui.getByText('Проверьте диапазон', { exact: false })).toBeVisible();
+  await options.getByLabel('Минимум').fill('-3');
+  await options.getByLabel('Максимум').fill('4');
+  await options.getByLabel('Шаг', { exact: true }).fill('0.25');
+  await options.getByLabel('Время прохода, с').fill('1');
+  await options.getByLabel('Повтор').selectOption('loop');
+  await page.screenshot({ path: info.outputPath('parameter-settings.png') });
+  await ui.getByRole('button', { name: 'Применить' }).click();
+  await expect.poll(parameter).toMatchObject({ min: -3, max: 4, step: 0.25, duration: 1, mode: 'loop' });
+  await value.fill('0');
+  await value.press('Enter');
+  await ui.getByRole('button', { name: 'Запустить анимацию a' }).click();
+  await ui.getByRole('button', { name: 'Запустить анимацию b' }).click();
+  await expect(value).not.toHaveValue('0');
+  await page.screenshot({ path: info.outputPath('parameters-running.png') });
+  expect((await parameter())?.value).toBe(0);
+  await ui.getByRole('button', { name: 'Приостановить анимацию a' }).click();
+  const paused = await value.inputValue();
+  const wave = ui.getByRole('spinbutton', { name: 'Значение b' });
+  const previousB = await wave.inputValue();
+  await expect(wave).not.toHaveValue(previousB);
+  expect(await value.inputValue()).toBe(paused);
+  await ui.getByRole('button', { name: 'Продолжить анимацию a' }).click();
+  await expect(value).not.toHaveValue(paused);
+  await ui.getByRole('button', { name: 'Остановить анимацию b', exact: true }).click();
+  await ui.getByRole('button', { name: 'Остановить анимацию a', exact: true }).click();
+  const stopped = (await parameter())?.value;
+  expect(stopped).not.toBe(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await parameter())?.value).toBe(0);
+  await page.keyboard.press('Control+y');
+  await expect.poll(async () => (await parameter())?.value).toBe(stopped);
+  await expect.poll(async () => (await board.state()).dirty).toBe(false);
+  await page.reload();
+  await board.ready();
+  await expect.poll(async () => (await parameter())?.value).toBe(stopped);
+  expect((await parameter(second.id))?.value).toBe(1);
+});
+
+test('остановка возвращает актуальные точки, а копия и экспорт сохраняют переменные', async ({ page }, info) => {
+  const board = await open(page);
+  const plane = await drawPlane(board, 455, 355);
+  const trigger = graphButton(page, plane.id);
+  const ui = panel(page);
+  await trigger.click();
+  await add(page, 'y=x^2-a');
+  await ui.getByText('Значимые точки', { exact: true }).click();
+  await ui.getByRole('checkbox', { name: 'Нули функции', exact: true }).check();
+  await ui.getByRole('checkbox', { name: 'Экстремумы', exact: true }).check();
+  const root = mathToBoard(plane, { x: 1, y: 0 });
+  const tooltip = page.locator('.plane-point-tooltip');
+  await page.keyboard.press('Escape');
+  await board.tool('v');
+  await board.move(root);
+  await expect(tooltip).toContainText('Нуль функции');
+  await trigger.click();
+  const options = ui.getByRole('form', { name: 'Настройки a' });
+  await ui.getByRole('button', { name: 'Настройки переменной a' }).click();
+  await options.getByLabel('Максимум').fill('2');
+  await options.getByLabel('Время прохода, с').fill('0.5');
+  await options.getByLabel('Повтор').selectOption('once');
+  await options.getByRole('button', { name: 'Применить' }).click();
+  const value = ui.getByRole('spinbutton', { name: 'Значение a' });
+  await value.fill('-2');
+  await value.press('Enter');
+  await page.keyboard.press('Escape');
+  await board.move(root);
+  await expect(tooltip).toBeHidden();
+  await board.move(mathToBoard(plane, { x: 0, y: 2 }));
+  await expect(tooltip).toContainText('Локальный минимум');
+  await trigger.click();
+  await ui.getByRole('button', { name: 'Запустить анимацию a' }).click();
+  await expect(value).toHaveValue('2');
+  await expect(ui.getByRole('button', { name: 'Запустить анимацию a' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await board.move(mathToBoard(plane, { x: Math.sqrt(2), y: 0 }));
+  await expect(tooltip).toContainText('Нуль функции');
+  await board.move(root);
+  await expect(tooltip).toBeHidden();
+  const committed = (await planes(board))[0];
+  if (!(await board.state()).selection.includes(plane.id)) await board.click({ x: plane.x + 15, y: plane.y + 16 });
+  expect((await board.state()).selection).toContain(plane.id);
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await planes(board)).length).toBe(2);
+  expect((await planes(board))[1].parameters).toEqual(committed.parameters);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Escape');
+  const [json] = await Promise.all([
+    page.waitForEvent('download'),
+    (async () => {
+      await page.locator('#btn-export').click();
+      await page.locator('#export-menu [data-action="project"]').click();
+    })(),
+  ]);
+  const file = JSON.parse(await readFile((await json.path())!, 'utf8'));
+  expect(file.pages[0].elements).toEqual([committed]);
+  const download = page.waitForEvent('download');
+  await board.exportPng();
+  await (await download).saveAs(info.outputPath('parameters-export.png'));
+  await importGraphScene(page, file.pages[0].elements);
+  await expect.poll(async () => (await planes(board))[0]?.parameters).toEqual(committed.parameters);
+});
+
+function densePlanes(animated: boolean): CoordinatePlaneEl[] {
+  return [155, 760].map((x, planeIndex) => {
     const graphs = Array.from({ length: 12 }, (_, i) =>
-      newPlaneGraph('graph-' + i, i, '\\sin(' + (8 + i + planeIndex) + 'x)+' + i / 20),
+      newPlaneGraph(
+        'graph-' + i,
+        i,
+        '\\sin(' +
+          (animated ? '(' + (8 + i + planeIndex) + '+a-1)x' : 8 + i + planeIndex + 'x') +
+          ')+' +
+          i / 20 +
+          (animated ? '+b-1' : ''),
+      ),
     );
     return {
       ...createCoordinatePlane('busy-plane-' + planeIndex, { x, y: 205, w: 500, h: 360 }),
       graphs,
+      ...(animated ? { parameters: { a: DEFAULT_PARAMETER, b: DEFAULT_PARAMETER } } : {}),
       significantPoints: {
         intersections: true,
         coordinates: true,
@@ -518,6 +672,9 @@ test('две КП по 12 графиков остаются отзывчивым
       },
     };
   });
+}
+
+async function importGraphScene(page: Page, elements: CoordinatePlaneEl[]): Promise<void> {
   const source = {
     id: 'dense-graphs',
     name: 'Проба значимых точек',
@@ -535,6 +692,11 @@ test('две КП по 12 графиков остаются отзывчивым
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(source)),
   });
+}
+
+test('две КП по 12 графиков остаются отзывчивыми при локальных жестах', async ({ page }, info) => {
+  const board = await open(page);
+  await importGraphScene(page, densePlanes(false));
   await expect.poll(async () => (await planes(board)).map((plane) => plane.graphs?.length)).toEqual([12, 12]);
   if (await page.locator('#side-panel').isVisible()) await page.locator('#side-panel-close').click();
   await board.tool('v');
@@ -578,6 +740,56 @@ test('две КП по 12 графиков остаются отзывчивым
   expect(measured.frames).toBeGreaterThan(5);
   expect(measured.maxGapMs).toBeLessThan(500);
   await info.attach('Кадры при панорамировании и смене масштаба', {
+    body: JSON.stringify(measured),
+    contentType: 'application/json',
+  });
+});
+
+test('две КП по 12 графиков одновременно анимируют четыре параметра', async ({ page }, info) => {
+  const board = await open(page);
+  await importGraphScene(page, densePlanes(true));
+  await expect.poll(async () => (await planes(board)).map((plane) => plane.graphs?.length)).toEqual([12, 12]);
+  if (await page.locator('#side-panel').isVisible()) await page.locator('#side-panel-close').click();
+  await board.tool('v');
+  await board.settleCamera();
+  for (const plane of await planes(board)) {
+    await board.move(mathToBoard(plane, { x: 0, y: 0 }));
+    await graphButton(page, plane.id).click();
+    for (const name of ['a', 'b'])
+      await panel(page)
+        .getByRole('button', { name: 'Запустить анимацию ' + name })
+        .click();
+    await expect(panel(page).getByRole('spinbutton', { name: 'Значение a' })).not.toHaveValue('1');
+    if (plane.id === 'busy-plane-0') await page.keyboard.press('Escape');
+  }
+  const measured = await page.evaluate(
+    () =>
+      new Promise<{ frames: number; maxGapMs: number; updates: number }>((resolve) => {
+        const start = performance.now();
+        const field = document.querySelector<HTMLInputElement>('.plane-parameter-value')!;
+        let last = start,
+          frames = 0,
+          maxGap = 0,
+          updates = 0,
+          priorValue = field.value;
+        function frame(now: number) {
+          frames++;
+          maxGap = Math.max(maxGap, now - last);
+          last = now;
+          if (field.value !== priorValue) {
+            priorValue = field.value;
+            updates++;
+          }
+          if (now - start < 1000) requestAnimationFrame(frame);
+          else resolve({ frames, maxGapMs: Math.round(maxGap), updates });
+        }
+        requestAnimationFrame(frame);
+      }),
+  );
+  expect(measured.frames).toBeGreaterThan(10);
+  expect(measured.updates).toBeGreaterThan(8);
+  expect(measured.maxGapMs).toBeLessThan(400);
+  await info.attach('Кадры при движении четырёх коэффициентов', {
     body: JSON.stringify(measured),
     contentType: 'application/json',
   });

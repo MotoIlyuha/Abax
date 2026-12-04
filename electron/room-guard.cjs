@@ -3,7 +3,7 @@
 
 const tables = require('./room-tables.cjs');
 const tasks = require('./room-tasks.cjs');
-const { planeGraphs, planeGraphState, planePointOptions } = require('./coordinate-plane.cjs');
+const { planeGraphs, planeGraphState, planePointOptions, planeParameters } = require('./coordinate-plane.cjs');
 
 const isTask = el => !!el && el.type === 'task';
 const isElementLocked = el => (el?.type === 'table' || el?.type === 'coordinatePlane') && el.locked === true;
@@ -35,15 +35,17 @@ const isForeign = (el, who) => !who.privileged && el.by !== (who.principal || un
 
 /** Элемент от участника поверх известного хабу; null — правка отклонена (зеркало guardElementPut). */
 const graphProtected = (el, who) => ((!who.privileged || who.graphClient === false) && planeGraphs(el).length > 0)
-  || (who.graphPointClient === false && !!planePointOptions(el));
+  || (who.graphPointClient === false && !!planePointOptions(el))
+  || (who.graphParameterClient === false && !!planeParameters(el));
 
 function guardElementPut(known, incoming, who) {
   if (known && planeId(known) !== planeId(incoming)) return null;
   if ((!who.privileged || who.graphClient === false) && !same(planeGraphState(known), planeGraphState(incoming))) return null;
   if (who.graphPointClient === false && !same(planePointOptions(known), planePointOptions(incoming))) return null;
+  if (who.graphParameterClient === false && !same(planeParameters(known), planeParameters(incoming))) return null;
   if (isElementLocked(known)) {
     if (incoming.type !== known.type) return null;
-    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, significantPoints: undefined } : {};
+    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, significantPoints: undefined, parameters: undefined } : {};
     if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {
@@ -150,4 +152,4 @@ function guardPageReplace(known, incoming, who) {
   return { page: { ...known, elements: els }, refused: refused || settingsChanged };
 }
 
-module.exports = { withBy, isForeign, guardElementPut, guardPatch, guardPageReplace };
+module.exports = { withBy, isForeign, guardElementPut, guardPatch, guardPageReplace, same };

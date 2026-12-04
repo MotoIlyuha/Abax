@@ -2,7 +2,8 @@ import { showPill } from './activity-pills';
 import { animateCameraTo } from './camera-anim';
 import { planeAt } from './coordinate-plane-content';
 import { frameVisible, planeForFunction, planePlacement } from './coordinate-plane-formula-layout';
-import { graphExpressionResource } from './coordinate-plane-graph-render';
+import { graphExpressionResource, graphParameterNames } from './coordinate-plane-graph-render';
+import { PARAMETER_LIMITS, withPlaneParameters } from './coordinate-plane-parameters';
 import { GRAPH_LIMITS, newPlaneGraph, planeGraphs, withPlaneGraphs } from './coordinate-plane-graphs';
 import { canonicalMathLatex, mathExpression } from './math/expression';
 import { claimMenu, releaseMenu } from './menu-motion';
@@ -160,7 +161,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
   });
   canvas.addEventListener(
     'pointerup',
-    (event) => {
+    async (event) => {
       if (!request?.latex || !current(request) || event.pointerId !== pressed?.id || event.button !== 0) return;
       event.stopImmediatePropagation();
       const point = eventPoint(event);
@@ -175,10 +176,27 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
       }
       const graphs = planeGraphs(plane);
       const graph = newPlaneGraph(uid(), graphs.length, request.latex);
+      const active = request;
+      const next = [...graphs, graph];
+      let names: string[];
+      try {
+        names = await graphParameterNames(next);
+      } catch (error) {
+        if (current(active) && error instanceof Error) status.textContent = error.message;
+        return;
+      }
+      const latest = state.board.elements.find((el) => el.id === plane.id);
+      if (!current(active) || latest?.type !== 'coordinatePlane' || latest.graphs !== plane.graphs) return;
+      if (names.length > PARAMETER_LIMITS.count) {
+        status.textContent = 'Достигнут предел переменных в этой плоскости';
+        return;
+      }
       stop();
       pushHistory(state.board.elements);
       replaceElements(
-        state.board.elements.map((el) => (el === plane ? withPlaneGraphs(plane, [...graphs, graph]) : el)),
+        state.board.elements.map((el) =>
+          el === latest ? withPlaneParameters(withPlaneGraphs(latest, next), names) : el,
+        ),
         plane.id,
       );
       selectInserted(plane.id);
@@ -241,7 +259,7 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     if (!placement) return warn('Не удалось разместить координатную плоскость рядом с формулой');
     const plane = planeForFunction(uid(), placement.frame, result.function);
     if (!plane) return warn('Не удалось подобрать видимый диапазон функции');
-    addElement(withPlaneGraphs(plane, [newPlaneGraph(uid(), 0, result.latex)]));
+    addElement(withPlaneParameters(withPlaneGraphs(plane, [newPlaneGraph(uid(), 0, result.latex)]), result.parameters));
     selectInserted(plane.id);
     if (!frameVisible(plane, placement.view)) animateCameraTo(plane.x + plane.w / 2, plane.y + plane.h / 2);
   };

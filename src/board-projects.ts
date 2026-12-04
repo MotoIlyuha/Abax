@@ -1,4 +1,5 @@
 import type { Camera, Element, GridMode, Page, Project, ProjectMeta } from './types';
+import { finishLocalPlanePlayback } from './coordinate-plane-playback';
 import {
   state,
   update,
@@ -101,6 +102,10 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       }
     });
     window.addEventListener('beforeunload', saveCamera);
+    window.addEventListener('pagehide', () => {
+      finishLocalPlanePlayback();
+      void saveNow();
+    });
   }
 
   /** Можно открыть проект из файла: не просмотр по ссылке и не гость чужой доски. */
@@ -128,6 +133,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       requestUpgrade('projects');
       return;
     }
+    finishLocalPlanePlayback();
     await saveNow();
     saveCamera();
     rememberOpenProject();
@@ -234,6 +240,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   async function openProjectHandler(project: Project, pageId?: string): Promise<void> {
+    finishLocalPlanePlayback();
     await saveNow();
     saveCamera();
     if (project.id !== state.project.id) rememberOpenProject();
@@ -441,6 +448,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       requestUpgrade('projects');
       return;
     }
+    finishLocalPlanePlayback();
     await saveNow();
     saveCamera();
     rememberOpenProject();

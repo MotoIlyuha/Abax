@@ -3,6 +3,7 @@ import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
 import { initFormulaGraphs } from './coordinate-plane-formula';
+import { initPlanePlayback } from './coordinate-plane-playback';
 import { fromPlane, intoPlane, isPlaneContent, planeAt, planeById, planeContains, planeLayerOrder, withPlaneContents } from './coordinate-plane-content';
 import { visibleElementBox } from './geom';
 import { isElementLocked } from './element-lock';
@@ -27,7 +28,7 @@ import {
   type AABB, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles, elementAABB, elementHandles,
   applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox, scaleElement, shapeHoldsText, snapValue, translateElement,
 } from './geom';
-import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser } from './collab';
+import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser, sendPlanePlayback } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
 import { myAvatar, myCursorId, onProfileChange } from './profile';
@@ -126,6 +127,7 @@ interface InkHold {
 }
 
 export function initController(canvas: HTMLCanvasElement): void {
+  initPlanePlayback(sendPlanePlayback);
   initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && canManagePlaneGraphs());
   initFormulaGraphs(canvas, canEditBoard);
   initTableUI(canvas, {

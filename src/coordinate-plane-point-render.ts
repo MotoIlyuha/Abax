@@ -1,5 +1,6 @@
 import { localToMath, mathToLocal } from './coordinate-plane';
-import { graphExpressionResource } from './coordinate-plane-graph-render';
+import { graphParameterValues, resourceForGraph } from './coordinate-plane-graph-render';
+import { movingPlaneParameters } from './coordinate-plane-playback';
 import {
   searchGraphPoints,
   type GraphPoint,
@@ -47,6 +48,7 @@ interface Job {
 
 const cache = new WeakMap<CoordinatePlaneEl, Map<string, Entry>>();
 const liveRequests = new WeakMap<CanvasRenderingContext2D, Map<string, Entry>>();
+const steadyPointPlanes = new WeakMap<CoordinatePlaneEl, { key: string; plane: CoordinatePlaneEl }>();
 const queue: Job[] = [];
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -75,6 +77,26 @@ function rangeKey(view: GraphPointRange): string {
   return [view.minX, view.maxX, view.minY, view.maxY].join('/');
 }
 
+function steadyPointPlane(plane: CoordinatePlaneEl): CoordinatePlaneEl {
+  const moving = movingPlaneParameters(plane);
+  if (!moving) return plane;
+  const keyParts: Array<string | number> = [];
+  const graphs = (plane.graphs ?? []).filter((graph) => {
+    if (!graph.visible) return false;
+    const expression = resourceForGraph(graph).result;
+    if (!expression || !('function' in expression) || expression.parameters.some((name) => moving.names.has(name)))
+      return false;
+    keyParts.push(graph.id, ...Object.values(graphParameterValues(plane, expression)));
+    return true;
+  });
+  const key = JSON.stringify(keyParts);
+  const previous = steadyPointPlanes.get(moving.source);
+  if (previous?.key === key) return previous.plane;
+  const steady = { ...plane, graphs };
+  steadyPointPlanes.set(moving.source, { key, plane: steady });
+  return steady;
+}
+
 function pointEntry(
   plane: CoordinatePlaneEl,
   view: GraphPointRange,
@@ -82,24 +104,32 @@ function pointEntry(
   onReady?: () => void,
 ): Entry | undefined {
   const prefs = plane.significantPoints;
-  if (!prefs || (!prefs.intersections && !prefs.graphs) || !(view.maxX > view.minX && view.maxY > view.minY)) return;
+  let slots = typeof purpose === 'string' ? undefined : liveRequests.get(purpose);
+  if (!prefs || (!prefs.intersections && !prefs.graphs) || !(view.maxX > view.minX && view.maxY > view.minY)) {
+    slots?.delete(plane.id);
+    return;
+  }
+  if (purpose !== 'export') plane = steadyPointPlane(plane);
   const key = rangeKey(view);
   const known = cache.get(plane);
   const cached = known?.get(key);
-  if (cached && (cached.points || cached.forExport || purpose !== 'export')) {
+  if (cached && (cached.points || cached.forExport || purpose === 'read' || slots?.get(plane.id) === cached)) {
+    if (slots?.get(plane.id) !== cached) slots?.delete(plane.id);
     if (!cached.points && onReady) cached.onReady ??= onReady;
     return cached;
   }
   if (purpose === 'read') return;
-  let slots: Map<string, Entry> | undefined;
   if (purpose !== 'export') {
-    slots = liveRequests.get(purpose) ?? new Map();
+    slots ??= new Map();
     liveRequests.set(purpose, slots);
   }
   const graphs = (plane.graphs ?? []).filter(
     ({ id, visible }) => visible && (prefs.intersections || (prefs.graphs && Object.hasOwn(prefs.graphs, id))),
   );
-  if (!graphs.length || (!prefs.graphs && graphs.length < 2)) return;
+  if (!graphs.length || (!prefs.graphs && graphs.length < 2)) {
+    slots?.delete(plane.id);
+    return;
+  }
   const entries = known ?? new Map<string, Entry>();
   cache.set(plane, entries);
   // При экспорте то же окно может уже ожидать расчёта на холсте. Экспорт живёт независимо от камеры.
@@ -127,7 +157,7 @@ function pointEntry(
         finish();
         return;
       }
-      const resources = graphs.map(({ latex }) => graphExpressionResource(latex));
+      const resources = graphs.map(resourceForGraph);
       void Promise.all(resources.map((resource) => resource.promise)).then(
         (results) => {
           if (!current() || results.some((result) => 'code' in result && result.code === 'unavailable')) {
@@ -140,7 +170,7 @@ function pointEntry(
             return [
               {
                 id,
-                fn: result.function,
+                fn: result.parameters.length ? result.bind(graphParameterValues(plane, result)) : result.function,
                 options: prefs.graphs && Object.hasOwn(prefs.graphs, id) ? prefs.graphs[id] : undefined,
               },
             ];

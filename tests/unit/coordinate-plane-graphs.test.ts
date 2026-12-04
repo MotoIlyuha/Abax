@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinatePlane, mathToLocal, readPlaneSettings } from '../../src/coordinate-plane';
 import { planeForFunction, planePlacement } from '../../src/coordinate-plane-formula-layout';
 import { samplePlaneGraph } from '../../src/coordinate-plane-graph-render';
+import {
+  DEFAULT_PARAMETER,
+  advanceParameterTracks,
+  trackValue,
+  withPlaneParameters,
+} from '../../src/coordinate-plane-parameters';
 import { canonicalMathLatex } from '../../src/math/expression';
 import { analyzeGraphExpression, type GraphFunction } from '../../src/math/graph-expression';
 import { addElement, blankProject, insertCopies, openProject, replaceElements, state, undo } from '../../src/state';
@@ -45,7 +51,7 @@ describe('явная функция из LaTeX', () => {
     ['x^2+y^2=1', 'equation'],
     ['x>0', 'equation'],
     ['x=t^2', 'equation'],
-    ['y=x+a', 'variable'],
+    ['y=x+y', 'variable'],
     ['g(x)=x', 'equation'],
     ['x!', 'unsupported'],
     ['1/0', 'domain'],
@@ -64,6 +70,69 @@ describe('явная функция из LaTeX', () => {
     expect((await fn('\\tan(x)')).evaluate(Math.PI / 2)).toBeNaN();
     expect((await fn('\\frac{1}{2}')).variables).toEqual([]);
   });
+
+  it('выделяет коэффициенты и переиспользует вычислитель с независимыми снимками значений', async () => {
+    const shape = await analyzeGraphExpression('y=ax^2+bx+c+e+\\pi');
+    const wave = await analyzeGraphExpression('y=a sin(bx+c)');
+    if (!('function' in shape) || !('function' in wave)) throw new Error('Функция не разобрана');
+    expect(shape.parameters).toEqual(['a', 'b', 'c']);
+    expect(wave.parameters).toEqual(['a', 'b', 'c']);
+    const values = { a: 2, b: -3, c: 4 };
+    const initial = shape.bind(values);
+    values.a = 5;
+    expect(initial.evaluate(2)).toBeCloseTo(6 + Math.E + Math.PI);
+    expect(shape.bind(values).evaluate(2)).toBeCloseTo(18 + Math.E + Math.PI);
+    expect(wave.bind({ a: 2, b: 3, c: 0 }).evaluate(Math.PI / 6)).toBeCloseTo(2);
+    expect(shape.bind({ a: Infinity }).evaluate(2)).toBeNaN();
+  });
+
+  it('проверяет область, полюсы и целые показатели с учётом снимка параметров', async () => {
+    const pole = await analyzeGraphExpression('1/(x-a)');
+    const radical = await analyzeGraphExpression('\\sqrt{x-a}');
+    const power = await analyzeGraphExpression('x^n');
+    if (!('function' in pole) || !('function' in radical) || !('function' in power))
+      throw new Error('Функция не разобрана');
+    const shifted = pole.bind({ a: 0.123 });
+    expect(shifted.continuousOn(0, 0.2)).toBe(false);
+    expect(shifted.continuousOn(0.13, 0.2)).toBe(true);
+    const closed = radical.bind({ a: 3 });
+    expect(closed.evaluate(2)).toBeNaN();
+    expect(closed.closedBoundaryAt?.(3)).toBe(true);
+    expect(closed.evaluate(3)).toBe(0);
+    expect(power.bind({ n: 3 }).continuousOn(-3, 0)).toBe(true);
+    expect(power.bind({ n: 2 }).evaluate(-2)).toBe(4);
+    expect(power.bind({ n: 0.5 }).continuousOn(-3, 0)).toBe(false);
+    expect(power.bind({ n: -2 }).continuousOn(-1, 1)).toBe(false);
+    const plane = createCoordinatePlane('p', { x: 0, y: 0, w: 360, h: 280 });
+    const view = { minX: 0, maxX: 360, minY: 0, maxY: 280 };
+    const x = mathToLocal(plane, { x: 0.123, y: 0 }).x;
+    const paths = samplePlaneGraph(plane, shifted, 1, view, true);
+    expect(paths.length).toBeGreaterThan(1);
+    expect(paths.some((path) => path[0].x < x && path.at(-1)!.x > x)).toBe(false);
+  });
+});
+
+it('сохраняет только используемые настройки и моделирует паузу в трёх режимах', () => {
+  const plane = withPlaneParameters(createCoordinatePlane('p', { x: 0, y: 0, w: 360, h: 280 }), ['a', 'b']);
+  const changed = { ...plane, parameters: { ...plane.parameters, a: { ...DEFAULT_PARAMETER, value: 3 } } };
+  expect(withPlaneParameters(changed, ['a', 'c']).parameters).toEqual({
+    a: changed.parameters.a,
+    c: DEFAULT_PARAMETER,
+  });
+  expect(withPlaneParameters(changed, []).parameters).toBeUndefined();
+  for (const [mode, expected] of [
+    ['once', 5],
+    ['loop', -2.5],
+    ['alternate', 2.5],
+  ] as const) {
+    const track = { motion: 'playing' as const, phase: 0, parameter: { ...DEFAULT_PARAMETER, mode } };
+    expect(trackValue(track, 7500)).toBeCloseTo(expected);
+    const paused = { ...advanceParameterTracks({ a: track }, 7500).a, motion: 'paused' as const };
+    expect(trackValue(paused, 100000)).toBeCloseTo(expected);
+    expect(trackValue({ ...paused, motion: 'playing' }, 600)).toBeCloseTo(
+      mode === 'once' ? 5 : mode === 'loop' ? -1.5 : 1.5,
+    );
+  }
 });
 
 describe('выборка графика', () => {

@@ -5,13 +5,14 @@
 import type { Element, Page, PageRight, PlanTier, Project, TaskEl } from './types';
 import { PLAN_LIMITS, canCreatePage, effectiveMaxGuests, isPageRight, planOf, sanitizePermissionsForPlan } from './limits';
 import { OWNER_CAPS, effectivePageAccess, normalizeRole, participantCaps, type AccessRole, type ParticipantCaps, type StoredRole } from './access';
-import { applyBoardPatch, isBoardPatch, type BoardPatch, type ElementOp } from './delta';
+import { applyBoardPatch, isBoardPatch, same, type BoardPatch, type ElementOp } from './delta';
 import { sanitizeElement } from './file';
 import { CLOSE_FREE_LIMIT, CLOSE_REMOVED, CLOSE_ROOM_FULL, PROTO } from './collab-transport';
 import { CHAT_HISTORY, chatMessageFor, cleanChatAttachment, createRateLimiter, normalizeChatText, trimChatAttachments, type ChatMessage } from './room-chat';
 import { cleanCursorId } from './cursors';
 import { avatarKey, cleanAvatar, isAvatarPhoto } from './avatar-value';
 import { planeGraphs } from './coordinate-plane-graphs';
+import { applyParameterTracks, readParameterTracks, type ParameterTracks } from './coordinate-plane-parameters';
 import { guardPageReplace, guardPatch, type GuardWho } from './element-guard';
 import { addCommentReply, createCommentThread, deleteCommentThread, moveCommentThread, resolveCommentThread, toggleElementReaction } from './comments';
 import { mergeGuestTask, mergeHostTask, projectTaskForRole, submitTaskAttempt, updateStudentDraft } from './task-element';
@@ -163,6 +164,7 @@ interface Client {
   coordinatePlaneContent?: boolean;
   coordinatePlaneGraphs?: boolean;
   coordinatePlaneGraphPoints?: boolean;
+  coordinatePlaneParameters?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -587,6 +589,87 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     if (sock.readyState === 1) try { sock.send(JSON.stringify(obj)); } catch { /* канал закрывается */ }
   };
 
+  interface RoomPlayback {
+    owner: Client;
+    pageId: string;
+    elId: string;
+    tracks: ParameterTracks;
+    started: number;
+    dragging?: string;
+  }
+  const playback = new Map<string, RoomPlayback>();
+  const clockRequests = new WeakMap<Client, number>();
+  const playbackNow = options.now ?? (() => performance.now());
+  const playbackKey = (pageId: string, elId: string) => JSON.stringify([pageId, elId]);
+  const playbackPlane = (pageId: string, elId: string) =>
+    room.project?.pages.find(page => page.id === pageId)?.elements.find(el => el.id === elId && el.type === 'coordinatePlane');
+  const playbackPacket = (run: RoomPlayback, active: boolean) => ({
+    t: 'plane-playback', pageId: run.pageId, elId: run.elId, active,
+    tracks: run.tracks, ageMs: Math.max(0, playbackNow() - run.started),
+    ...(active && run.dragging && { dragging: run.dragging }),
+  });
+  const playbackFor = (info: Client) => [...playback.values()].filter(run =>
+    info !== run.owner && room.userPageRight(info.uid, run.pageId) !== 'hidden' && playbackPlane(run.pageId, run.elId),
+  ).map(run => playbackPacket(run, true));
+
+  function broadcastPlayback(run: RoomPlayback, active: boolean): void {
+    const packet = playbackPacket(run, active);
+    for (const info of room.clients.values()) {
+      if (info !== run.owner && info.coordinatePlaneParameters && room.userPageRight(info.uid, run.pageId) !== 'hidden') {
+        sendTo(info.sock, packet);
+      }
+    }
+  }
+
+  function prunePlayback(): void {
+    for (const [id, run] of playback) {
+      const plane = playbackPlane(run.pageId, run.elId);
+      const tracks = Object.entries(run.tracks).filter(([name]) =>
+        plane?.type === 'coordinatePlane' && plane.parameters && Object.hasOwn(plane.parameters, name),
+      );
+      if (!tracks.length) {
+        playback.delete(id);
+        broadcastPlayback(run, false);
+      } else if (tracks.length !== Object.keys(run.tracks).length) {
+        run.tracks = Object.fromEntries(tracks);
+        if (run.dragging && !Object.hasOwn(run.tracks, run.dragging)) run.dragging = undefined;
+      }
+    }
+  }
+
+  function finishPlayback(run: RoomPlayback, skipOwner: boolean): void {
+    playback.delete(playbackKey(run.pageId, run.elId));
+    const plane = playbackPlane(run.pageId, run.elId);
+    if (plane?.type === 'coordinatePlane' && plane.parameters) {
+      const next = applyParameterTracks(plane, run.tracks, playbackNow() - run.started);
+      if (!same(plane.parameters, next.parameters)) {
+        commitPatch({ t: 'patch', pageId: run.pageId, rev: 0, ops: [{ op: 'put', el: next }] }, -1,
+          skipOwner ? run.owner.sock : null);
+      }
+    }
+    broadcastPlayback(run, false);
+  }
+
+  function acceptPlayback(info: Client, message: Rec): void {
+    const { pageId, elId, active, ageMs, dragging } = message;
+    if (!info.host || !info.coordinatePlaneParameters || typeof pageId !== 'string'
+      || typeof elId !== 'string' || typeof active !== 'boolean') return;
+    const plane = playbackPlane(pageId, elId);
+    if (plane?.type !== 'coordinatePlane') return;
+    const tracks = readParameterTracks(message.tracks, plane);
+    if (!tracks || (!active && Object.values(tracks).some(track => track.motion !== 'held'))) return;
+    const id = playbackKey(pageId, elId);
+    const previous = playback.get(id);
+    if ((previous && previous.owner !== info) || (!previous && playback.size >= 16)) return;
+    const flight = typeof ageMs === 'number' && Number.isFinite(ageMs) ? Math.min(1000, Math.max(0, ageMs)) : 0;
+    const run: RoomPlayback = { owner: info, pageId, elId, tracks, started: playbackNow() - flight };
+    if (typeof dragging === 'string' && tracks[dragging]?.motion === 'held') run.dragging = dragging;
+    if (active) {
+      playback.set(id, run);
+      broadcastPlayback(run, true);
+    } else finishPlayback(run, true);
+  }
+
   /** Снимок участников для получателя (§3.1): сведения о доступе — только автору (SPEC_NIGHT6 §3.2). */
   const usersFor = (info: Client, base: UserSnapshot[] = room.usersSnapshot()): UserSnapshot[] =>
     maskUsersFor(info.host ? base : stripAccess(base), info.uid, room.hiddenPagesFor(info.uid));
@@ -649,6 +732,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     privileged: !info || info.host, principal: info ? principalOf(info) : null, protect: perms().protectElements === true,
     graphClient: !info || info.coordinatePlaneGraphs === true,
     graphPointClient: !info || info.coordinatePlaneGraphPoints === true,
+    graphParameterClient: !info || info.coordinatePlaneParameters === true,
   });
   /** Секрет возобновления, выданный хабом этому участнику (P2P). */
   const resumeOf = (info: Client): string | undefined => {
@@ -673,6 +757,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       t: 'init', proto: PROTO, userId: info.uid, color: info.color, name: info.name,
       project: projectFor(info), ...accessFor(info), users: usersFor(info),
       patches: true, chat: chatFor(info), followHost: room.followHost, photos: photosNow(),
+      planePlayback: playbackFor(info),
       ...(principal ? { principal } : {}), ...(resume ? { resume } : {}),
     };
   };
@@ -791,6 +876,16 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       let m: unknown;
       try { m = JSON.parse(textOf(raw)); } catch { return; }
       if (!isObj(m)) return;
+      if (m.t === 'plane-playback') { acceptPlayback(info, m); return; }
+      if (m.t === 'plane-playback-clock') {
+        const tick = playbackNow();
+        if (info.coordinatePlaneParameters && typeof m.id === 'number' && Number.isSafeInteger(m.id)
+          && tick - (clockRequests.get(info) ?? -Infinity) >= 300) {
+          clockRequests.set(info, tick);
+          sendTo(sock, { t: m.t, id: m.id, planePlayback: playbackFor(info) });
+        }
+        return;
+      }
       if (m.t === 'cursor') {
         if (!validCursor(m)) return;
         info.cursor = { x: m.x as number, y: m.y as number };
@@ -812,6 +907,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
         info.coordinatePlaneContent = m.coordinatePlaneContent === true;
         info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
         info.coordinatePlaneGraphPoints = m.coordinatePlaneGraphPoints === true;
+        info.coordinatePlaneParameters = m.coordinatePlaneParameters === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -861,7 +957,11 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       else if (m.t === 'comment') acceptComment(info, m);
       else if (m.t === 'attention') acceptAttention(info, m);
     });
-    sock.on('close', () => { room.clients.delete(sock); broadcastUsers(); });
+    sock.on('close', () => {
+      room.clients.delete(sock);
+      for (const run of playback.values()) if (run.owner === info) finishPlayback(run, false);
+      broadcastUsers();
+    });
     return uid;
   }
 
@@ -910,6 +1010,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
       || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
       || (info.host && !info.coordinatePlaneGraphPoints && el.type === 'coordinatePlane' && el.significantPoints)
+      || (info.host && !info.coordinatePlaneParameters && el.type === 'coordinatePlane' && el.parameters)
       || ('planeId' in el && el.planeId && !info.coordinatePlaneContent)))) {
       sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
       return;
@@ -937,6 +1038,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       if (c.sock !== info.sock) sendTo(c.sock, { t: 'project', project: projectFor(c), by: info.uid });
     }
     if (refusedProject) sendTo(info.sock, { t: 'project', project: projectFor(info), by: -1 });
+    prunePlayback();
     afterAccessChange(before);
     if (room.project) options.onChange?.(room.project, 'project');
   }
@@ -968,6 +1070,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       if (before.get(c.uid) === JSON.stringify(cur)) continue;
       any = true;
       sendTo(c.sock, { t: 'rights', ...cur });
+      if (c.coordinatePlaneParameters) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
     }
     if (any) broadcastUsers();
   }
@@ -1009,6 +1112,9 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     const view = cleanView(m);
     if (!view || !room.project?.pages.some(p => p.id === view.pageId)) return;
     if (room.userPageRight(info.uid, view.pageId) === 'hidden') return;
+    for (const run of playback.values()) {
+      if (run.owner === info && run.pageId !== view.pageId) finishPlayback(run, false);
+    }
     info.view = view;
     info.pageId = view.pageId;
     broadcastUsers();
@@ -1102,6 +1208,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       if (c.patches) sendTo(c.sock, { ...clean, ops: c.host ? clean.ops : opsForGuest(clean.ops), by });
       else sendTo(c.sock, { t: 'project', project: projectFor(c), by });
     }
+    prunePlayback();
     options.onChange?.(room.project, kind);
   }
 
@@ -1281,6 +1388,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     sendTo(c.sock, { t: 'rights', ...accessFor(c) });
     // состав видимых страниц мог измениться: скрытая страница пропадает у гостя сразу, открытая — появляется
     if (room.project) sendTo(c.sock, { t: 'project', project: projectFor(c), by: -1 });
+    if (c.coordinatePlaneParameters) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
   }
 
   return {
@@ -1303,6 +1411,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       const before = accessBefore(project);
       room.project = project;
       for (const c of room.clients.values()) sendTo(c.sock, { t: 'project', project: projectFor(c), by: -1 });
+      prunePlayback();
       afterAccessChange(before);
     },
     setAccess(uid, access) {

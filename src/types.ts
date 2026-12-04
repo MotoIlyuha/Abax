@@ -194,12 +194,22 @@ export interface PlanePointOptions {
   coordinates?: true;
 }
 
+export interface PlaneParameter {
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  duration: number;
+  mode: 'once' | 'loop' | 'alternate';
+}
+
 export interface CoordinatePlaneEl extends BaseEl {
   type: 'coordinatePlane';
   x: number; y: number; w: number; h: number;
   settings: CoordinatePlaneSettings;
   graphs?: CoordinatePlaneGraph[];
   significantPoints?: PlanePointOptions;
+  parameters?: Record<string, PlaneParameter>;
   color?: string;
   width?: number;
   locked?: boolean;

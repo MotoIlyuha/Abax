@@ -18,6 +18,7 @@ import type { ChatAttachment } from './room-chat';
 import { clearNotices, pushNotice, resetNoticePreviews } from './notify-center';
 import { viewCenter, viewportSize } from './camera-anim';
 import { cancelActiveInteraction } from './interaction';
+import { receivePlanePlayback, resetRoomPlanePlayback, type PlaybackUpdate } from './coordinate-plane-playback';
 import { nearestAvailablePage } from './presence';
 import { cursorShown, onCursorVisibility, resetCursorVisibility } from './cursor-visibility';
 import {
@@ -306,6 +307,23 @@ function send(obj: unknown): void {
   transport?.send(JSON.stringify(obj));
 }
 
+let playbackLatency = 0;
+let playbackProbe: { id: number; at: number } | undefined;
+let playbackProbeId = 0;
+
+function receivePlaybackList(list: unknown): void {
+  if (!Array.isArray(list)) return;
+  for (const item of list) {
+    if (item && typeof item === 'object') receivePlanePlayback(item, playbackLatency);
+  }
+}
+
+export function sendPlanePlayback(update: PlaybackUpdate): void {
+  if (!connected || role !== 'host' || !hubPatches || onDraft()) return;
+  if (structureChanged(state.project) || !flushPatches(state.project)) sendProjectNow(state.project);
+  send({ t: 'plane-playback', ...update, ageMs: playbackLatency });
+}
+
 /** Подключение к комнате по WebSocket (локальная сеть): имя, роль и версия протокола — в параметрах URL. */
 export function startCollab(wsUrl: string, asHost: boolean, name: string): Promise<void> {
   const url = new URL(wsUrl);
@@ -326,10 +344,13 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
   // прежний канал (например, облачная комната, когда автор включил совместную работу в своей вкладке) закрывается
   const old = transport;
   if (old && old !== t) {
+    resetRoomPlanePlayback();
     try { old.close(); } catch { /* уже закрыт */ }
     document.dispatchEvent(new CustomEvent('doska:collab-replaced'));
   }
   transport = t;
+  playbackLatency = 0;
+  playbackProbe = undefined;
   hubPatches = false;
   lastDenied = null;
   lastClosed = null;
@@ -373,8 +394,11 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       // хаб умеет патчи — сообщаем, что мы тоже: до ответа он шлёт полные проекты
       hubPatches = m.patches === true;
       // noteId — чем я подписываю реакции и комментарии: по нему остальные красят мои реакции цветом моей плашки
-      if (hubPatches) send({ t: 'caps', patches: true, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true, noteId: clientId() });
+      if (hubPatches) send({ t: 'caps', patches: true, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true, coordinatePlaneParameters: true, noteId: clientId() });
       if (m.project) applyRemoteProject(m.project as Project);
+      receivePlaybackList(m.planePlayback);
+      playbackProbe = { id: ++playbackProbeId, at: performance.now() };
+      send({ t: 'plane-playback-clock', id: playbackProbe.id });
       followHostPages(users);
       renderRemoteCursors();
       settleReady(true);
@@ -401,6 +425,16 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       myRights = nextRights;
       // перерисовываем UI — тулбар и список страниц зависят от прав
       setSelection([...state.selection]);
+    } else if (m.t === 'plane-playback') {
+      if (pageRight(typeof m.pageId === 'string' ? m.pageId : '') !== 'hidden') receivePlanePlayback(m, playbackLatency);
+    } else if (m.t === 'plane-playback-snapshot') {
+      receivePlaybackList(m.planePlayback);
+    } else if (m.t === 'plane-playback-clock') {
+      if (playbackProbe && m.id === playbackProbe.id) {
+        playbackLatency = Math.min(1000, Math.max(0, performance.now() - playbackProbe.at) / 2);
+        playbackProbe = undefined;
+        receivePlaybackList(m.planePlayback);
+      }
     } else if (m.t === 'project') {
       if ((m.by as number) !== myUserId) applyRemoteProject(m.project as Project);
     } else if (m.t === 'patch') {
@@ -466,6 +500,7 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       const wasInRoom = connected && myUserId >= 0;
       const neverOpened = !connected;
       connected = false;
+      resetRoomPlanePlayback();
       dropRemotePointers();
       renderRemoteCursors();
       settleReady(false);
@@ -1354,6 +1389,7 @@ function finishHostConnection(initialSend = true): void {
 }
 
 export function stopCollab(): void {
+  resetRoomPlanePlayback();
   if (hostLocalStorage) { setStorage(hostLocalStorage); hostLocalStorage = null; }
   const t = transport;
   transport = null;

@@ -1,12 +1,14 @@
 import { GRAPH_LIMITS } from '../coordinate-plane-graphs';
+import { DEFAULT_PARAMETER, PARAMETER_LIMITS, PARAMETER_SYMBOL } from '../coordinate-plane-parameters';
 import { parseMathLatex } from './expression';
 
 type Fn = (x: number) => number;
 type Interval = [number, number];
 type Range = (x: Interval) => Interval;
+type Values = readonly number[];
 interface Term {
-  at: Fn;
-  range: Range;
+  at: (x: number, values: Values) => number;
+  range: (x: Interval, values: Values) => Interval;
   constant?: number;
 }
 export interface GraphFunction {
@@ -18,14 +20,20 @@ export interface GraphFunction {
 type GraphError =
   'empty' | 'syntax' | 'complexity' | 'equation' | 'variable' | 'unsupported' | 'domain' | 'unavailable';
 export type GraphExpression =
-  { latex: string; function: GraphFunction } | { latex: string; code: GraphError; message: string };
+  | {
+      latex: string;
+      function: GraphFunction;
+      parameters: readonly string[];
+      bind: (values: Readonly<Record<string, number>>) => GraphFunction;
+    }
+  | { latex: string; code: GraphError; message: string };
 
 const messages: Record<GraphError, string> = {
   empty: 'Введите выражение от x',
   syntax: 'Проверьте запись формулы',
   complexity: 'Выражение слишком сложное',
   equation: 'Введите явную функцию: y = f(x), f(x) = выражение или выражение от x',
-  variable: 'В правой части доступна только переменная x',
+  variable: 'Это обозначение нельзя использовать как переменную графика',
   domain: 'Функция не имеет действительного значения',
   unsupported: 'Эта операция пока не поддерживается',
   unavailable: 'Не удалось загрузить математический модуль',
@@ -102,11 +110,11 @@ function constant(value: number): Term {
 
 function unary(term: Term, at: (value: number) => number, range: Range): Term {
   return {
-    at: (x) => {
-      const value = term.at(x);
+    at: (x, values) => {
+      const value = term.at(x, values);
       return Number.isFinite(value) ? at(value) : NaN;
     },
-    range: (x) => range(term.range(x)),
+    range: (x, values) => range(term.range(x, values)),
     constant: term.constant === undefined ? undefined : at(term.constant),
   };
 }
@@ -118,12 +126,12 @@ function binary(
   range: (a: Interval, b: Interval) => Interval,
 ): Term {
   return {
-    at: (x) => {
-      const a = left.at(x);
-      const b = right.at(x);
+    at: (x, values) => {
+      const a = left.at(x, values);
+      const b = right.at(x, values);
       return Number.isFinite(a) && Number.isFinite(b) ? at(a, b) : NaN;
     },
-    range: (x) => range(left.range(x), right.range(x)),
+    range: (x, values) => range(left.range(x, values), right.range(x, values)),
     constant:
       left.constant === undefined || right.constant === undefined ? undefined : at(left.constant, right.constant),
   };
@@ -132,8 +140,9 @@ function binary(
 function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
   let remaining = 128;
   const variables = new Set<string>();
-  const guards: Range[] = [];
-  const closedBoundaries: Array<(x: number) => boolean> = [];
+  const parameters = new Map<string, number>();
+  const guards: Term['range'][] = [];
+  const closedBoundaries: Array<(x: number, values: Values) => boolean> = [];
   function visit(node: unknown, depth: number): Term {
     if (--remaining < 0 || depth > 24) throw new Rejected('complexity');
     if (typeof node === 'number') return constant(node);
@@ -145,6 +154,16 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
     }
     if (isSymbol(node, 'Pi')) return constant(Math.PI);
     if (isSymbol(node, 'ExponentialE') || isSymbol(node, 'e')) return constant(Math.E);
+    if (isSymbol(node, 'EulerGamma')) return constant(0.5772156649015329);
+    const symbol =
+      typeof node === 'string' ? node : node && typeof node === 'object' && 'sym' in node ? node.sym : undefined;
+    if (typeof symbol === 'string') {
+      if (!PARAMETER_SYMBOL.test(symbol)) throw new Rejected('variable');
+      const index = parameters.get(symbol) ?? parameters.size;
+      parameters.set(symbol, index);
+      if (parameters.size > PARAMETER_LIMITS.count) throw new Rejected('complexity');
+      return { at: (_, values) => values[index], range: (_, values) => [values[index], values[index]] };
+    }
     const op = operands(node);
     if (!op) throw new Rejected(typeof node === 'string' ? 'variable' : 'syntax');
     if (op[0] === 'Error') throw new Rejected('syntax');
@@ -178,8 +197,9 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
         ),
       );
     const power = (left: Term, right: Term) => {
-      if (!Number.isInteger(right.constant)) closedBoundaries.push((x) => left.at(x) === 0 && right.at(x) > 0);
-      const term = binary(left, right, realPower, (x, y) => powerRange(x, y, right.constant));
+      if (!Number.isInteger(right.constant))
+        closedBoundaries.push((x, values) => left.at(x, values) === 0 && right.at(x, values) > 0);
+      const term = binary(left, right, realPower, (x, y) => powerRange(x, y, y[0] === y[1] ? y[0] : undefined));
       return Number.isInteger(right.constant) && right.constant! > 0 ? term : withDomain(term);
     };
     switch (op[0]) {
@@ -213,7 +233,7 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
         return power(one(), constant(2));
       case 'Sqrt': {
         const radicand = one();
-        closedBoundaries.push((x) => radicand.at(x) === 0);
+        closedBoundaries.push((x, values) => radicand.at(x, values) === 0);
         return withDomain(unary(radicand, Math.sqrt, increasing(Math.sqrt)));
       }
       case 'Root': {
@@ -270,24 +290,33 @@ function compileGraphExpression(latex: string, tree: unknown): GraphExpression {
     }
     const term = visit(right, 0);
     if (term.constant !== undefined && !Number.isFinite(term.constant)) throw new Rejected('domain');
-    return {
-      latex,
-      function: {
-        variables: [...variables],
+    const names = [...parameters.keys()];
+    const independent = [...variables];
+    function bind(input: Readonly<Record<string, number>>): GraphFunction {
+      const values = names.map((name) => {
+        const value = Object.hasOwn(input, name) ? input[name] : DEFAULT_PARAMETER.value;
+        const [min, max] = PARAMETER_LIMITS.value;
+        return Number.isFinite(value) && value >= min && value <= max ? value : NaN;
+      });
+      return {
+        variables: independent,
         evaluate(x) {
           if (!Number.isFinite(x)) return NaN;
-          const y = term.at(x);
+          const y = term.at(x, values);
           return Number.isFinite(y) ? y : NaN;
         },
-        closedBoundaryAt: closedBoundaries.length ? (x) => closedBoundaries.some((check) => check(x)) : undefined,
+        closedBoundaryAt: closedBoundaries.length
+          ? (x) => closedBoundaries.some((check) => check(x, values))
+          : undefined,
         continuousOn(lo, hi) {
           return guards.every((range) => {
-            const [a, b] = range([lo, hi]);
+            const [a, b] = range([lo, hi], values);
             return !Number.isNaN(a) && !Number.isNaN(b) && (a !== -Infinity || b !== Infinity);
           });
         },
-      },
-    };
+      };
+    }
+    return { latex, function: bind({}), parameters: names, bind };
   } catch (error) {
     const code = error instanceof Rejected ? error.code : 'syntax';
     return { latex, code, message: messages[code] };
