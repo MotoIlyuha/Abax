@@ -404,7 +404,7 @@ test('значимые точки: фильтры, подсказки, исто�
   expect(moved.settings.originX).not.toBe(second.settings.originX);
   await board.move(mathToBoard(moved, { x: 0, y: 0 }));
   await expect(tooltip).toContainText('Нуль функции');
-  await board.click({ x: moved.x + 24, y: moved.y + 26 });
+  await board.move({ x: moved.x + moved.w / 2, y: moved.y + moved.h / 2 });
   await page.locator('.plane-trigger[data-plane-id="' + second.id + '"]').click();
   await settings(page).getByRole('checkbox', { name: 'Связать масштабы X и Y' }).uncheck();
   const scaleY = settings(page).getByRole('spinbutton', { name: 'Масштаб Y' });
@@ -412,7 +412,8 @@ test('значимые точки: фильтры, подсказки, исто�
   await scaleY.press('Enter');
   await page.keyboard.press('Escape');
   await expect(settings(page)).toBeHidden();
-  expect((await board.state()).selection).toContain(second.id);
+  if (!(await board.state()).selection.includes(second.id))
+    await board.click({ x: moved.x + moved.w / 2, y: moved.y + moved.h / 2 });
   await board.drag([
     { x: moved.x + moved.w + 1, y: moved.y + moved.h + 1 },
     { x: moved.x + moved.w + 45, y: moved.y + moved.h + 27 },

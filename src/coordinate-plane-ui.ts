@@ -407,9 +407,8 @@ export function initCoordinatePlaneUI(
           (pointer.planeId === plane.id ||
             (pointer.x >= left && pointer.x <= right && pointer.y >= top && pointer.y <= bottom));
         const selected = state.selection.has(plane.id);
-        const pointed = hovered || touch.matches;
-        const shown = selected && pointed;
-        const lockShown = (selected || !!plane.locked) && pointed;
+        const shown = hovered || (touch.matches && selected);
+        const lockShown = shown || (touch.matches && !!plane.locked);
         showControl(trigger, shown);
         showControl(lock, lockShown);
         showControl(view, shown && !plane.locked);

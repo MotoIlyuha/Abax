@@ -34,7 +34,7 @@ async function setNumber(menu: ReturnType<typeof settings>, name: string, value:
   await control.press('Enter');
 }
 
-test('кнопки вида КП появляются при выделении и наведении, сброс сохраняет оформление', async ({ page }) => {
+test('кнопки вида КП появляются при наведении без выделения, сброс сохраняет оформление', async ({ page }) => {
   const board = await openBoard(page);
   const center = { x: 620, y: 430 };
   await tool(page).click();
@@ -58,8 +58,11 @@ test('кнопки вида КП появляются при выделении 
   await board.move(center);
   await expect(view).toHaveCSS('opacity', '1');
   await page.keyboard.press('Escape');
+  expect((await board.state()).selection).not.toContain(original.id);
+  for (const control of planeControls) await expect(control).toHaveCSS('opacity', '1');
+  await board.move({ x: 1000, y: 680 });
   for (const control of planeControls) await expect(control).toHaveCSS('opacity', '0');
-  await board.click(center);
+  await board.move(center);
 
   await graph.click();
   const graphs = page.getByRole('dialog', { name: 'Графики', exact: true });
@@ -342,7 +345,7 @@ test('фон страницы, группировка, слои и копиро�
   expect((await board.state()).project.pages.map((item) => item.count)).toEqual([2, 2]);
 });
 
-test('ЦТ меняет только рамку, а шестерёнка появляется при выделении и наведении', async ({ page }) => {
+test('ЦТ меняет только рамку, а шестерёнка появляется при наведении', async ({ page }) => {
   const board = await openBoard(page);
   await tool(page).click();
   await board.click({ x: 470, y: 440 });
@@ -359,8 +362,6 @@ test('ЦТ меняет только рамку, а шестерёнка поя�
   await board.click({ x: 950, y: 660 });
   await expect(controls(page)).toHaveCSS('pointer-events', 'none');
   await board.move({ x: 470, y: 440 });
-  await expect(controls(page)).toHaveCSS('pointer-events', 'none');
-  await board.click({ x: 470, y: 440 });
   await expect(controls(page)).toHaveCSS('pointer-events', 'auto');
   await controls(page).click();
   const menu = settings(page);
@@ -418,7 +419,7 @@ test('штрих и фигура сохраняют принадлежность
     );
   const outside = await board.screen({ x: 780, y: 400 });
   expect(await inkAt(outside.x, outside.y)).toBe(false);
-  await board.click({ x: 670, y: 500 });
+  await board.click({ x: 650, y: 475 });
   await board.drag([
     { x: 740, y: 540 },
     { x: 810, y: 540 },
@@ -428,7 +429,7 @@ test('штрих и фигура сохраняют принадлежность
   await page.keyboard.press('Control+z');
   await expect.poll(() => inkAt(outside.x, outside.y)).toBe(false);
 
-  await board.click({ x: 670, y: 500 });
+  await board.click({ x: 650, y: 475 });
   await page.keyboard.press('Control+d');
   const duplicated = await board.elements();
   const copy = duplicated.find((el) => el.type === 'coordinatePlane' && el.id !== plane.id)!;
