@@ -485,7 +485,7 @@ export interface ToolbarFloat { x: number; y: number; orient: ToolbarOrient }
 
 export interface BoardSettings {
   toolbarPos: ToolbarPos;
-  /** «Дополнительные»: панель инструментов можно открепить за ручку сверху (по умолчанию выключено). */
+  /** Панель инструментов можно открепить за ручку сверху (по умолчанию выключено). */
   toolbarDetachable: boolean;
   /** Откреплённая панель: где стоит и как повёрнута; null — пристыкована у края (toolbarPos). */
   toolbarFloat: ToolbarFloat | null;

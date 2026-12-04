@@ -82,8 +82,8 @@ test.describe('список страниц', () => {
 
     expect((await board.state()).settings.closePagesOnPick).toBe(false);
     await page.keyboard.press('Control+Comma');
-    await page.locator('.sd-nav-item[data-section="advanced"]').click();
-    await page.getByLabel('Закрывать после выбора страницы').check();
+    await page.getByRole('region', { name: 'Список страниц' })
+      .getByRole('switch', { name: 'Закрывать после выбора страницы' }).check();
     await page.keyboard.press('Escape');
     expect((await board.state()).settings.closePagesOnPick).toBe(true);
     await board.openPages();

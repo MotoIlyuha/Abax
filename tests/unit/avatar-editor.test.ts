@@ -246,7 +246,7 @@ describe('знакомство', () => {
     first.click();
     expect(document.querySelector('#onboarding .cp-face .ua-circle')!.textContent).toBe(glyph);
     document.querySelector<HTMLButtonElement>('#onboarding .ob-continue')!.click();
-    document.querySelector<HTMLButtonElement>('#onboarding .ob-subject-skip')!.click();
+    document.querySelector<HTMLButtonElement>('#onboarding .ob-subject-continue')!.click();
     expect(getProfile()).toMatchObject({ avatar: glyph, onboarded: true });
   });
 });

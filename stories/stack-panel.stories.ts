@@ -8,8 +8,12 @@ const meta: Meta = { title: 'Компоненты/Stack Panel', parameters: { la
 export default meta;
 
 const sections = [
-  { title: 'Доска', icon: ICONS.settings, settings: ['Кнопки отмены и повтора', 'Привязка к сетке'] },
-  { title: 'Дополнительные', icon: ICONS.advanced, settings: ['Закрывать список после выбора страницы'] },
+  {
+    title: 'Доска',
+    icon: ICONS.settings,
+    settings: ['Кнопки отмены и повтора', 'Привязка к сетке', 'Закрывать после выбора страницы'],
+  },
+  { title: 'Конфиденциальность', icon: ICONS.privacy, settings: ['Аналитика использования'] },
 ];
 
 export const Настройки: StoryObj = {

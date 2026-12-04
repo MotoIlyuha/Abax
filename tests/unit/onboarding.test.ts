@@ -126,7 +126,7 @@ describe('окно первого входа', () => {
     const placeholder = $<HTMLInputElement>('.ob-name').placeholder;
     $('[data-cursor="coral"]').click();
     $('.ob-continue').click();
-    $('.ob-subject-skip').click();
+    $('.ob-subject-continue').click();
     expect(getProfile()).toMatchObject({ name: placeholder, cursorId: 'coral', onboarded: true });
     expect(onboardingOpen()).toBe(false);
     expect(document.getElementById('onboarding')).toBeNull();
@@ -198,7 +198,7 @@ describe('окно первого входа', () => {
     openOnboarding({ project });
     $('.ob-skip').click();
     key($('.ob-name'), 'Enter');
-    $('.ob-subject-skip').click();
+    $('.ob-subject-continue').click();
     expect(step()).toBe('4');
     expect(document.querySelector('.ob-step4 .pd-plan')).toBeNull();
     key($('.ob-step4 .pd-page'), 'Enter');
@@ -241,7 +241,7 @@ describe('окно первого входа', () => {
     }
     expect(seen.size).toBeGreaterThan(1);
     $('.ob-continue').click();
-    $('.ob-subject-skip').click();
+    $('.ob-subject-continue').click();
     expect(getProfile().name).toBe(prev);
   });
 
@@ -255,7 +255,7 @@ describe('окно первого входа', () => {
     key(name, 'v');
     expect(board).not.toHaveBeenCalled();
     key(name, 'Enter');
-    $('.ob-subject-skip').click();
+    $('.ob-subject-continue').click();
     expect(getProfile().name).toBe('Аня');
     window.removeEventListener('keydown', board);
   });
@@ -282,7 +282,7 @@ describe('окно первого входа', () => {
     expect($('[data-cursor="mint"]').classList.contains('active')).toBe(true);
     $('[data-cursor="gold"]').click();
     $('.ob-continue').click();
-    $('.ob-subject-skip').click();
+    $('.ob-subject-continue').click();
     expect(getProfile().cursorId).toBe('mint');
   });
 

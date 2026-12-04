@@ -52,10 +52,12 @@ test.describe('вход через облако (dev-провайдеры)', () 
     await first.locator('.ob-step1 [data-provider="google"]').click();
     await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
     await first.locator('.ob-continue').click();
-    await first.getByRole('switch', { name: 'Математика' }).check();
+    await first.getByRole('checkbox', { name: 'Математика' }).check();
     await first.locator('.ob-subject-continue').click();
     await first.locator('.ob-create').click();
-    await expect.poll(async () => (await me(first)).professionalTools).toEqual({ subjects: ['math'], tools: ['solids', 'formulas'] });
+    await expect.poll(async () => (await me(first)).professionalTools).toEqual({
+      subjects: ['math'], tools: ['solids', 'formulas', 'coordinate-plane'],
+    });
     const token = await first.evaluate(() => localStorage.getItem('doska.session')!);
 
     const second = await browser.newContext();
@@ -70,11 +72,15 @@ test.describe('вход через облако (dev-провайдеры)', () 
       await page.goto(base);
       await expect(page.locator('#btn-professional-solids')).toBeVisible();
       await expect(page.locator('#toolbar [data-tool="handwrittenMath"]')).toHaveCount(1);
+      await expect(page.locator('#toolbar [data-tool="coordinatePlane"]')).toHaveCount(1);
       await page.locator('#btn-more-tools').click();
       await page.getByRole('switch', { name: 'Формулы' }).uncheck();
-      await expect.poll(async () => (await me(page)).professionalTools).toEqual({ subjects: ['math'], tools: ['solids'] });
+      await expect.poll(async () => (await me(page)).professionalTools).toEqual({
+        subjects: ['math'], tools: ['solids', 'coordinate-plane'],
+      });
       await first.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(first.locator('#toolbar [data-tool="handwrittenMath"]')).toHaveCount(0);
+      await expect(first.locator('#toolbar [data-tool="coordinatePlane"]')).toHaveCount(1);
     } finally {
       await second.close();
       await first.context().close();

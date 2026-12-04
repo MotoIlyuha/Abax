@@ -257,8 +257,8 @@ const GRID_LABELS: Record<string, string> = { none: 'Без фона', dots: 'Т
 /** Завершить знакомство со стандартным набором инструментов. */
 export async function continueOnboarding(page: Page): Promise<void> {
   await page.locator('.ob-continue').click();
-  const skip = page.locator('#onboarding[data-step="3"] .ob-subject-skip');
-  if (await skip.count()) await skip.click();
+  const subjects = page.locator('#onboarding[data-step="3"] .ob-subject-continue');
+  if (await subjects.count()) await subjects.click();
   const create = page.locator('.ob-step4 .ob-create');
   if (await create.count()) await create.click();
 }

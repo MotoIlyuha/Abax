@@ -18,7 +18,7 @@ import { createCursorPicker, type CursorPicker } from './cursor-picker';
 import { createAvatarEditor } from './avatar-editor';
 import { AVATAR_PHOTO_PX, MAX_AVATAR_PHOTO, cleanAvatar } from './avatar-value';
 import { DEFAULT_CURSOR_ID } from './cursors';
-import { BACK_CHEVRON_ICON, CLOSE_ICON, ICONS, PROVIDER_ICONS } from './icons';
+import { BACK_CHEVRON_ICON, CLOSE_ICON, ICON_CHECK, ICONS, PROVIDER_ICONS, TOOL_ICONS } from './icons';
 import { createEmailLogin, springLayout, type EmailLogin, type EmailStage } from './email-login';
 import { nextFunnyName, randomFunnyName } from './funny-names';
 import { createProjectForm, type FirstProjectStep, type ProjectForm } from './project-dialog';
@@ -28,12 +28,18 @@ import { introEnabled, playIntro } from './onboarding-intro';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, resolveName, tabFill, type CursorChoice } from './onboarding-logic';
 import { cursorEntitled, getProfile, setProfile } from './profile';
 import { account, pushProfile, signedIn } from './profile-sync';
-import { preferencesForSubjects, SUBJECTS } from '../shared/pro-tools';
+import { preferencesForSubjects, PROFESSIONAL_TOOLS, SUBJECTS, type ProfessionalTool } from '../shared/pro-tools';
 import { onboardingDraftKey, readOnboardingDraft, writeOnboardingDraft, type OnboardingStep } from './onboarding-draft';
 import { professionalPreferences, saveProfessionalPreferences } from './pro-tools-preferences';
-import { createToggleSwitch, setToggleChecked } from './toggle-switch';
+import { fitSolid, solidGeometry } from './solid';
 
 export const NO_LOGIN_NOTE = 'Без входа доски хранятся только в этом браузере. Вход нужен для синхронизации между устройствами и Pro';
+
+const subjectToolIcons: Record<ProfessionalTool, string> = {
+  solids: TOOL_ICONS.cube,
+  formulas: TOOL_ICONS.handwrittenMath,
+  'coordinate-plane': TOOL_ICONS.coordinatePlane,
+};
 
 type Provider = 'email' | 'telegram' | 'google';
 export const PROVIDER_NAMES: Record<Provider, string> = { email: 'Почта', telegram: 'Telegram', google: 'Google' };
@@ -116,6 +122,36 @@ export function button(cls: string, text: string, icon?: string): HTMLButtonElem
   }
   b.appendChild(el('span', 'ob-label', text));
   return b;
+}
+
+/** Невидимые рёбра показаны пунктиром, как на доске. */
+function mathPreview(): HTMLElement {
+  const preview = el('span', 'ob-subject-preview');
+  const style = { id: '', color: '', width: 2 };
+  const solids = [
+    fitSolid('cube', 31, 37, 91, 97, style),
+    fitSolid('pyramid', 112, 22, 211, 97, style),
+  ];
+  const edges = solids.flatMap(solid => solidGeometry(solid).prims)
+    .filter(edge => edge.k === 'seg');
+  const path = (hidden: boolean) => edges.filter(edge => edge.hidden === hidden)
+    .map(edge => `M${edge.x0},${edge.y0} L${edge.x1},${edge.y1}`).join(' ');
+  preview.setAttribute('aria-hidden', 'true');
+  preview.innerHTML = `<svg viewBox="0 0 432 120" focusable="false">
+    <g class="ob-math-solids" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="${path(true)}" stroke-dasharray="3 4" opacity=".65"/>
+      <path d="${path(false)}"/>
+    </g>
+    <path class="ob-math-divider" d="M239 25v70" stroke="currentColor"/>
+    <g class="ob-math-formula" fill="currentColor" font-size="29">
+      <text x="263" y="71"><tspan font-style="italic">V</tspan> =</text>
+      <text x="322" y="53" font-size="20" text-anchor="middle">1</text>
+      <path d="M313 62h18" stroke="currentColor" stroke-width="1.5"/>
+      <text x="322" y="83" font-size="20" text-anchor="middle">3</text>
+      <text x="337" y="71" font-style="italic">S<tspan font-size="14" dy="6">осн</tspan><tspan dy="-6"> h</tspan></text>
+    </g>
+  </svg>`;
+  return preview;
 }
 
 /**
@@ -258,10 +294,8 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   closeBtn.innerHTML = CLOSE_ICON;
   const viewport = el('div', 'ob-viewport');
   const track = el('div', 'ob-track');
-  const progress = el('p', 'ob-progress');
-  progress.hidden = subscriptionLogin;
   viewport.appendChild(track);
-  win.append(closeBtn, viewport, progress);
+  win.append(closeBtn, viewport);
   root.appendChild(win);
 
   // ----- шаг 1 -----
@@ -362,47 +396,63 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   // ----- шаг 3 -----
   const s3 = el('section', 'ob-step ob-step3');
   s3.dataset.step = '3';
-  const subjectHeading = el('h2', 'ob-title', 'В каких предметных областях вы планируете использовать Abax?');
+  const subjectHeading = el('h2', 'ob-title', 'Настройте Abax под себя');
   subjectHeading.tabIndex = -1;
-  s3.append(
-    stepHeading(2, subjectHeading),
-    el('p', 'ob-sub', 'Мы подберём дополнительные инструменты для ваших задач'),
-  );
-  const subjectRows = SUBJECTS.map(subject => {
-    const row = createToggleSwitch({
-      className: 'grid-switch ob-subject',
-      label: subject.label,
-      icon: ICONS.toolbar,
-      checked: subjects.has(subject.id),
-      onChange: checked => {
-        if (checked) subjects.add(subject.id);
-        else subjects.delete(subject.id);
-        syncSubjectActions();
-        saveDraft();
-      },
+  const subjectPrompt = el('p', 'ob-sub', 'В каких предметных областях вы планируете использовать Abax?');
+  subjectPrompt.id = 'ob-subject-prompt';
+  const subjectList = el('div', 'ob-subject-list');
+  subjectList.setAttribute('role', 'group');
+  subjectList.setAttribute('aria-labelledby', subjectPrompt.id);
+  for (const subject of SUBJECTS) {
+    const card = el('label', 'ob-subject');
+    const input = el('input', 'ob-subject-input');
+    input.type = 'checkbox';
+    input.checked = subjects.has(subject.id);
+    const title = el('span', 'ob-subject-title', subject.label);
+    title.id = 'ob-subject-title-' + subject.id;
+    const description = el('span', 'ob-subject-description', subject.description);
+    description.id = 'ob-subject-description-' + subject.id;
+    input.setAttribute('aria-labelledby', title.id);
+    const check = el('span', 'ob-subject-check');
+    check.setAttribute('aria-hidden', 'true');
+    check.innerHTML = ICON_CHECK;
+    const copy = el('span', 'ob-subject-copy');
+    copy.append(title, description, check);
+    const tools = el('span', 'ob-subject-tools');
+    tools.id = 'ob-subject-tools-' + subject.id;
+    input.setAttribute('aria-describedby', `${description.id} ${tools.id}`);
+    for (const tool of subject.tools) {
+      const item = el('span', 'ob-subject-tool');
+      const icon = el('span', 'ob-icon');
+      icon.innerHTML = subjectToolIcons[tool];
+      item.append(icon, PROFESSIONAL_TOOLS[tool].label);
+      tools.appendChild(item);
+    }
+    card.append(input, copy);
+    if (subject.id === 'math') card.appendChild(mathPreview());
+    card.appendChild(tools);
+    subjectList.appendChild(card);
+    input.addEventListener('change', () => {
+      if (input.checked) subjects.add(subject.id);
+      else subjects.delete(subject.id);
+      syncSubjectActions();
+      saveDraft();
     });
-    const description = el('p', 'ob-hint ob-subject-description', subject.description);
-    description.id = 'ob-subject-' + subject.id;
-    const input = row.querySelector('input')!;
-    input.setAttribute('aria-describedby', description.id);
-    s3.append(row, description);
-    return input;
-  });
-  const keepTools = button('ob-btn ob-primary ob-subject-continue', 'Продолжить');
+  }
+  const withoutTools = 'Продолжить без дополнительных инструментов';
+  const keepTools = button('ob-btn ob-primary ob-subject-continue', withoutTools);
+  const continueLabel = keepTools.querySelector('.ob-label')!;
+  // Длинная подпись задаёт размер кнопки при любом выборе и переносе текста.
+  const labelSizer = el('span', 'ob-subject-button-sizer', withoutTools);
+  labelSizer.setAttribute('aria-hidden', 'true');
+  keepTools.appendChild(labelSizer);
   keepTools.addEventListener('click', next3);
-  const basicTools = button('ob-btn ob-subject-skip', 'Пока достаточно основных инструментов');
-  basicTools.addEventListener('click', () => {
-    subjects.clear();
-    for (const input of subjectRows) setToggleChecked(input, false);
-    syncSubjectActions();
-    next3();
-  });
-  s3.append(el('p', 'ob-hint ob-subject-note', 'Инструменты можно изменить позже в боковой панели «Инструменты».'),
-    keepTools, basicTools);
+  s3.append(stepHeading(2, subjectHeading), subjectPrompt, subjectList, keepTools,
+    el('p', 'ob-hint ob-subject-note', 'Состав инструментов можно изменить позже в боковой панели «Инструменты».'));
   syncSubjectActions();
 
   function syncSubjectActions(): void {
-    keepTools.disabled = subjects.size === 0;
+    continueLabel.textContent = subjects.size ? 'Продолжить' : withoutTools;
   }
 
   // ----- шаг 4 (заполняется при переходе: стартовый проект мог смениться) -----
@@ -584,14 +634,6 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     fitHeight();
   }
 
-  function updateProgress(): void {
-    if (subscriptionLogin) return;
-    const hasSubjectStep = step === 3 || !professionalPreferences();
-    const hasProjectStep = step === 4 || !!opts.project?.();
-    const total = 2 + Number(hasSubjectStep) + Number(hasProjectStep);
-    progress.textContent = `Шаг ${step === 4 && !hasSubjectStep ? 3 : step} из ${total}`;
-  }
-
   function go(next: Step): void {
     if (next === 2 && step === 1) enterStep2();
     if (next === 4) {
@@ -601,7 +643,6 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     }
     step = next;
     root.dataset.step = String(next);
-    updateProgress();
     track.style.transform = next === 1 ? 'translateX(0)' : `translateX(-${100 * (next - 1) / steps.length}%)`;
     for (const n of [1, 2, 3, 4] as const) {
       stepEl(n).toggleAttribute('inert', next !== n);
@@ -693,7 +734,6 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   current = { root, close, step: () => step, go };
   // первый шаг всегда — способы входа; после возврата от провайдера — сразу второй
   root.dataset.step = '1';
-  updateProgress();
   for (const sx of [s2, s3, s4]) {
     sx.setAttribute('inert', '');
     sx.setAttribute('aria-hidden', 'true');
@@ -712,7 +752,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     const focusWin = () => win.focus({ preventScroll: true });
     if (!subscriptionLogin && introEnabled() && win.scrollHeight <= win.clientHeight) {
       // Заставка рассчитана на окно без прокрутки. В низком окне сразу показываем форму.
-      const rest = [closeBtn, sub, providers, msg1, or, skipRow, note, progress];
+      const rest = [closeBtn, sub, providers, msg1, or, skipRow, note];
       for (const e of rest) e.classList.add('ob-rest');
       finishIntro = playIntro({ root, win, logo, title: h1, rest, onReveal: () => {
         finishIntro = undefined;
