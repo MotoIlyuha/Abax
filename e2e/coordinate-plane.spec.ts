@@ -312,6 +312,7 @@ test('настройки, локальные жесты и экспорт пер
   const path = test.info().outputPath(json.suggestedFilename());
   await json.saveAs(path);
   await page.locator('#btn-help').click();
+  await page.locator('#help-menu').getByRole('button', { name: 'Справка' }).click();
   await page.locator('#side-panel .sp-mode').click();
   await page.locator('.ss-menu [data-value="import"]').click();
   const file = page.waitForEvent('filechooser');

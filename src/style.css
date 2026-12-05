@@ -2901,9 +2901,10 @@ body.no-ui-anim :is(.ctx-panel, #settings-popover, #grid-menu, #settings-dialog,
 }
 .popup-menu[hidden] { display: none !important; }
 .menu-list { padding: var(--menu-pad); }
-.menu-list button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+:is(.menu-list button, .menu-list:where(#help-menu) > a) { width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+#help-menu > a { box-sizing: border-box; text-decoration: none; }
 .menu-list button[hidden] { display: none; }
-.menu-list button:hover, .menu-list button:focus-visible { background: var(--accent-soft); outline: none; }
+:is(.menu-list button, .menu-list:where(#help-menu) > a):is(:hover, :focus-visible) { background: var(--accent-soft); outline: none; }
 .menu-list :is(.main-menu-icon, .view-icon) { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--icon-menu); }
 .menu-list :is(.main-menu-icon, .view-icon) svg { width: 18px; height: 18px; }
 .menu-list :is(.main-menu-text, .view-text) { flex: 1; min-width: 0; }
@@ -5050,6 +5051,19 @@ body.hide-export-button .export-group { display: none; }
 }
 #bottombar .zoom-hint { top: auto; bottom: calc(100% + 6px); }
 .help-group { position: relative; }
+#help-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--menu-gap));
+  width: max-content;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - var(--bottombar-bottom) - var(--bottombar-height, 48px) - 16px);
+  box-sizing: border-box;
+  overflow: auto;
+  pointer-events: auto;
+  z-index: 2;
+}
 #tips-panel,
 #analytics-banner {
   position: absolute; right: 0; bottom: calc(100% + 12px); width: min(340px, calc(100vw - 24px));
@@ -5066,7 +5080,8 @@ body.hide-export-button .export-group { display: none; }
   overscroll-behavior: contain;
 }
 #tips-panel[hidden],
-body:has(#startup:not([hidden]), #onboarding, #settings-dialog, #pages-dock.open, #view-menu:not([hidden]), .crop-overlay) #tips-panel {
+#help-menu:not([hidden]) ~ #tips-panel,
+body:has(#startup:not([hidden]), #onboarding, #settings-dialog, #pages-dock.open, #view-menu:not([hidden]), #side-panel:not([hidden]), .crop-overlay) #tips-panel {
   display: none;
 }
 .tips-heading, .tips-navigation, .tips-actions { display: flex; align-items: center; gap: 6px; }

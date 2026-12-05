@@ -54,7 +54,7 @@ test.describe('боковая панель', () => {
     // F1 — «Справка», повторный F1 — закрывает
     await page.keyboard.press('F1');
     await expect(mode).toHaveAttribute('data-value', 'help');
-    await expect(page.locator('#btn-help')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#btn-help')).toHaveAttribute('aria-expanded', 'false');
     await expect(panel.locator('.pv-help')).toBeVisible();
     await page.keyboard.press('F1');
     await expect(panel).toBeHidden();
@@ -62,6 +62,7 @@ test.describe('боковая панель', () => {
 
     // кнопка закрытия и Esc закрывают; фокус — на кнопку ЧУ
     await page.locator('#btn-help').click();
+    await page.locator('#help-menu').getByRole('button', { name: 'Справка' }).click();
     await expect(panel).toBeVisible();
     await close.click();
     await expect(panel).toBeHidden();
@@ -81,6 +82,7 @@ test.describe('боковая панель', () => {
 
       test('закрывается крестиком и касанием подложки без события на холсте', async ({ board, page }) => {
         const help = page.locator('#btn-help');
+        const helpItem = page.locator('#help-menu').getByRole('button', { name: 'Справка' });
         const panel = page.getByRole('dialog', { name: 'Боковая панель' });
         const close = panel.getByRole('button', { name: 'Закрыть панель' });
         await page.locator('#board').evaluate(el => {
@@ -88,6 +90,7 @@ test.describe('боковая панель', () => {
           el.addEventListener('pointerdown', () => { el.dataset.pointerdowns = '1'; });
         });
         await help.tap();
+        await helpItem.tap();
         await expect(panel).toHaveClass(/drawer-right/);
         await expect.poll(async () => {
           const box = (await panel.boundingBox())!;
@@ -99,6 +102,7 @@ test.describe('боковая панель', () => {
         await expect(help).toBeFocused();
 
         await help.tap();
+        await helpItem.tap();
         await page.touchscreen.tap(12, 400);
         await expect(panel).toBeHidden();
         await expect(page.locator('.drawer-backdrop')).toHaveCount(0);

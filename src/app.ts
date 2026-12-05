@@ -16,6 +16,7 @@ import { bindSeriesHold, setStickyTool, stickyTool, supportsSeries } from './sti
 import { setZoomCounter } from './zoom-counter';
 import { initZoomChevron } from './zoom-chevron';
 import { claimMenu, closeMenu, drillMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
+import { publicInfoLink } from './public-info';
 import { attachOverlayScroll } from './overlay-scroll';
 import { openDrawer, type Drawer } from './drawer';
 import { createStackPanel } from './stack-panel';
@@ -3028,19 +3029,77 @@ function performTipAction(action: TipAction): void {
   }
 }
 
-/** Кнопка «Помощь» и F1 открывают и закрывают боковую панель в режиме «Справка» (SPEC_CHAT §5). */
+/** Кнопка открывает меню, F1 открывает и закрывает справку. */
 function wireHelpButton(): void {
   const button = document.getElementById('btn-help') as HTMLButtonElement;
+  const menu = document.getElementById('help-menu')!;
   button.innerHTML = ICONS.help;
-  const sync = () => button.setAttribute('aria-expanded', sidePanelOpen() && sidePanelMode() === 'help' ? 'true' : 'false');
-  onSidePanel(sync);
-  sync();
-  button.addEventListener('click', () => toggleSidePanel('help', button));
+  const close = (instant = false) => {
+    if (menu.hidden || (!instant && !menuShown(menu))) return;
+    button.setAttribute('aria-expanded', 'false');
+    menu.inert = true;
+    closeMenu(menu, instant);
+    releaseMenu('help');
+  };
+  const finish = (instant = false) => {
+    button.focus({ preventScroll: true });
+    close(instant);
+  };
+  const action = (label: string, run: () => void) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.textContent = label;
+    item.addEventListener('click', () => {
+      finish(true);
+      run();
+    });
+    return item;
+  };
+  const help = action('Справка', () => openSidePanel('help', { returnFocus: button }));
+  help.setAttribute('aria-keyshortcuts', 'F1');
+  const contact = document.createElement('a');
+  contact.textContent = 'Контакты';
+  contact.href = 'https://t.me/MotoIlyuha';
+  contact.target = '_blank';
+  contact.rel = 'noopener noreferrer';
+  menu.append(
+    help,
+    action('Советы', () => openAllSettings('tips')),
+    publicInfoLink('privacy', 'Конфиденциальность'),
+    publicInfoLink('terms', 'Условия использования'),
+    contact,
+  );
+  button.addEventListener('click', () => {
+    if (menuShown(menu)) { close(); return; }
+    claimMenu('help', close);
+    menu.inert = false;
+    openMenu(menu, { from: button, reverse: true });
+    button.setAttribute('aria-expanded', 'true');
+  });
+  menu.addEventListener('click', e => {
+    if ((e.target as HTMLElement).closest('a')) finish();
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!menu.contains(e.target as Node) && !button.contains(e.target as Node)) close();
+  });
+  document.addEventListener('focusin', e => {
+    if (!menu.contains(e.target as Node) && e.target !== button) close();
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !menuShown(menu)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+    button.focus({ preventScroll: true });
+  }, { capture: true });
   document.addEventListener('keydown', e => {
     // F1 — и на доске, и в полях ввода; браузер свою справку не открывает
     if (e.code === 'F1' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && state.view === 'board' && !settingsDialogOpen()) {
       e.preventDefault();
-      if (!e.repeat) toggleSidePanel('help', button);
+      if (!e.repeat) {
+        close(true);
+        toggleSidePanel('help', button);
+      }
     }
   });
 }

@@ -712,25 +712,42 @@ test.describe('вёрстка шапки', () => {
     await expect(page.locator('#btn-settings')).toBeHidden();
     const vp = page.viewportSize()!;
     const view = (await page.locator('.view-group').boundingBox())!;
-    const help = (await page.locator('.help-group').boundingBox())!;
+    const helpGroup = (await page.locator('.help-group').boundingBox())!;
     expect(view.y + view.height).toBeGreaterThan(vp.height - 30);
-    expect(help.x).toBeGreaterThan(view.x + view.width);
+    expect(helpGroup.x).toBeGreaterThan(view.x + view.width);
     // экспорт — отдельная плашка справа от импорта
     const imp = (await page.locator('.import-group').boundingBox())!;
     const exp = (await page.locator('.export-group').boundingBox())!;
     expect(exp.x).toBeGreaterThan(imp.x + imp.width);
 
-    // F1 и «Помощь» — боковая панель в режиме «Справка» (SPEC_CHAT §5)
+    // F1 открывает боковую панель в режиме «Справка».
     await page.keyboard.press('F1');
     await expect(page.locator('#side-panel')).toBeVisible();
     await expect(page.locator('#side-panel .sp-mode')).toHaveAttribute('data-value', 'help');
-    await expect(page.locator('#btn-help')).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('#btn-help')).toHaveAttribute('aria-expanded', 'false');
     await page.keyboard.press('F1');
     await expect(page.locator('#side-panel')).toBeHidden();
-    await page.locator('#btn-help').click();
-    await expect(page.locator('#side-panel')).toBeVisible();
+    const help = page.getByRole('button', { name: 'Помощь и советы' });
+    const helpMenu = page.locator('#help-menu');
+    await help.click();
+    await expect(help).toHaveAttribute('aria-expanded', 'true');
+    await expect(helpMenu.locator('button, a')).toHaveText([
+      'Справка', 'Советы', 'Конфиденциальность', 'Условия использования', 'Контакты',
+    ]);
+    await expect(helpMenu.getByRole('link', { name: 'Конфиденциальность' })).toHaveAttribute('href', /\/privacy\/index\.html$/);
+    await expect(helpMenu.getByRole('link', { name: 'Условия использования' })).toHaveAttribute('href', /\/terms\/index\.html$/);
+    await expect(helpMenu.getByRole('link', { name: 'Контакты' })).toHaveAttribute('href', 'https://t.me/MotoIlyuha');
+    await page.keyboard.press('Tab');
+    await expect(helpMenu.getByRole('button', { name: 'Справка' })).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(page.locator('#side-panel')).toBeHidden();
+    await expect(helpMenu).toBeHidden();
+    await expect(help).toBeFocused();
+    await help.click();
+    await helpMenu.getByRole('button', { name: 'Советы' }).click();
+    await expect(page.locator('#sd-title')).toHaveText('Советы');
+    await expect(helpMenu).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#settings-dialog')).toBeHidden();
 
     await page.locator('#btn-home').click();
     await page.locator('#main-menu [data-section="hide"]').click();

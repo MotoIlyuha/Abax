@@ -977,6 +977,7 @@ async function importGraphScene(page: Page, elements: CoordinatePlaneEl[]): Prom
     pages: [{ id: 'graphs', elements, grid: 'none' }],
   };
   await page.locator('#btn-help').click();
+  await page.locator('#help-menu').getByRole('button', { name: 'Справка' }).click();
   await page.locator('#side-panel .sp-mode').click();
   await page.locator('.ss-menu [data-value="import"]').click();
   const file = page.waitForEvent('filechooser');
