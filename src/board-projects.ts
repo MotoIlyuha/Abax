@@ -1304,60 +1304,22 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
         }),
         action('Экспортировать файл', ICONS.export, () => void load(exportProject)),
       );
-      const pages = document.createElement('details');
-      pages.className = 'home-page-actions';
-      const summary = document.createElement('summary');
-      summary.textContent = 'Страницы проекта';
-      pages.append(
-        summary,
-        action(
-          'Добавить страницу',
-          ICONS.plus,
-          () =>
-            void load(async (project) => {
-              if (canAddPageTo(project)) carouselPos.set(meta.id, project.pages.length);
-              await homeAddPage(meta.id, project);
-            }),
-        ),
-      );
-      pages.append(
-        action(
-          'Переименовать страницу',
-          NOTICE_ICONS.rename,
-          () =>
-            void load((project) => {
-              const page = project.pages[pageIndex()];
-              if (!page) return;
-              editPageName(card, project, page);
-            }),
-        ),
-        action(
-          'Удалить страницу',
-          ICONS.trash,
-          () =>
-            void load((project) => {
-              const page = project.pages[pageIndex()];
-              if (page) return homeDeletePage(project.id, page);
-            }),
-        ),
-      );
       const remove = action('Удалить проект', ICONS.trash, () => void deleteProjectHandler(meta.id));
       remove.classList.add('home-remove');
-      panel.append(pages, remove);
+      panel.append(remove);
     }
     host.append(trigger, panel);
     return host;
   }
 
-  function editPageName(card: HTMLElement, project: Project, page: Page, label?: HTMLElement): void {
+  function editPageName(label: HTMLElement, project: Project, page: Page): void {
     const input = document.createElement('input');
     input.type = 'text';
     input.className = 'project-rename';
     input.maxLength = PAGE_NAME_MAX;
     input.value = page.name;
     input.setAttribute('aria-label', 'Название страницы');
-    if (label) label.replaceWith(input);
-    else card.append(input);
+    label.replaceWith(input);
     input.focus();
     input.select();
     let editing = true;
@@ -1365,8 +1327,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       if (!editing) return;
       editing = false;
       const name = input.value.trim();
-      if (label) input.replaceWith(label);
-      else input.remove();
+      input.replaceWith(label);
       if (save && name && name !== page.name) void homeRenamePage(project.id, page.id, name);
     };
     input.addEventListener('blur', () => close(true));
@@ -1640,7 +1601,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       tools.append(add, remove);
       preview.append(tools);
       label.title = 'Двойной клик - переименовать страницу';
-      label.addEventListener('dblclick', () => editPageName(label, project, pages[i], pageName));
+      label.addEventListener('dblclick', () => editPageName(pageName, project, pages[i]));
     }
 
     // пальцем: смахнуть влево или вправо; смахивание — не клик

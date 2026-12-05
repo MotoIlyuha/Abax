@@ -6883,8 +6883,6 @@ body #home .home-tier { display: flex; }
 .home-project-menu .home-action { width: 100%; justify-content: flex-start; min-height: 34px; border: 0; background: transparent; }
 .home-project-menu .home-action:hover { background: var(--hover); }
 .home-project-menu .home-remove { color: var(--danger); }
-.home-page-actions summary { padding: 9px 12px; cursor: pointer; font-size: 13px; color: var(--fg-secondary); }
-.home-page-actions .home-action { padding-left: 22px; }
 .home-empty { display: grid; align-content: center; gap: 7px; min-height: 144px; padding: 20px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; }
 .home-empty h2, .home-empty p { margin: 0; }
 .home-empty h2 { font-size: 18px; }

@@ -25,9 +25,8 @@ async function dragOnto(page: Page, from: Locator, to: Locator): Promise<void> {
   await page.mouse.up();
 }
 
-async function projectAction(card: Locator, name: string, pageAction = false): Promise<void> {
+async function projectAction(card: Locator, name: string): Promise<void> {
   await card.getByRole('button', { name: /^Действия проекта/ }).click();
-  if (pageAction) await card.locator('.home-page-actions summary').click();
   await card.locator('.home-project-menu:popover-open').getByRole('button', { name, exact: true }).click();
 }
 
@@ -616,13 +615,13 @@ test.describe('домашняя страница: проекты', () => {
     const name = card.locator('.carousel-name');
     await expect(name).toHaveText('Страница 1');
     await expect(card.locator('.carousel-dots')).toBeHidden(); // одна страница — без точек
-    await projectAction(card, 'Добавить страницу', true);
+    await card.locator('.carousel-add').click();
     // карусель встаёт на новую страницу
     await expect(card.locator('.carousel-page')).toHaveText('2Страница 2');
     await expect(card.locator('.project-info')).toHaveText('2 страницы · изменён сегодня');
     await expect(card.locator('.carousel-dot')).toHaveCount(2);
 
-    await projectAction(card, 'Переименовать страницу', true);
+    await card.locator('.carousel-page').dblclick();
     const input = card.getByRole('textbox', { name: 'Название страницы' });
     await input.fill('Задачи');
     await input.press('Enter');
@@ -632,7 +631,7 @@ test.describe('домашняя страница: проекты', () => {
     await card.locator('.carousel-prev').click();
     await expect(name).toHaveText('Страница 1');
     const msg = onConfirm(page, true);
-    await projectAction(card, 'Удалить страницу', true);
+    await card.locator('.carousel-del').click();
     expect(await msg).toBe('Удалить страницу «Страница 1»?');
     await expect(name).toHaveText('Задачи');
     await expect(card.locator('.project-info')).toContainText('1 страница');
@@ -651,7 +650,7 @@ test.describe('домашняя страница: проекты', () => {
     const other = page.locator('#home .project-card[aria-label="Проект 1"]');
     // страницы неоткрытого проекта видны с превью
     await expect(other.locator('.carousel-slide canvas')).toHaveCount(1);
-    await projectAction(other, 'Добавить страницу', true);
+    await other.locator('.carousel-add').click();
     await expect(other.locator('.project-info')).toContainText('2 страницы');
     await expect(other.locator('.carousel-name')).toHaveText('Страница 2');
     await other.locator('.project-info').click();

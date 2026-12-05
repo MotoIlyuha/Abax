@@ -9,6 +9,8 @@ test('проекты: сортировка, дублирование, экспо
   const home = page.locator('#home');
   const menu = home.getByRole('button', { name: /^Действия проекта/ });
   await menu.click();
+  await expect(home.locator('.home-project-menu:popover-open')).toBeVisible();
+  await expect(home.getByText('Страницы проекта', { exact: true })).toHaveCount(0);
   await home.getByRole('button', { name: 'Переименовать', exact: true }).click();
   await home.locator('.project-rename').fill('Материалы к уроку');
   await home.locator('.project-rename').press('Enter');
