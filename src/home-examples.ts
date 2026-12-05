@@ -1,5 +1,7 @@
 import { homeExampleBoards } from './home-example-boards';
 import { ICONS } from './icons';
+import { onPlanChange } from './plan';
+import { proBadge, setProBadgeNeeded } from './pro-badge';
 import { imagesLoaded } from './renderer';
 import type { CoordinatePlaneEl, Page, Project } from './types';
 
@@ -18,7 +20,13 @@ function button(name: string, run: () => void): HTMLButtonElement {
   return element;
 }
 
-function openExample(project: Project, copy: CopyProject, render: RenderThumbnail, canCopy: () => boolean): void {
+function openExample(
+  project: Project,
+  copy: CopyProject,
+  render: RenderThumbnail,
+  canCopy: () => boolean,
+  copyNeedsPro: () => boolean,
+): void {
   const dialog = document.createElement('dialog');
   dialog.className = 'home-example-dialog';
   dialog.setAttribute('aria-labelledby', 'home-example-title');
@@ -63,6 +71,11 @@ function openExample(project: Project, copy: CopyProject, render: RenderThumbnai
       });
   });
   create.classList.add('home-copy-example');
+  const badge = proBadge('projects', { className: 'home-limit-pro', needed: copyNeedsPro() });
+  create.append(badge);
+  const updateBadge = () => setProBadgeNeeded(badge, copyNeedsPro());
+  const unsubscribe = onPlanChange(updateBadge);
+  document.addEventListener('doska:projects-changed', updateBadge);
   controls.append(zoomOut, zoomIn);
   if (project.pages.length > 1) {
     const select = document.createElement('select');
@@ -120,7 +133,15 @@ function openExample(project: Project, copy: CopyProject, render: RenderThumbnai
   }
   if (discussion.hasChildNodes()) dialog.append(discussion);
   dialog.append(controls);
-  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener(
+    'close',
+    () => {
+      unsubscribe();
+      document.removeEventListener('doska:projects-changed', updateBadge);
+      dialog.remove();
+    },
+    { once: true },
+  );
   document.body.append(dialog);
   dialog.showModal();
   setZoom(100);
@@ -142,10 +163,11 @@ export function renderHomeExamples(
   copy: CopyProject,
   render: RenderThumbnail,
   canCopy: () => boolean,
+  copyNeedsPro: () => boolean,
 ): void {
   host.className = 'home-examples';
   for (const { project, description } of examples) {
-    const card = button('', () => openExample(project, copy, render, canCopy));
+    const card = button('', () => openExample(project, copy, render, canCopy, copyNeedsPro));
     card.className = 'home-example';
     let cover = covers.get(project.id);
     if (!cover) {

@@ -23,7 +23,9 @@ test('проекты: сортировка, дублирование, экспо
   expect(copy.id).not.toBe(original?.id);
 
   await board.home();
-  await home.getByRole('combobox', { name: 'Сортировка проектов' }).selectOption('name');
+  const sort = home.getByRole('button', { name: 'Сортировка проектов' });
+  await sort.click();
+  await page.getByRole('listbox', { name: 'Сортировка проектов' }).getByRole('option', { name: 'По названию' }).click();
   const list = home.getByRole('button', { name: 'Списком' });
   await list.click();
   await expect(home.locator('.project-name')).toHaveText(['Материалы к уроку', 'Материалы к уроку (копия)']);
@@ -32,7 +34,7 @@ test('проекты: сортировка, дублирование, экспо
   await board.ready();
   await board.home();
   await expect(list).toHaveAttribute('aria-pressed', 'true');
-  await expect(home.getByRole('combobox', { name: 'Сортировка проектов' })).toHaveValue('name');
+  await expect(sort).toHaveAttribute('data-value', 'name');
   await menu.first().click();
   const downloaded = page.waitForEvent('download');
   await home.getByRole('button', { name: 'Экспортировать файл' }).click();
@@ -55,6 +57,8 @@ test('пример хранится отдельно, коэффициент с�
   await math.click();
   const dialog = page.getByRole('dialog', { name: 'Графики и объём' });
   const coefficient = dialog.getByRole('slider', { name: /Коэффициент/ });
+  const copy = dialog.getByRole('button', { name: 'Создать копию' });
+  await expect(copy.getByText('Pro')).toBeHidden();
   await expect(coefficient).toHaveValue('0.5');
   await coefficient.press('End');
   await expect(coefficient).toHaveValue('1.5');
@@ -71,8 +75,11 @@ test('пример хранится отдельно, коэффициент с�
   await dialog.getByRole('button', { name: 'Создать копию' }).click();
   await expect(home).toBeHidden();
   await board.home();
+  const create = home.getByRole('button', { name: 'Новый проект' });
+  await expect(create.getByText('Pro')).toBeVisible();
   await math.click();
-  await dialog.getByRole('button', { name: 'Создать копию' }).click();
+  await expect(copy.getByText('Pro')).toBeVisible();
+  await copy.click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('#plans-dialog')).toBeVisible();
   expect((await board.state()).projects).toHaveLength(initial + 2);
@@ -119,7 +126,7 @@ test('офлайн-каталог остаётся доступным и поз�
     await expect(home).toContainText('Нет подключения');
     await page.evaluate((value) => localStorage.setItem('doska.p.preview-retry', value), source);
     await retry.click();
-    await expect(card.locator('.home-blank-preview')).toBeVisible();
+    await expect(card.locator('.carousel-slide canvas')).toBeVisible();
     await expect(retry).toHaveCount(0);
   } finally {
     await context.setOffline(false);

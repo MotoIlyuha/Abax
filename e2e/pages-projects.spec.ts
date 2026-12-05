@@ -28,7 +28,7 @@ async function dragOnto(page: Page, from: Locator, to: Locator): Promise<void> {
 async function projectAction(card: Locator, name: string, pageAction = false): Promise<void> {
   await card.getByRole('button', { name: /^Действия проекта/ }).click();
   if (pageAction) await card.locator('.home-page-actions summary').click();
-  await card.getByRole('button', { name, exact: true }).click();
+  await card.locator('.home-project-menu:popover-open').getByRole('button', { name, exact: true }).click();
 }
 
 /** Считает слои анимации перехода, появившиеся над холстом (в основном окне или окне демонстрации). */
@@ -650,7 +650,7 @@ test.describe('домашняя страница: проекты', () => {
     await board.home();
     const other = page.locator('#home .project-card[aria-label="Проект 1"]');
     // страницы неоткрытого проекта видны с превью
-    await expect(other.locator('.carousel-slide .home-blank-preview')).toHaveCount(1);
+    await expect(other.locator('.carousel-slide canvas')).toHaveCount(1);
     await projectAction(other, 'Добавить страницу', true);
     await expect(other.locator('.project-info')).toContainText('2 страницы');
     await expect(other.locator('.carousel-name')).toHaveText('Страница 2');
@@ -683,7 +683,7 @@ test.describe('домашняя страница: проекты', () => {
     await expect(card.locator('.carousel-dot').first()).toHaveClass(/active/);
     await expect(card.locator('.carousel-prev')).toBeHidden();
     await expect(card.locator('.carousel-slide').first().locator('canvas')).toHaveCount(1);
-    await expect(card.locator('.carousel-slide').nth(1).locator('.home-blank-preview')).toHaveCount(1);
+    await expect(card.locator('.carousel-slide').nth(1).locator('canvas')).toHaveCount(1);
 
     await card.locator('.carousel-next').click();
     await expect(card.locator('.carousel-name')).toHaveText('Страница 2');
