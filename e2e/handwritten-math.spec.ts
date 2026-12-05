@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Board } from './fixtures';
 import pack from '../src/math/model-pack.json';
+import { graphParameterKey } from '../src/coordinate-plane-parameters';
 
 type Answer = { latex: string | null; delay?: number; error?: boolean };
 
@@ -120,9 +121,8 @@ test('рукописная формула строит график, а ПП п�
   await expect(pencil).toHaveAttribute('aria-pressed', 'true');
   await write();
   expect(await fieldValue()).toBe('x+b');
-  const before = (await pad.boundingBox())!;
   await panel.getByRole('button', { name: 'Ластик' }).click();
-  await page.mouse.click(before.x + 30, before.y + 40);
+  await pad.click({ position: { x: 30, y: 40 } });
   await expect.poll(fieldValue).toBe('');
   await undo.click();
   await expect.poll(fieldValue).toBe('x+b');
@@ -150,7 +150,10 @@ test('рукописная формула строит график, а ПП п�
   const [unchanged, plane] = await board.elements();
   expect(unchanged).toEqual(source);
   expect(plane.graphs).toMatchObject([{ latex: 'y=ax^2' }, { latex: 'bx+3' }]);
-  expect(plane.parameters).toMatchObject({ a: { value: 1 }, b: { value: 1 } });
+  expect(plane.parameters).toMatchObject({
+    [graphParameterKey(plane.graphs[0].id, 'a')]: { value: 1 },
+    [graphParameterKey(plane.graphs[1].id, 'b')]: { value: 1 },
+  });
 });
 
 test('предлагает скачать модель рядом с инструментом и ждёт подтверждения', async ({ page }) => {
