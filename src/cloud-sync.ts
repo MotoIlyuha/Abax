@@ -84,7 +84,7 @@ export interface CloudStorage extends BoardsStorage {
   /** То же, что flush, но и без ожидания паузы перед повтором после сбоя сети (клик по индикатору «офлайн»). */
   flushNow(): Promise<void>;
   /** Статус синхронизации проекта для индикатора в шапке (SPEC_NIGHT5 §2.2). */
-  status(project: Project): SyncStatus;
+  status(project: Project | ProjectMeta): SyncStatus;
   /** Подписка на изменения статусов; возвращает отписку. */
   onStatus(fn: () => void): () => void;
   /** Удалить проект только с устройства: без запроса на сервер и без отложенного удаления (замена заглушки). */
@@ -589,7 +589,7 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
       const id = project.id;
       return syncStatusOf({
         cloud: !!getClient() && !disposed,
-        suppressed: isPristineStarterProject(project, starterId()),
+        suppressed: 'pages' in project ? isPristineStarterProject(project, starterId()) : id === starterId(),
         limit: limited.has(id) || quotaDeferred.has(id),
         busy: pending.has(id) || inflight.has(id) || timers.has(id),
         networkError: netFailed.has(id) && (pending.has(id) || inflight.has(id)),

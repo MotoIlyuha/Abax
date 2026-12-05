@@ -25,6 +25,12 @@ async function dragOnto(page: Page, from: Locator, to: Locator): Promise<void> {
   await page.mouse.up();
 }
 
+async function projectAction(card: Locator, name: string, pageAction = false): Promise<void> {
+  await card.getByRole('button', { name: /^Действия проекта/ }).click();
+  if (pageAction) await card.locator('.home-page-actions summary').click();
+  await card.getByRole('button', { name, exact: true }).click();
+}
+
 /** Считает слои анимации перехода, появившиеся над холстом (в основном окне или окне демонстрации). */
 async function countTransitions(page: Page): Promise<() => Promise<number>> {
   await page.evaluate(() => {
@@ -582,13 +588,13 @@ test.describe('домашняя страница: проекты', () => {
     await expect(page.locator('#home .project-card')).toHaveCount(2);
 
     let msg = onConfirm(page, false);
-    await page.locator('#home .project-card').first().locator('.project-del').click();
+    await projectAction(page.locator('#home .project-card').first(), 'Удалить проект');
     expect(await msg).toBe('Удалить проект «Проект 2» со всеми страницами?');
     await expect(page.locator('#home .project-card')).toHaveCount(2);
 
     // удаление открытого проекта открывает следующий
     msg = onConfirm(page, true);
-    await page.locator('#home .project-card').first().locator('.project-del').click();
+    await projectAction(page.locator('#home .project-card').first(), 'Удалить проект');
     await msg;
     await expect(page.locator('#home .project-name')).toHaveText(['Проект 1']);
     await expect(page.locator('#home')).toBeVisible(); // остаёмся в списке проектов
@@ -596,9 +602,9 @@ test.describe('домашняя страница: проекты', () => {
 
     // удаление последнего создаёт пустой
     msg = onConfirm(page, true);
-    await page.locator('#home .project-del').click();
+    await projectAction(page.locator('#home .project-card'), 'Удалить проект');
     await msg;
-    await expect(page.locator('#home .project-card')).toHaveCount(1);
+    await expect(page.locator('#home .home-empty')).toBeVisible();
     const s = await board.state();
     expect(s.project.pages).toHaveLength(1);
     expect(s.projects).toHaveLength(1);
@@ -610,23 +616,23 @@ test.describe('домашняя страница: проекты', () => {
     const name = card.locator('.carousel-name');
     await expect(name).toHaveText('Страница 1');
     await expect(card.locator('.carousel-dots')).toBeHidden(); // одна страница — без точек
-    await card.locator('.carousel-add').click();
+    await projectAction(card, 'Добавить страницу', true);
     // карусель встаёт на новую страницу
     await expect(card.locator('.carousel-page')).toHaveText('2Страница 2');
     await expect(card.locator('.project-info')).toHaveText('2 страницы · изменён сегодня');
     await expect(card.locator('.carousel-dot')).toHaveCount(2);
 
-    await card.locator('.carousel-page').dblclick();
-    const input = card.locator('.carousel-page input');
+    await projectAction(card, 'Переименовать страницу', true);
+    const input = card.getByRole('textbox', { name: 'Название страницы' });
     await input.fill('Задачи');
     await input.press('Enter');
     await expect(name).toHaveText('Задачи');
-    await expect(page.locator('#home')).toBeVisible(); // двойной клик по странице — не открытие
+    await expect(page.locator('#home')).toBeVisible(); // переименование страницы не открывает проект
 
     await card.locator('.carousel-prev').click();
     await expect(name).toHaveText('Страница 1');
     const msg = onConfirm(page, true);
-    await card.locator('.carousel-del').click();
+    await projectAction(card, 'Удалить страницу', true);
     expect(await msg).toBe('Удалить страницу «Страница 1»?');
     await expect(name).toHaveText('Задачи');
     await expect(card.locator('.project-info')).toContainText('1 страница');
@@ -642,10 +648,10 @@ test.describe('домашняя страница: проекты', () => {
     await board.home();
     await newProject(page);
     await board.home();
-    const other = page.locator('#home .project-card').nth(1);
+    const other = page.locator('#home .project-card[aria-label="Проект 1"]');
     // страницы неоткрытого проекта видны с превью
-    await expect(other.locator('.carousel-slide canvas')).toHaveCount(1);
-    await other.locator('.carousel-add').click();
+    await expect(other.locator('.carousel-slide .home-blank-preview')).toHaveCount(1);
+    await projectAction(other, 'Добавить страницу', true);
     await expect(other.locator('.project-info')).toContainText('2 страницы');
     await expect(other.locator('.carousel-name')).toHaveText('Страница 2');
     await other.locator('.project-info').click();
@@ -667,64 +673,45 @@ test.describe('домашняя страница: проекты', () => {
     expect(s.project.name).toBe('Проект 3');
   });
 
-  test('карусель: превью страниц, стрелки и точки, начинает с текущей страницы', async ({ board, page }) => {
+  test('карусель: обложка первой страницы, стрелки и точки', async ({ board, page }) => {
     await board.rect(400, 300, 500, 400);
     await board.addPage();
     await board.home();
     const card = page.locator('#home .project-card');
     await expect(card.locator('.carousel-slide')).toHaveCount(2);
-    // открыта вторая страница — с неё карусель и начинается
-    await expect(card.locator('.carousel-page')).toHaveText('2Страница 2');
-    await expect(card.locator('.carousel-dot.active')).toHaveCount(1);
-    await expect(card.locator('.carousel-dot').nth(1)).toHaveClass(/active/);
-    await expect(card.locator('.carousel-next')).toBeHidden();
-    // превью первой страницы с прямоугольником отличается от пустой второй
-    const canvases = card.locator('.carousel-slide canvas');
-    await expect(canvases).toHaveCount(2);
-    const shots = await canvases.evaluateAll(cs => cs.map(c => (c as HTMLCanvasElement).toDataURL()));
-    expect(shots[0]).not.toBe(shots[1]);
-
-    await card.locator('.carousel-prev').click();
-    await expect(card.locator('.carousel-name')).toHaveText('Страница 1');
-    await expect(card.locator('.carousel-prev')).toBeHidden();
+    await expect(card.locator('.carousel-page')).toHaveText('1Страница 1');
     await expect(card.locator('.carousel-dot').first()).toHaveClass(/active/);
-    await expect(page.locator('#home')).toBeVisible(); // стрелка — не открытие
-    await card.locator('.carousel-dot').nth(1).click();
+    await expect(card.locator('.carousel-prev')).toBeHidden();
+    await expect(card.locator('.carousel-slide').first().locator('canvas')).toHaveCount(1);
+    await expect(card.locator('.carousel-slide').nth(1).locator('.home-blank-preview')).toHaveCount(1);
+
+    await card.locator('.carousel-next').click();
     await expect(card.locator('.carousel-name')).toHaveText('Страница 2');
+    await expect(card.locator('.carousel-next')).toBeHidden();
+    await expect(page.locator('#home')).toBeVisible();
     await card.locator('.carousel-dot').first().click();
     await expect(card.locator('.carousel-name')).toHaveText('Страница 1');
-    await expect(page.locator('#home')).toBeVisible();
-
     await card.locator('.project-preview').click();
     await expect(page.locator('#home')).toBeHidden();
     await expect(page.locator('#page-name')).toHaveValue('Страница 1');
   });
 
-  test('карусель начинает с последней открытой страницы, и после перезапуска', async ({ board, page }) => {
+  test('карусель возвращается к обложке после выхода с домашней', async ({ board, page }) => {
     await board.addPage();
     await board.addPage();
-    await page.locator('#pages-list .page-item').nth(1).click();
+    await board.home();
+    const card = page.locator('#home .project-card');
+    await expect(card.locator('.carousel-name')).toHaveText('Страница 1');
+    await card.locator('.carousel-next').click();
+    await expect(card.locator('.carousel-name')).toHaveText('Страница 2');
+    await card.locator('.project-preview').click();
     await expect(page.locator('#page-name')).toHaveValue('Страница 2');
     await board.home();
-    await newProject(page);
-    await board.home();
-    const other = page.locator('#home .project-card', { hasText: 'Проект 1' });
-    await expect(other.locator('.carousel-name')).toHaveText('Страница 2');
-
-    // пролистали, но не открыли — после перезапуска снова с открытой
-    await other.locator('.carousel-next').click();
-    await expect(other.locator('.carousel-name')).toHaveText('Страница 3');
+    await expect(card.locator('.carousel-name')).toHaveText('Страница 1');
     await page.reload();
     await board.ready();
     await board.home();
-    await expect(other.locator('.carousel-name')).toHaveText('Страница 2');
-
-    // открыли третью — теперь карусель с неё
-    await other.locator('.carousel-next').click();
-    await other.locator('.project-preview').click();
-    await expect(page.locator('#page-name')).toHaveValue('Страница 3');
-    await board.home();
-    await expect(other.locator('.carousel-name')).toHaveText('Страница 3');
+    await expect(card.locator('.carousel-name')).toHaveText('Страница 1');
   });
 
   test('вид списком: колонки, открытие, переименование; вид запоминается', async ({ board, page }) => {
@@ -740,10 +727,10 @@ test.describe('домашняя страница: проекты', () => {
     await expect(list).toHaveAttribute('aria-pressed', 'true');
     await expect(grid).toHaveAttribute('aria-pressed', 'false');
     await expect(home.locator('.home-grid')).toHaveCount(0);
-    await expect(home.locator('.home-list-head span')).toHaveText(['', 'Название', 'Страниц', 'Открыт', '']);
+    await expect(home.locator('.home-list-head span')).toHaveText(['', 'Название', 'Страниц', 'Изменён', '']);
     const rows = home.locator('.project-row');
     await expect(rows.locator('.project-name')).toHaveText(['Проект 2', 'Проект 1']);
-    await expect(rows.locator('.project-info')).toHaveText(['Изменён сегодня', 'Изменён сегодня']);
+    await expect(rows.locator('.project-info')).toHaveText(['1 страница · изменён сегодня', '2 страницы · изменён сегодня']);
     await expect(rows.locator('.project-pages')).toHaveText(['1', '2']);
     await expect(rows.locator('.project-opened')).toHaveText(['Сегодня', 'Сегодня']);
     await expect(rows.first()).toHaveClass(/current/);
@@ -762,19 +749,19 @@ test.describe('домашняя страница: проекты', () => {
     expect((await board.state()).project.name).toBe('Геометрия');
     await expect(page.locator('#page-name')).toHaveValue('Страница 2');
 
-    // вид запоминается; проект, который на этом устройстве не открывали, — без даты
+    // вид запоминается, а дата изменения доступна без истории открытий
     await board.home();
     await page.evaluate(() => localStorage.removeItem('doska.opened'));
     await page.reload();
     await board.ready();
     await board.home();
     await expect(home.locator('.home-list')).toBeVisible();
-    await expect(home.locator('.project-row', { hasText: 'Проект 2' }).locator('.project-opened')).toHaveText('-');
+    await expect(home.locator('.project-row', { hasText: 'Проект 2' }).locator('.project-opened')).toHaveText('Сегодня');
     await expect(home.locator('.project-row', { hasText: 'Геометрия' }).locator('.project-opened')).toHaveText('Сегодня');
 
     // удаление из списка
     const msg = onConfirm(page, true);
-    await home.locator('.project-row', { hasText: 'Проект 2' }).locator('.project-del').click();
+    await projectAction(home.locator('.project-row', { hasText: 'Проект 2' }), 'Удалить проект');
     await msg;
     await expect(rows.locator('.project-name')).toHaveText(['Геометрия']);
 
@@ -902,18 +889,15 @@ test.describe('домашняя страница: проекты', () => {
     await expect(home.locator('.project-name')).toHaveText(['Проект 2', 'Проект 1']);
 
     // закрепляем неоткрытый проект: он уходит наверх, в «Избранное»
-    const pin = home.locator('.project-card').nth(1).locator('.project-pin');
-    await expect(pin).toHaveAttribute('aria-pressed', 'false');
-    await pin.click();
+    await projectAction(home.locator('.project-card').nth(1), 'В избранное');
     await expect(home.locator('.home-section-title')).toHaveText(['Избранное', 'Остальные проекты']);
     const fav = home.locator('.home-section').first();
     await expect(fav.locator('.project-name')).toHaveText(['Проект 1']);
-    await expect(fav.locator('.project-pin')).toHaveAttribute('aria-pressed', 'true');
     await expect(fav.locator('.new-project')).toHaveCount(0);
     await expect(home.locator('.home-section').nth(1).locator('.project-name')).toHaveText(['Проект 2']);
 
     // и открытый тоже
-    await home.locator('.home-section').nth(1).locator('.project-pin').click();
+    await projectAction(home.locator('.home-section').nth(1).locator('.project-card'), 'В избранное');
     await expect(fav.locator('.project-name')).toHaveText(['Проект 2', 'Проект 1']);
     await expect(home.locator('.home-section')).toHaveCount(1); // пустой раздел «Остальные» не показываем
     await expect(home.locator('.new-project')).toBeVisible();
@@ -925,9 +909,9 @@ test.describe('домашняя страница: проекты', () => {
     await expect(home.locator('.home-section').first().locator('.project-name')).toHaveText(['Проект 2', 'Проект 1']);
 
     // открепляем
-    await home.locator('.project-card', { hasText: 'Проект 1' }).locator('.project-pin').click();
+    await projectAction(home.locator('.project-card', { hasText: 'Проект 1' }), 'Убрать из избранного');
     await expect(home.locator('.home-section').first().locator('.project-name')).toHaveText(['Проект 2']);
-    await home.locator('.project-card', { hasText: 'Проект 2' }).locator('.project-pin').click();
+    await projectAction(home.locator('.project-card', { hasText: 'Проект 2' }), 'Убрать из избранного');
     await expect(home.locator('.home-section-title')).toHaveCount(0);
     await expect(home.locator('.project-card')).toHaveCount(2);
   });

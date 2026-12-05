@@ -39,9 +39,12 @@ import { stopFollowByUser } from './follow';
 import { fillPageAvatars, initCollabPresence } from './collab-presence';
 import { closePresent, openPresent, presentOpen } from './present';
 import { renderProfileSettings } from './profile-settings';
-import { cursorSvg } from './cursors';
-import { authErrorText, type AuthOutcome } from './auth';
-import { myCursorId, onProfileChange, profileName } from './profile';
+import { authErrorText, logout, type AuthOutcome } from './auth';
+import { myAvatar, myCursorId, onProfileChange, profileName } from './profile';
+import { onAccountChange, signedIn } from './profile-sync';
+import { createUserAvatar } from './avatar';
+import { closeAvatarMenu, openAvatarMenu, type AvatarMenuEntry } from './avatar-menu';
+import { PLAN_TITLES } from './billing';
 import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, visibleToolbar } from './toolbar';
 import { mountProfessionalTools } from './pro-tools-panel';
 import { onProfessionalPreferencesChange } from './pro-tools-preferences';
@@ -358,21 +361,26 @@ function openSettings(): void {
   pop.style.maxHeight = `calc(100dvh - ${top + 8}px)`;
 }
 
-/** Кнопка профиля в шапке домашнего экрана: мини-курсор и имя; открывает раздел «Профиль». */
 function profileButton(): HTMLButtonElement {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = 'home-profile';
+  const loggedIn = signedIn();
+  const name = profileName() || (loggedIn ? 'Профиль' : 'Гость');
+  const face = { name, avatar: myAvatar(), cursorId: myCursorId(), bg: 'var(--accent-soft)', fg: 'var(--fg)', status: 'online' as const, title: 'Меню профиля' };
+  const b = createUserAvatar(face, 'home-avatar');
   b.classList.toggle('has-invites', incomingInvites().length > 0);
-  b.title = 'Профиль: имя, курсор и вход';
-  const icon = document.createElement('span');
-  icon.className = 'home-profile-cursor';
-  icon.innerHTML = cursorSvg(myCursorId(), { size: 19 });
-  const name = document.createElement('span');
-  name.className = 'home-profile-name';
-  name.textContent = profileName() || 'Профиль';
-  b.append(icon, name);
-  b.addEventListener('click', () => openAllSettings('profile'));
+  b.setAttribute('aria-expanded', 'false');
+  b.addEventListener('click', () => {
+    if (b.getAttribute('aria-expanded') === 'true') { closeAvatarMenu(); return; }
+    const entries: AvatarMenuEntry[] = [
+      { kind: 'action', id: 'profile', label: loggedIn ? 'Профиль' : 'Войти в аккаунт', icon: ICONS.settings, run: () => openAllSettings('profile') },
+      { kind: 'action', id: 'settings', label: 'Настройки', icon: ICONS.settings, run: () => openAllSettings() },
+      { kind: 'action', id: 'plans', label: 'Подписка и тарифы', icon: ICONS.crown, run: () => requestUpgrade() },
+      { kind: 'action', id: 'tutor', label: 'Abax Tutor', icon: ICONS.bookOpen, run: openTutor },
+      { kind: 'action', id: 'download', label: 'Скачать приложение', icon: ICONS.export, run: () => window.open(RELEASES_URL, '_blank', 'noopener,noreferrer') },
+    ];
+    if (loggedIn) entries.push({ kind: 'sep' }, { kind: 'action', id: 'logout', label: 'Выйти из аккаунта', icon: ICONS.homeBack, run: () => void logout().catch(() => showToast(authErrorText('network'))) });
+    openAvatarMenu({ anchor: b, face, name, sub: loggedIn ? PLAN_TITLES[userPlan()] : 'Гостевой режим', entries, onClose: () => b.setAttribute('aria-expanded', 'false') });
+    b.setAttribute('aria-expanded', 'true');
+  });
   return b;
 }
 
@@ -1530,13 +1538,19 @@ function thumbFrame(content: AABB | null, view: AABB | null): AABB | null {
 }
 
 /** Мини-превью страницы: вписывает содержимое (и область view) в карточку; возвращает камеру превью и рамку содержимого. */
-function renderPageThumb(page: Page, cv: HTMLCanvasElement, view: AABB | null = null): { cam: Camera; content: AABB | null } {
-  cv.width = THUMB_W * 2;
-  cv.height = THUMB_H * 2;
+function renderPageThumb(page: Page, cv: HTMLCanvasElement, view: AABB | null = null, size = 1, cover = false): { cam: Camera; content: AABB | null } {
+  cv.width = THUMB_W * 2 * size;
+  cv.height = THUMB_H * 2 * size;
   const content = page.elements.length > 0 ? contentBBox(page.elements) : null;
-  const cam = thumbCamera(thumbFrame(content, view));
+  const frame = thumbFrame(content, view);
+  const isolated = cover && page.elements.length === 1 && page.elements[0].type === 'math';
+  const padding = isolated && frame ? Math.max(50, (frame.x1 - frame.x0) * 0.35) : 0;
+  const cam = thumbCamera(frame && padding ? {
+    x0: frame.x0 - padding, y0: frame.y0 - padding,
+    x1: frame.x1 + padding, y1: frame.y1 + padding,
+  } : frame);
   const c = cv.getContext('2d');
-  if (c) renderScene(c, page.elements, cam, THUMB_W, THUMB_H, 2, page.grid === 'coord' ? 'none' : page.grid, undefined, false, page.backgroundColor);
+  if (c) renderScene(c, page.elements, { ...cam, zoom: cam.zoom * size }, THUMB_W * size, THUMB_H * size, 2, !cover && page.grid === 'coord' ? 'none' : page.grid, undefined, false, page.backgroundColor, page.coordLabels);
   return { cam, content };
 }
 
@@ -2040,10 +2054,11 @@ function startPageRename(card: PageCard, pageId: string): void {
 
 const boardProjects = createBoardProjects({
   profileButton,
+  openTutor,
   fitContent,
   saveCamera,
   restoreCamera,
-  renderPageThumb,
+  renderPageThumb: (page, canvas, quality) => renderPageThumb(page, canvas, null, quality === 'detail' ? 4 : 2, true),
   renderPages,
   refresh,
 });
@@ -2623,6 +2638,11 @@ function openTutorOffer(): void {
   dialog.showModal();
 }
 
+function openTutor(): void {
+  if (userPlan() === 'tutor') location.assign(appHref('tutor'));
+  else openTutorOffer();
+}
+
 function wireTopbar(): void {
   // подсказки шапки из index.html: на macOS — Cmd вместо Ctrl
   for (const b of document.querySelectorAll<HTMLElement>('#topbar [title], #bottombar [title]')) b.title = macKeys(b.title);
@@ -2764,10 +2784,7 @@ function wireTopbar(): void {
     if (!action) return;
     setMenuOpen(false);
     if (action === 'home') void (async () => { finishLocalPlanePlayback(); await saveNow(); setView('home'); })();
-    if (action === 'tutor') {
-      if (userPlan() === 'tutor') location.assign(appHref('tutor'));
-      else openTutorOffer();
-    }
+    if (action === 'tutor') openTutor();
     if (action === 'import') void importDocument();
     if (action === 'image') void insertImage();
     if (action === 'png') void exportPng();
@@ -3698,6 +3715,7 @@ export function initApp(c: HTMLCanvasElement): void {
   // кнопка «Выделение» показывает персональный курсор: сменился курсор (или право на него) — перестроить панель
   // кнопка профиля на домашнем экране показывает имя и курсор
   onProfileChange(() => { if (state.view === 'home') renderHome(); });
+  onAccountChange(() => { if (state.view === 'home') renderHome(); });
   let shownCursor = myCursorId();
   onProfileChange(() => {
     if (myCursorId() === shownCursor) return;

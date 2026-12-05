@@ -64,6 +64,30 @@ function tierTitle(plan: PlanTier): string {
   return `${b?.trial && b.plan === plan ? 'Пробный период' : 'Тариф'} ${PLAN_TITLES[plan]}${until} - подписка`;
 }
 
+function createTierControl() {
+  const wrap = el('div', 'tier-wrap');
+  const btn = el('button', 'tier-btn');
+  btn.type = 'button';
+  const icon = el('span', 'tier-icon');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = ICONS.crown;
+  const label = el('span', 'tier-label');
+  btn.append(icon, label);
+  btn.addEventListener('click', () => requestUpgrade());
+  wrap.append(btn);
+  return { wrap, btn, icon, label };
+}
+
+export function createHomeTierButton(): HTMLElement {
+  const plan = userPlan();
+  const { wrap, btn, label } = createTierControl();
+  wrap.classList.add('home-tier');
+  wrap.dataset.plan = plan;
+  btn.title = tierTitle(plan);
+  label.textContent = PLAN_TITLES[plan];
+  return wrap;
+}
+
 function paintStatic(plan: PlanTier): void {
   if (!ui) return;
   ui.shown = plan;
@@ -79,29 +103,21 @@ export function mountTierButton(): void {
   if (ui) return;
   const side = document.querySelector<HTMLElement>('#topbar .topbar-left');
   if (!side) return;
-  const wrap = el('div', 'tier-wrap');
+  const { wrap, btn, icon, label } = createTierControl();
   wrap.id = 'tier-chip';
-  const btn = el('button', 'tier-btn');
   btn.id = 'btn-tier';
-  btn.type = 'button';
   btn.dataset.tipSide = 'bottom';
-  const icon = el('span', 'tier-icon');
-  icon.setAttribute('aria-hidden', 'true');
-  icon.innerHTML = ICONS.crown; // константа значка
-  const label = el('span', 'tier-label');
-  btn.append(icon, label);
   const hide = el('button', 'tier-hide');
   hide.type = 'button';
   hide.title = 'Скрыть';
   hide.setAttribute('aria-label', 'Скрыть тариф из шапки');
   hide.innerHTML = CLOSE_ICON; // константа значка
-  wrap.append(btn, hide);
+  wrap.append(hide);
   // row-reverse: последний в разметке — левее всех в правой части шапки
   side.appendChild(wrap);
   ui = { wrap, btn, label, icon, shown: userPlan() };
   paintStatic(userPlan());
   document.body.classList.toggle('hide-tier-button', tierHidden());
-  btn.addEventListener('click', () => requestUpgrade(null));
   hide.addEventListener('click', e => { e.stopPropagation(); setTierHidden(true); });
   onBillingChange(() => { if (ui && !playing) ui.btn.title = tierTitle(ui.shown); });
 

@@ -1,4 +1,4 @@
-import type { Camera, Element, GridMode, Page, Project, ProjectMeta } from './types';
+import type { Camera, Page, Project, ProjectMeta } from './types';
 import { finishLocalPlanePlayback } from './coordinate-plane-playback';
 import {
   state,
@@ -27,14 +27,26 @@ import { createIconButton, paintIcon } from './icon-button';
 import { capitalize, dayLabel, pagesLabel } from './format';
 import { canCreateProject, isOverProjectLimit, PLAN_LIMITS } from './limits';
 import { limitsEnforced, userPlan } from './plan';
-import { proBadge, requestUpgrade } from './pro-badge';
+import { requestUpgrade } from './pro-badge';
+import { createHomeTierButton } from './tier-button';
+import { publicInfoLink } from './public-info';
+import { RELEASES_URL } from './desktop-app';
+import { REPO_URL } from './updates';
+import { renderHomeExamples } from './home-examples';
 import { openProjectDialog, type FirstProjectStep, type ProjectFormValues } from './project-dialog';
 import { PAGE_NAME_MAX, PROJECT_NAME_MAX, defaultProjectName, planNote } from './project-names';
 import { pushNotice } from './notify-center';
 import { CONFLICT_DRAFT_TEXT, CONFLICT_TEXT, cloudStorage, openFresh, type ConflictResolution } from './cloud-sync';
-import { STARTER_PROJECT_NAME, clearStarter, isPristineStarterProject, markStarter, starterId } from './sync-state';
+import {
+  STARTER_PROJECT_NAME,
+  SYNC_STATUS_TEXT,
+  clearStarter,
+  isPristineStarterProject,
+  markStarter,
+  starterId,
+} from './sync-state';
 import { incomingInvitesSection, refreshIncomingInvites } from './incoming-invites';
-import { ICONS } from './icons';
+import { ICONS, MORE_ICON, NOTICE_ICONS, UPLOAD_ICON } from './icons';
 import { closeIconPicker } from './icon-picker';
 
 export interface QuotaCard {
@@ -50,16 +62,18 @@ export interface QuotaCard {
 
 interface BoardProjectHooks {
   profileButton: () => HTMLButtonElement;
+  openTutor: () => void;
   fitContent: () => void;
   saveCamera: () => void;
   restoreCamera: () => boolean;
-  renderPageThumb: (page: Page, canvas: HTMLCanvasElement) => { cam: Camera; content: AABB | null };
+  renderPageThumb: (page: Page, canvas: HTMLCanvasElement, quality?: 'detail') => { cam: Camera; content: AABB | null };
   renderPages: () => void;
   refresh: () => void;
 }
 
 export function createBoardProjects(hooks: BoardProjectHooks) {
-  const { profileButton, fitContent, saveCamera, restoreCamera, renderPageThumb, renderPages, refresh } = hooks;
+  const { profileButton, openTutor, fitContent, saveCamera, restoreCamera, renderPageThumb, renderPages, refresh } =
+    hooks;
 
   // ----- Сохранение -----
 
@@ -95,6 +109,12 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   function wireProjectPersistence(): void {
     // уход в фон (свернули окно, на планшете — кнопка «Домой» или «Назад»): сохраняем сразу,
     // не дожидаясь таймера — система может выгрузить приложение раньше
+    const updateConnection = () => {
+      if (state.view === 'home') renderHome();
+    };
+    window.addEventListener('online', updateConnection);
+    window.addEventListener('offline', updateConnection);
+    cloudStorage()?.onStatus(scheduleHomeSync);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         saveCamera();
@@ -129,24 +149,69 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       showToast('Это не файл проекта Abax');
       return;
     }
-    if (limitsEnforced() && !canCreateProject(userPlan(), state.projects.length)) {
-      requestUpgrade('projects');
-      return;
+    const project = await createProjectCopy(parsed);
+    if (project) showToast(`Проект «${project.name}» открыт`);
+  }
+
+  function projectLimitReached(): boolean {
+    return limitsEnforced() && !canCreateProject(userPlan(), state.projects.length);
+  }
+
+  const CLEARED_CATALOG_KEY = 'doska.clearedCatalogStarter';
+
+  function clearedCatalogStarter(): Project | null {
+    const project = state.project;
+    try {
+      return localStorage.getItem(CLEARED_CATALOG_KEY) === project.id && isPristineStarterProject(project, starterId())
+        ? project
+        : null;
+    } catch {
+      return null;
     }
-    finishLocalPlanePlayback();
-    await saveNow();
-    saveCamera();
-    rememberOpenProject();
-    const now = Date.now();
-    const { permissions: _p, pinned: _pin, ...rest } = parsed;
-    const p: Project = { ...rest, id: uid(), createdAt: now, updatedAt: now, ownerPlan: userPlan() };
-    await storage.save(p);
-    state.projects = [projectMeta(p), ...state.projects];
-    openProject(p);
-    if (!state.linkMode) localStorage.setItem('doska.last', JSON.stringify({ pid: p.id, pageId: realPageId() }));
-    refresh();
-    fitContent();
-    showToast(`Проект «${p.name}» открыт`);
+  }
+
+  async function removeClearedStarter(project: Project): Promise<void> {
+    const starter = clearedCatalogStarter();
+    if (!starter || starter.id === project.id) return;
+    const cloud = cloudStorage();
+    await (cloud ? cloud.removeLocal(starter.id) : storage.remove(starter.id));
+    clearStarter(starter.id);
+    state.projects = state.projects.filter((meta) => meta.id !== starter.id);
+  }
+
+  let copying = false;
+  async function createProjectCopy(source: Project, name = source.name): Promise<Project | null> {
+    if (copying) return null;
+    if (projectLimitReached()) {
+      requestUpgrade('projects');
+      return null;
+    }
+    copying = true;
+    try {
+      finishLocalPlanePlayback();
+      await saveNow();
+      if (projectLimitReached()) {
+        requestUpgrade('projects');
+        return null;
+      }
+      saveCamera();
+      rememberOpenProject();
+      const now = Date.now();
+      const { permissions: _permissions, pinned: _pinned, ...data } = structuredClone(source);
+      const project: Project = { ...data, id: uid(), name, createdAt: now, updatedAt: now, ownerPlan: userPlan() };
+      await storage.save(project);
+      await removeClearedStarter(project).catch(() => undefined);
+      state.projects = [projectMeta(project), ...state.projects];
+      openProject(project);
+      refresh();
+      fitContent();
+      return project;
+    } catch {
+      showToast('Не удалось сохранить копию проекта');
+      return null;
+    } finally {
+      copying = false;
+    }
   }
 
   /** Выбор файла проекта (.json) — строка «Файл проекта» режима «Импорт». */
@@ -169,7 +234,10 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       return;
     }
     await saveNow();
-    const project = state.project;
+    exportProject(state.project);
+  }
+
+  function exportProject(project: Project): void {
     const url = URL.createObjectURL(new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -190,7 +258,11 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   const homeProjects = new Map<string, { at: number; project: Project | null }>();
   const homeLoading = new Set<string>();
   /** Превью страниц на домашней: холсты переживают перестройку списка, перерисовываются по изменению. */
-  const homeThumbs = new Map<string, { cv: HTMLCanvasElement; shot: { elements: Element[]; grid: GridMode } | null }>();
+  type HomeThumb = {
+    cv: HTMLCanvasElement;
+    shot: Pick<Page, 'elements' | 'grid' | 'backgroundColor' | 'coordLabels'> | null;
+  };
+  const homeThumbs = new Map<string, Map<string, HomeThumb>>();
 
   /** Проект для карточки на домашней: открытый — из состояния, остальные — из кэша (null — ещё грузится). */
   function homeProject(meta: ProjectMeta): Project | null {
@@ -204,22 +276,46 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     return !!cached && cached.at === meta.updatedAt && !cached.project;
   }
 
-  /** Догружает проекты, превью которых ещё нет, и перестраивает список. */
-  function loadHomeProjects(): void {
-    const missing = state.projects.filter(
-      (m) => m.id !== state.project.id && !homeLoading.has(m.id) && homeProjects.get(m.id)?.at !== m.updatedAt,
-    );
-    if (missing.length === 0) return;
-    for (const m of missing) homeLoading.add(m.id);
-    void Promise.all(
-      missing.map(async (m) => {
-        const project = await storage.load(m.id).catch(() => null);
-        homeProjects.set(m.id, { at: m.updatedAt, project });
-        homeLoading.delete(m.id);
-      }),
-    ).then(() => {
-      if (state.view === 'home') renderHome();
-    });
+  /** Загружает только проекты рядом с видимой частью каталога. */
+  function loadHomeProject(meta: ProjectMeta, retry = false): void {
+    if (homeLoading.has(meta.id) || (!retry && homeProjects.get(meta.id)?.at === meta.updatedAt)) return;
+    homeLoading.add(meta.id);
+    void storage
+      .load(meta.id)
+      .catch(() => null)
+      .then((project) => {
+        homeLoading.delete(meta.id);
+        if (state.projects.find((item) => item.id === meta.id)?.updatedAt !== meta.updatedAt) {
+          const current = state.projects.find((item) => item.id === meta.id);
+          if (current && state.view === 'home') loadHomeProject(current);
+          return;
+        }
+        homeProjects.set(meta.id, { at: meta.updatedAt, project });
+        if (state.view !== 'home') return;
+        const card = [...document.querySelectorAll<HTMLElement>('#home .home-grid .project-card')].find(
+          (node) => node.dataset.project === meta.id,
+        );
+        if (card && (retry || (!card.contains(document.activeElement) && !card.querySelector(':popover-open')))) {
+          const keepFocus = card.contains(document.activeElement);
+          const replacement = projectCard(meta);
+          card.replaceWith(replacement);
+          if (keepFocus) replacement.focus({ preventScroll: true });
+          scheduleHomeSync();
+        } else if (card) {
+          card.addEventListener(
+            'focusout',
+            () => {
+              requestAnimationFrame(() => {
+                if (card.isConnected && !card.contains(document.activeElement)) {
+                  card.replaceWith(projectCard(meta));
+                  scheduleHomeSync();
+                }
+              });
+            },
+            { once: true },
+          );
+        }
+      });
   }
 
   /** Уходим из открытого проекта: его текущий вид — превью на домашней без повторной загрузки. */
@@ -255,6 +351,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     // свой проект с учётом облака: на сервере версия могла стать новее (правки с другого устройства или учеников в комнате)
     const p = state.project.id === projectId ? state.project : await openFresh(projectId);
     if (p) await openProjectHandler(p, pageId);
+    else showToast('Не удалось открыть проект');
   }
 
   /**
@@ -456,6 +553,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     const p: Project = { ...blank, pages: [{ ...blank.pages[0], name: v.page }], ownerPlan: userPlan() };
     if (v.icon) p.icon = v.icon;
     await storage.save(p);
+    await removeClearedStarter(p).catch(() => undefined);
     state.projects = [projectMeta(p), ...state.projects];
     openProject(p);
     refresh();
@@ -500,6 +598,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       if (!p) {
         p = blankProject(STARTER_PROJECT_NAME);
         markStarter(p.id);
+        if (state.projects.length === 0) localStorage.setItem(CLEARED_CATALOG_KEY, p.id);
         await storage.save(p);
         state.projects = [projectMeta(p), ...state.projects];
       }
@@ -576,12 +675,8 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     renderHome();
   }
 
-  async function homeAddPage(projectId: string): Promise<void> {
-    const target =
-      state.project.id === projectId
-        ? state.project
-        : homeProject(state.projects.find((m) => m.id === projectId) ?? ({ id: '', updatedAt: 0 } as ProjectMeta));
-    if (target && !canAddPageTo(target)) {
+  async function homeAddPage(projectId: string, target: Project): Promise<void> {
+    if (!canAddPageTo(target)) {
       showToast(PAGE_LIMIT_TEXT);
       return;
     }
@@ -590,27 +685,23 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       addPage();
       await saveNow();
     } else {
-      await editClosedProject(projectId, (p) => ({
-        ...p,
-        pages: [...p.pages, blankPage(`Страница ${p.pages.length + 1}`)],
-      }));
+      await editClosedProject(projectId, (p) =>
+        canAddPageTo(p) ? { ...p, pages: [...p.pages, blankPage('Страница ' + (p.pages.length + 1))] } : p,
+      );
     }
     renderHome();
   }
 
-  async function homeDeletePage(projectId: string, pageId: string): Promise<void> {
+  async function homeDeletePage(projectId: string, page: Page): Promise<void> {
+    if (!confirm('Удалить страницу «' + page.name + '»?')) return;
+    const pageId = page.id;
     if (state.project.id === projectId) {
-      const page = state.project.pages.find((p) => p.id === pageId);
-      if (!page || !confirm(`Удалить страницу «${page.name}»?`)) return;
       await saveNow();
       deletePage(pageId);
       await saveNow();
       renderHome();
       return;
     }
-    const meta = state.projects.find((m) => m.id === projectId);
-    const page = meta && homeProject(meta)?.pages.find((p) => p.id === pageId);
-    if (!page || !confirm(`Удалить страницу «${page.name}»?`)) return;
     await editClosedProject(projectId, (p) => {
       const pages = p.pages.filter((pg) => pg.id !== pageId);
       return { ...p, pages: pages.length > 0 ? pages : [blankPage('Страница 1')] };
@@ -733,7 +824,68 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       /* вид не запомнится */
     }
     renderHome();
+    document.querySelector<HTMLElement>('#home .home-view[aria-pressed=true]')?.focus({ preventScroll: true });
   }
+
+  const homeSorts = ['updated', 'opened', 'name'] as const;
+  type HomeSort = (typeof homeSorts)[number];
+  let sort: HomeSort = 'updated';
+  try {
+    const saved = localStorage.getItem('doska.homeSort');
+    sort = homeSorts.find((option) => option === saved) ?? sort;
+  } catch {
+    /* сохранение настроек может быть недоступно */
+  }
+  let query = '';
+  let examplesExpanded = false;
+
+  function sortedProjects(): ProjectMeta[] {
+    const compareName = new Intl.Collator('ru', { numeric: true }).compare;
+    const starter = clearedCatalogStarter();
+    return state.projects
+      .filter((meta) => meta.id !== starter?.id)
+      .sort((a, b) => {
+        if (sort === 'name') return compareName(a.name, b.name);
+        const order = sort === 'opened' ? (openedMap()[b.id]?.at ?? 0) - (openedMap()[a.id]?.at ?? 0) : 0;
+        return order || b.updatedAt - a.updatedAt || compareName(a.name, b.name);
+      });
+  }
+
+  function updateHomeSync(): void {
+    if (state.view !== 'home') return;
+    const cloud = cloudStorage();
+    const home = document.getElementById('home');
+    if (!cloud || !home) return;
+    const metas = new Map(state.projects.map((meta) => [meta.id, meta]));
+    let canRetry = false;
+    for (const card of home.querySelectorAll<HTMLElement>('.project-card[data-project]')) {
+      const meta = metas.get(card.dataset.project ?? '');
+      const badge = card.querySelector<HTMLElement>('.home-sync-status');
+      if (!meta || !badge) continue;
+      const status = cloud.status(homeProject(meta) ?? meta);
+      if (status === 'offline') canRetry = true;
+      badge.hidden = status === 'hidden' || status === 'synced';
+      badge.textContent = status === 'hidden' || status === 'synced' ? '' : SYNC_STATUS_TEXT[status];
+    }
+    const retry = home.querySelector<HTMLButtonElement>('.home-sync-retry');
+    if (retry) {
+      retry.hidden = !canRetry;
+      const notices = retry.parentElement;
+      if (notices) notices.hidden = !canRetry && notices.childNodes.length === 1;
+    }
+  }
+
+  let homeSyncFrame = 0;
+  function scheduleHomeSync(): void {
+    if (state.view !== 'home' || homeSyncFrame) return;
+    homeSyncFrame = requestAnimationFrame(() => {
+      homeSyncFrame = 0;
+      updateHomeSync();
+    });
+  }
+
+  let previewObserver: IntersectionObserver | null = null;
+  let catalogObserver: IntersectionObserver | null = null;
 
   function homeKey(): string {
     return (
@@ -744,19 +896,32 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   /** Холст превью страницы: перерисовывается, только если содержимое или фон поменялись. */
-  function homeThumb(page: Page): HTMLCanvasElement {
-    let entry = homeThumbs.get(page.id);
+  function homeThumb(projectId: string, page: Page): HTMLCanvasElement {
+    let thumbs = homeThumbs.get(projectId);
+    if (!thumbs) homeThumbs.set(projectId, (thumbs = new Map()));
+    let entry = thumbs.get(page.id);
     if (!entry) {
       entry = { cv: document.createElement('canvas'), shot: null };
-      homeThumbs.set(page.id, entry);
+      thumbs.set(page.id, entry);
     }
     const t = entry;
-    if (!t.shot || t.shot.elements !== page.elements || t.shot.grid !== page.grid) {
-      const shot = { elements: page.elements, grid: page.grid };
+    if (
+      !t.shot ||
+      t.shot.elements !== page.elements ||
+      t.shot.grid !== page.grid ||
+      t.shot.backgroundColor !== page.backgroundColor ||
+      t.shot.coordLabels !== page.coordLabels
+    ) {
+      const shot = {
+        elements: page.elements,
+        grid: page.grid,
+        backgroundColor: page.backgroundColor,
+        coordLabels: page.coordLabels,
+      };
       t.shot = shot;
       renderPageThumb(page, t.cv);
       // картинки неоткрытого проекта ещё грузятся — дорисуем, когда загрузятся
-      void imagesLoaded(page.elements)?.then(() => {
+      void imagesLoaded(page.elements, true)?.then(() => {
         if (t.shot === shot) renderPageThumb(page, t.cv);
       });
     }
@@ -766,9 +931,38 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   function renderHome(): void {
     const home = document.getElementById('home')!;
     const scroll = home.scrollTop;
+    previewObserver?.disconnect();
+    catalogObserver?.disconnect();
+    const menu = home.querySelector(':popover-open');
+    if (menu instanceof HTMLElement) menu.hidePopover();
     home.textContent = '';
     const view = homeView();
     home.dataset.view = view;
+    const frame = document.createElement('main');
+    frame.className = 'home-frame';
+    home.append(frame);
+    previewObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          previewObserver?.unobserve(entry.target);
+          entry.target.dispatchEvent(new Event('home-preview-visible'));
+        }
+      },
+      { root: home, rootMargin: '240px' },
+    );
+    catalogObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          catalogObserver?.unobserve(entry.target);
+          const id = (entry.target as HTMLElement).dataset.project;
+          const meta = state.projects.find((candidate) => candidate.id === id);
+          if (meta) loadHomeProject(meta);
+        }
+      },
+      { root: home, rootMargin: '240px' },
+    );
     const head = document.createElement('div');
     head.className = 'home-head';
     const logo = document.createElement('button');
@@ -782,6 +976,11 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     h.textContent = 'Проекты';
     const tools = document.createElement('div');
     tools.className = 'home-tools';
+    const accountControls = document.createElement('div');
+    accountControls.className = 'home-account';
+    accountControls.append(createHomeTierButton(), profileButton());
+    head.append(logo, h, accountControls);
+    frame.append(head);
     const views = document.createElement('div');
     views.className = 'home-views';
     views.setAttribute('role', 'group');
@@ -794,6 +993,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       b.className = 'home-view';
       b.dataset.view = v;
       b.title = title;
+      b.setAttribute('aria-label', title);
       b.innerHTML = icon;
       b.setAttribute('aria-pressed', String(v === view));
       b.addEventListener('click', () => setHomeView(v));
@@ -803,41 +1003,179 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     newBtn.className = 'new-project';
     newBtn.innerHTML = ICONS.plus;
     newBtn.append('Новый проект');
-    // четвёртый проект на бесплатном тарифе — бейдж Pro
-    newBtn.appendChild(
-      proBadge('projects', {
-        className: 'new-project-pro',
-        needed: state.projects.length >= PLAN_LIMITS.free.maxProjects,
-      }),
-    );
-    newBtn.addEventListener('click', () => {
-      newProjectHandler();
+    newBtn.addEventListener('click', newProjectHandler);
+    const filters = document.createElement('div');
+    filters.className = 'home-filters';
+    const order = document.createElement('select');
+    order.className = 'home-sort';
+    order.setAttribute('aria-label', 'Сортировка проектов');
+    for (const [value, label] of [
+      ['updated', 'По изменению'],
+      ['opened', 'По открытию'],
+      ['name', 'По названию'],
+    ]) {
+      order.add(new Option(label, value, false, value === sort));
+    }
+    order.addEventListener('change', () => {
+      sort = homeSorts.find((value) => value === order.value) ?? 'updated';
+      try {
+        localStorage.setItem('doska.homeSort', sort);
+      } catch {
+        /* настройка останется до закрытия страницы */
+      }
+      renderHome();
+      home.querySelector<HTMLElement>('.home-sort')?.focus({ preventScroll: true });
     });
-    const tutor = document.createElement('a');
-    tutor.className = 'home-tutor';
-    tutor.href = '?route=tutor';
-    tutor.textContent = 'Abax Tutor';
-    tutor.title = 'Кабинет репетитора (календарь и ученики)';
-    tools.append(tutor, views, newBtn, profileButton());
-    head.append(logo, h, tools);
-    home.appendChild(head);
-    // приглашения по почте (SPEC_NIGHT5 §7): карточки над проектами; список обновляется не чаще раза в 30 с
+    filters.append(views, order);
+    const actions = document.createElement('div');
+    actions.className = 'home-create';
+    const importButton = homeButton('Импорт', UPLOAD_ICON, openProjectFile);
+    actions.append(importButton, newBtn);
+    tools.append(filters, actions);
+    frame.append(tools);
+
+    const notices = document.createElement('div');
+    notices.className = 'home-notices';
+    if (projectLimitReached()) {
+      const limit = PLAN_LIMITS[userPlan()].maxProjects;
+      notices.append(
+        homeButton(`Достигнут лимит проектов (${limit}). Посмотреть тарифы`, ICONS.crown, () =>
+          requestUpgrade('projects'),
+        ),
+      );
+    }
+    if (!navigator.onLine) notices.append('Нет подключения. Доступны проекты, сохранённые на устройстве.');
+    const syncRetry = homeButton('Повторить синхронизацию', ICONS.redo, () => {
+      void cloudStorage()
+        ?.flushNow()
+        .catch(() => showToast('Не удалось синхронизировать проекты'));
+    });
+    syncRetry.classList.add('home-sync-retry');
+    syncRetry.hidden = true;
+    notices.hidden = !notices.hasChildNodes();
+    notices.append(syncRetry);
+    frame.append(notices);
     const invitesBlock = incomingInvitesSection();
-    if (invitesBlock) home.appendChild(invitesBlock);
+    if (invitesBlock) frame.appendChild(invitesBlock);
     void refreshIncomingInvites();
-    const pinned = state.projects.filter((m) => m.pinned);
-    const rest = state.projects.filter((m) => !m.pinned);
-    const seen = new Set<string>();
-    if (pinned.length > 0) home.appendChild(homeSection('Избранное', pinned, view, seen));
-    if (rest.length > 0 || pinned.length === 0)
-      home.appendChild(homeSection(pinned.length > 0 ? 'Остальные проекты' : '', rest, view, seen));
-    for (const id of homeThumbs.keys()) if (!seen.has(id)) homeThumbs.delete(id);
+
+    const catalog = document.createElement('div');
+    catalog.className = 'home-catalog';
+    if (state.projects.length >= 12) {
+      const search = document.createElement('input');
+      search.type = 'search';
+      search.className = 'home-search';
+      search.placeholder = 'Поиск по названию';
+      search.setAttribute('aria-label', search.placeholder);
+      search.value = query;
+      search.addEventListener('input', () => {
+        query = search.value;
+        renderCatalog(catalog, view);
+      });
+      filters.append(search);
+    } else query = '';
+    frame.append(catalog);
+    renderCatalog(catalog, view);
+
+    const discovery = document.createElement('details');
+    discovery.className = 'home-discovery';
+    discovery.open = state.projects.length < 8 || examplesExpanded;
+    const summary = document.createElement('summary');
+    summary.textContent = 'Примеры досок';
+    discovery.append(summary);
+    const content = document.createElement('div');
+    discovery.append(content);
+    const showExamples = () => {
+      if (discovery.open && !content.hasChildNodes()) {
+        renderHomeExamples(
+          content,
+          (project) => createProjectCopy(project),
+          renderPageThumb,
+          () => {
+            if (!projectLimitReached()) return true;
+            requestAnimationFrame(() => requestUpgrade('projects'));
+            return false;
+          },
+        );
+      }
+    };
+    discovery.addEventListener('toggle', () => {
+      if (state.projects.length >= 8) examplesExpanded = discovery.open;
+      showExamples();
+    });
+    frame.append(discovery);
+    showExamples();
+
+    const footer = document.createElement('footer');
+    footer.className = 'home-footer';
+    footer.append(
+      homeButton('Abax Tutor', ICONS.bookOpen, openTutor),
+      homeButton('Тарифы', '', () => requestUpgrade()),
+      externalLink(RELEASES_URL, 'Скачать приложение'),
+      publicInfoLink('contacts', 'Контакты'),
+      publicInfoLink('privacy', 'Конфиденциальность'),
+      publicInfoLink('terms', 'Условия использования'),
+      externalLink(REPO_URL, 'GitHub'),
+    );
+    const version = document.createElement('span');
+    version.textContent = `Abax ${__APP_VERSION__}`;
+    footer.append(version);
+    frame.append(footer);
     home.scrollTop = scroll;
-    loadHomeProjects();
+    updateHomeSync();
+  }
+
+  function externalLink(href: string, label: string): HTMLAnchorElement {
+    const link = document.createElement('a');
+    link.href = href;
+    link.textContent = label;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    return link;
+  }
+
+  function homeButton(label: string, icon: string, run: () => void): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'home-action';
+    button.innerHTML = icon;
+    button.append(label);
+    button.addEventListener('click', run);
+    return button;
+  }
+
+  function renderCatalog(catalog: HTMLElement, view: HomeView): void {
+    catalog.replaceChildren();
+    catalogObserver?.disconnect();
+    previewObserver?.disconnect();
+    const seen = new Set(state.projects.map((meta) => meta.id));
+    for (const id of homeProjects.keys()) if (!seen.has(id)) homeProjects.delete(id);
+    for (const id of homeThumbs.keys()) if (!seen.has(id)) homeThumbs.delete(id);
+
+    const search = query.trim().toLocaleLowerCase('ru');
+    const projects = sortedProjects().filter((meta) => meta.name.toLocaleLowerCase('ru').includes(search));
+    if (projects.length === 0) {
+      const empty = document.createElement('section');
+      empty.className = 'home-empty';
+      const title = document.createElement('h2');
+      title.textContent = search ? 'Проекты не найдены' : 'Здесь будут ваши проекты';
+      const copy = document.createElement('p');
+      copy.textContent = search
+        ? 'Попробуйте другое название.'
+        : 'Создайте доску, импортируйте файл Abax или откройте один из примеров ниже.';
+      empty.append(title, copy);
+      catalog.append(empty);
+      return;
+    }
+    const pinned = projects.filter((meta) => meta.pinned);
+    const rest = projects.filter((meta) => !meta.pinned);
+    if (pinned.length) catalog.append(homeSection('Избранное', pinned, view));
+    if (rest.length) catalog.append(homeSection(pinned.length ? 'Остальные проекты' : '', rest, view));
+    updateHomeSync();
   }
 
   /** Раздел домашней: заголовок (если есть) и проекты — карточками или строками списка. */
-  function homeSection(title: string, metas: ProjectMeta[], view: HomeView, seen: Set<string>): HTMLElement {
+  function homeSection(title: string, metas: ProjectMeta[], view: HomeView): HTMLElement {
     const section = document.createElement('section');
     section.className = 'home-section';
     if (title) {
@@ -849,7 +1187,11 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     if (view === 'grid') {
       const grid = document.createElement('div');
       grid.className = 'home-grid';
-      for (const meta of metas) grid.appendChild(projectCard(meta, seen));
+      for (const meta of metas) {
+        const card = projectCard(meta);
+        grid.append(card);
+        if (!homeProject(meta) && !homeProjectFailed(meta)) catalogObserver?.observe(card);
+      }
       section.appendChild(grid);
       return section;
     }
@@ -857,7 +1199,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     list.className = 'home-list';
     const head = document.createElement('div');
     head.className = 'home-list-head';
-    for (const text of ['', 'Название', 'Страниц', 'Открыт', '']) {
+    for (const text of ['', 'Название', 'Страниц', 'Изменён', '']) {
       const c = document.createElement('span');
       c.textContent = text;
       head.appendChild(c);
@@ -881,21 +1223,146 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     return button;
   }
 
-  /** Звёздочка «в избранное» и корзина — у карточки и у строки списка. */
-  function projectActions(meta: ProjectMeta): HTMLButtonElement[] {
-    const pin = document.createElement('button');
-    pin.className = 'project-pin';
-    pin.title = meta.pinned ? 'Убрать из избранного' : 'Закрепить в избранном';
-    pin.setAttribute('aria-pressed', String(!!meta.pinned));
-    pin.innerHTML = ICONS.star;
-    pin.addEventListener('click', (e) => {
-      e.stopPropagation();
-      void togglePinnedHandler(meta.id);
+  function projectActions(meta: ProjectMeta, card: HTMLElement, pageIndex: () => number): HTMLElement {
+    const host = document.createElement('div');
+    host.className = 'home-project-actions';
+    const panel = document.createElement('div');
+    panel.className = 'home-project-menu popup-menu';
+    panel.popover = 'auto';
+    const trigger = homeButton('', MORE_ICON, () => {
+      if (panel.matches(':popover-open')) {
+        panel.hidePopover();
+        return;
+      }
+      fill();
+      panel.showPopover();
+      const bounds = trigger.getBoundingClientRect();
+      const top =
+        bounds.bottom + panel.offsetHeight + 8 <= window.innerHeight
+          ? bounds.bottom + 4
+          : Math.max(8, bounds.top - panel.offsetHeight - 4);
+      panel.style.top = top + 'px';
+      panel.style.left = Math.max(8, bounds.right - panel.offsetWidth) + 'px';
+      panel.querySelector('button')?.focus({ preventScroll: true });
     });
-    const del = projectCardIconAction('Удалить проект', ICONS.trash, () => {
-      void deleteProjectHandler(meta.id);
+    trigger.classList.add('home-project-more');
+    trigger.title = 'Действия проекта';
+    trigger.setAttribute('aria-label', 'Действия проекта «' + meta.name + '»');
+    trigger.setAttribute('aria-expanded', 'false');
+    panel.addEventListener('toggle', () =>
+      trigger.setAttribute('aria-expanded', String(panel.matches(':popover-open'))),
+    );
+    panel.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        panel.hidePopover();
+        trigger.focus({ preventScroll: true });
+      }
     });
-    return [pin, del];
+    const action = (label: string, icon: string, run: () => void) =>
+      homeButton(label, icon, () => {
+        panel.hidePopover();
+        trigger.focus({ preventScroll: true });
+        run();
+      });
+    const load = async (run: (project: Project) => void | Promise<unknown>) => {
+      try {
+        const project = state.project.id === meta.id ? state.project : await openFresh(meta.id);
+        if (project) await run(project);
+        else showToast('Не удалось загрузить проект');
+      } catch {
+        showToast('Не удалось выполнить действие с проектом');
+      }
+    };
+    function fill(): void {
+      const shown = homeProject(meta)?.pages[pageIndex()];
+      panel.replaceChildren(
+        action('Открыть', ICONS.homeBack, () => void openFromHome(meta.id, shown?.id ?? openedMap()[meta.id]?.page)),
+        action('Переименовать', NOTICE_ICONS.rename, () => startProjectRename(card, meta.id, meta.name)),
+        action(
+          meta.pinned ? 'Убрать из избранного' : 'В избранное',
+          ICONS.star,
+          () => void togglePinnedHandler(meta.id),
+        ),
+        action('Дублировать', ICONS.duplicate, () => {
+          if (projectLimitReached()) {
+            requestUpgrade('projects');
+            return;
+          }
+          void load((project) => createProjectCopy(project, project.name.slice(0, PROJECT_NAME_MAX - 8) + ' (копия)'));
+        }),
+        action('Экспортировать файл', ICONS.export, () => void load(exportProject)),
+      );
+      const pages = document.createElement('details');
+      pages.className = 'home-page-actions';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Страницы проекта';
+      pages.append(
+        summary,
+        action(
+          'Добавить страницу',
+          ICONS.plus,
+          () =>
+            void load(async (project) => {
+              if (canAddPageTo(project)) carouselPos.set(meta.id, project.pages.length);
+              await homeAddPage(meta.id, project);
+            }),
+        ),
+      );
+      pages.append(
+        action(
+          'Переименовать страницу',
+          NOTICE_ICONS.rename,
+          () =>
+            void load((project) => {
+              const page = project.pages[pageIndex()];
+              if (!page) return;
+              editPageName(card, project, page);
+            }),
+        ),
+        action(
+          'Удалить страницу',
+          ICONS.trash,
+          () =>
+            void load((project) => {
+              const page = project.pages[pageIndex()];
+              if (page) return homeDeletePage(project.id, page);
+            }),
+        ),
+      );
+      const remove = action('Удалить проект', ICONS.trash, () => void deleteProjectHandler(meta.id));
+      remove.classList.add('home-remove');
+      panel.append(pages, remove);
+    }
+    host.append(trigger, panel);
+    return host;
+  }
+
+  function editPageName(card: HTMLElement, project: Project, page: Page): void {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'project-rename';
+    input.maxLength = PAGE_NAME_MAX;
+    input.value = page.name;
+    input.setAttribute('aria-label', 'Название страницы');
+    card.append(input);
+    input.focus();
+    input.select();
+    let editing = true;
+    const close = (save: boolean) => {
+      if (!editing) return;
+      editing = false;
+      const name = input.value.trim();
+      input.remove();
+      if (save && name && name !== page.name) void homeRenamePage(project.id, page.id, name);
+    };
+    input.addEventListener('blur', () => close(true));
+    input.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(event.key === 'Enter');
+    });
   }
 
   /**
@@ -906,12 +1373,19 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     let timer = 0;
     host.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
-      if (t.closest('button, input, .carousel-page')) return;
+      if (t.closest('button, input, .carousel-page, .home-project-menu')) return;
       clearTimeout(timer);
       const delay = t.closest('.project-name') ? 300 : 0;
       timer = window.setTimeout(() => {
         void openFromHome(meta.id, page());
       }, delay);
+    });
+    host.tabIndex = 0;
+    host.setAttribute('aria-label', meta.name);
+    host.addEventListener('keydown', (e) => {
+      if (e.target !== host || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      void openFromHome(meta.id, page());
     });
     host.querySelector('.project-name')!.addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -921,31 +1395,33 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   function quotaProjectCard(meta: ProjectMeta, options: QuotaCard): HTMLElement {
-    return projectCard(meta, undefined, options);
+    return projectCard(meta, options);
   }
 
   /** Карусель страниц с иконкой проекта, под ней название и сведения. */
-  function projectCard(meta: ProjectMeta, seen?: Set<string>, quota?: QuotaCard): HTMLElement {
+  function projectCard(meta: ProjectMeta, quota?: QuotaCard): HTMLElement {
     const card = document.createElement('div');
     card.className = 'project-card';
+    card.dataset.project = meta.id;
     card.classList.toggle('pinned', !quota && !!meta.pinned);
     card.classList.toggle('current', state.project.id === meta.id);
     const preview = document.createElement('div');
     preview.className = 'project-preview';
     const project = quota ? quota.project : homeProject(meta);
     if (project) {
-      if (seen) for (const page of project.pages) seen.add(page.id);
       buildCarousel(preview, project, quota?.positions);
     } else {
       const empty = document.createElement('div');
       empty.className = 'project-preview-empty';
       // пока проект грузится — пустое превью; не прочитался — так и пишем
-      if (quota ? quota.failed : homeProjectFailed(meta)) empty.textContent = 'Не удалось загрузить страницы';
+      if (quota ? quota.failed : homeProjectFailed(meta)) {
+        empty.textContent = 'Превью недоступно';
+        if (!quota) empty.append(homeButton('Повторить', '', () => loadHomeProject(meta, true)));
+      } else empty.classList.add('home-preview-loading');
       preview.appendChild(empty);
     }
     const value = project?.icon ?? meta.icon;
-    if (!quota) preview.appendChild(projectIconButton(meta, 'badge'));
-    else if (value) {
+    if (quota && value) {
       const icon = document.createElement('span');
       icon.className = 'project-icon badge';
       paintIcon(icon, value);
@@ -956,6 +1432,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     const name = document.createElement('span');
     name.className = 'project-name';
     name.textContent = meta.name;
+    if (!quota) title.append(projectIconButton(meta, 'badge'));
     title.append(name);
     if (quota) {
       const view = document.createElement('button');
@@ -978,12 +1455,13 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       }
     } else {
       name.title = 'Двойной клик - переименовать';
-      title.append(...projectActions(meta));
+      title.append(projectActions(meta, card, () => carouselPos.get(meta.id) ?? 0));
     }
     const info = document.createElement('div');
     info.className = 'project-info';
     info.textContent = `${pagesLabel(meta.pageCount)} · изменён ${dayLabel(meta.updatedAt)}`;
     card.append(preview, title, info);
+    if (!quota) card.append(syncBadge());
     if (!quota) wireProjectOpen(card, meta, () => project?.pages[carouselPos.get(meta.id) ?? 0]?.id);
     return card;
   }
@@ -992,6 +1470,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   function projectRow(meta: ProjectMeta): HTMLElement {
     const row = document.createElement('div');
     row.className = 'project-card project-row';
+    row.dataset.project = meta.id;
     row.classList.toggle('pinned', !!meta.pinned);
     row.classList.toggle('current', state.project.id === meta.id);
     const main = document.createElement('div');
@@ -1002,21 +1481,27 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     name.title = 'Двойной клик - переименовать';
     const info = document.createElement('span');
     info.className = 'project-info';
-    info.textContent = `Изменён ${dayLabel(meta.updatedAt)}`;
-    main.append(name, info);
+    info.textContent = `${pagesLabel(meta.pageCount)} · изменён ${dayLabel(meta.updatedAt)}`;
+    main.append(name, info, syncBadge());
     const pages = document.createElement('span');
     pages.className = 'project-cell project-pages';
     pages.textContent = String(meta.pageCount);
-    const last = openedMap()[meta.id];
     const openedCell = document.createElement('span');
     openedCell.className = 'project-cell project-opened';
-    openedCell.textContent = last ? capitalize(dayLabel(last.at)) : '-';
+    openedCell.textContent = capitalize(dayLabel(meta.updatedAt));
     const actions = document.createElement('div');
     actions.className = 'project-actions';
-    actions.append(...projectActions(meta));
+    actions.append(projectActions(meta, row, () => 0));
     row.append(projectIconButton(meta, 'row'), main, pages, openedCell, actions);
     wireProjectOpen(row, meta, () => openedMap()[meta.id]?.page);
     return row;
+  }
+
+  function syncBadge(): HTMLSpanElement {
+    const badge = document.createElement('span');
+    badge.className = 'home-sync-status';
+    badge.hidden = true;
+    return badge;
   }
 
   /** Позиция карусели по проектам: пока открыта домашняя; при входе на неё — с последней открытой страницы. */
@@ -1050,7 +1535,6 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     });
     const label = document.createElement('div');
     label.className = 'carousel-page';
-    if (!quotaPositions) label.title = 'Двойной клик - переименовать страницу';
     const num = document.createElement('span');
     num.className = 'page-num';
     const pageName = document.createElement('span');
@@ -1077,9 +1561,19 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       dots.appendChild(d);
       return d;
     });
-    preview.append(track, label, prev, next, dots);
+    if (quotaPositions) preview.append(track, label, prev, next, dots);
+    else {
+      preview.classList.add('home-project-carousel');
+      const viewport = document.createElement('div');
+      viewport.className = 'home-carousel-viewport';
+      viewport.append(track, prev, next);
+      const nav = document.createElement('div');
+      nav.className = 'home-carousel-nav';
+      nav.append(label, dots);
+      preview.append(viewport, nav);
+    }
 
-    let i = Math.min(last, positions.get(project.id) ?? carouselStart(project));
+    let i = Math.min(last, positions.get(project.id) ?? (quotaPositions ? carouselStart(project) : 0));
     const show = () => {
       positions.set(project.id, i);
       track.style.transform = `translateX(${-i * 100}%)`;
@@ -1094,7 +1588,13 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
             if (thumb.isConnected) renderPageThumb(page, thumb);
           });
           slides[k].appendChild(thumb);
-        } else slides[k].appendChild(homeThumb(page));
+        } else if (page.elements.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'project-preview-empty home-blank-preview';
+          empty.innerHTML = ICONS.bookOpen;
+          empty.setAttribute('aria-label', 'Пустая страница');
+          slides[k].append(empty);
+        } else slides[k].appendChild(homeThumb(project.id, page));
       }
       num.textContent = String(i + 1);
       pageName.textContent = pages[i].name;
@@ -1107,7 +1607,15 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       track.classList.add('animate');
       show();
     };
-    show();
+    if (quotaPositions) show();
+    else {
+      num.textContent = String(i + 1);
+      pageName.textContent = pages[i].name;
+      prev.hidden = i === 0;
+      next.hidden = i === last;
+      preview.addEventListener('home-preview-visible', show, { once: true });
+      previewObserver?.observe(preview);
+    }
 
     // пальцем: смахнуть влево или вправо; смахивание — не клик
     let swipe: { x: number; y: number } | null = null;
@@ -1136,31 +1644,6 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
         swiped = false;
       }
     });
-    if (!quotaPositions) {
-      const tools = document.createElement('div');
-      tools.className = 'carousel-tools';
-      const add = document.createElement('button');
-      add.className = 'carousel-add';
-      add.title = 'Новая страница';
-      add.innerHTML = ICONS.plus;
-      add.addEventListener('click', () => {
-        carouselPos.set(project.id, pages.length);
-        void homeAddPage(project.id);
-      });
-      const del = document.createElement('button');
-      del.className = 'carousel-del';
-      del.title = 'Удалить страницу';
-      del.innerHTML = ICONS.del;
-      del.addEventListener('click', () => {
-        void homeDeletePage(project.id, pages[i].id);
-      });
-      tools.append(add, del);
-      preview.append(tools);
-      label.addEventListener('dblclick', (e) => {
-        e.stopPropagation();
-        startCarouselRename(pageName, project.id, pages[i].id, pages[i].name);
-      });
-    }
   }
 
   function startProjectRename(card: HTMLElement, projectId: string, oldName: string): void {
@@ -1192,33 +1675,6 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     });
   }
 
-  function startCarouselRename(nameEl: HTMLElement, projectId: string, pageId: string, oldName: string): void {
-    const input = document.createElement('input');
-    input.value = oldName;
-    input.maxLength = PAGE_NAME_MAX;
-    input.spellcheck = false;
-    nameEl.replaceWith(input);
-    input.focus();
-    input.select();
-    let done = false;
-    const commit = () => {
-      if (done) return;
-      done = true;
-      const v = input.value.trim();
-      if (v && v !== oldName) void homeRenamePage(projectId, pageId, v);
-      else renderHome();
-    };
-    input.addEventListener('blur', commit);
-    input.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter') commit();
-      if (e.key === 'Escape') {
-        done = true;
-        renderHome();
-      }
-    });
-  }
-
   let lastHomeKey = '';
 
   function syncHome(onEnter: () => void): void {
@@ -1226,6 +1682,10 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     const isHome = state.view === 'home';
     if (home.hidden === isHome) {
       home.hidden = !isHome;
+      if (!isHome) {
+        previewObserver?.disconnect();
+        catalogObserver?.disconnect();
+      }
       if (isHome) {
         carouselPos.clear();
         lastHomeKey = '';
