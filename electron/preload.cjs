@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('doskaAPI', {
   list: () => ipcRenderer.invoke('boards:list'),
   load: (id) => ipcRenderer.invoke('boards:load', id),
   save: (board) => ipcRenderer.invoke('boards:save', board),
+  saveJson: (id, json) => ipcRenderer.invoke('boards:save-json', id, json),
   remove: (id) => ipcRenderer.invoke('boards:delete', id),
   exportPng: (dataUrl, name) => ipcRenderer.invoke('export:png', { dataUrl, name }),
   mathModelStoredBytes: () => ipcRenderer.invoke('math-model:stored-bytes'),

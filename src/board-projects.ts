@@ -18,6 +18,7 @@ import {
   PAGE_LIMIT_TEXT,
 } from './state';
 import { storage } from './storage';
+import { gestureActive } from './gesture';
 import { parseProject } from './file';
 import { imagesLoaded } from './renderer';
 import { type AABB } from './geom';
@@ -103,6 +104,10 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     if (!state.dirty) return;
     cancelSave();
     saveTimer = window.setTimeout(() => {
+      if (gestureActive()) {
+        scheduleSave();
+        return;
+      }
       void saveNow();
     }, 600);
   }

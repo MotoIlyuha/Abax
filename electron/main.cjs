@@ -300,14 +300,34 @@ ipcMain.handle('boards:load', async (_e, id) => {
   }
 });
 
+const boardWrites = new Map();
+function writeBoardFile(id, json) {
+  const key = safeId(id);
+  const prev = boardWrites.get(key) || Promise.resolve();
+  const task = prev.catch(() => {}).then(async () => {
+    const p = boardPath(id);
+    const tmp = `${p}.tmp`;
+    await fs.writeFile(tmp, json, 'utf8');
+    await fs.rename(tmp, p); // атомарная замена
+  });
+  boardWrites.set(key, task);
+  return task.finally(() => {
+    if (boardWrites.get(key) === task) boardWrites.delete(key);
+  });
+}
+
 ipcMain.handle('boards:save', async (_e, board) => {
-  const p = boardPath(board.id);
-  const tmp = `${p}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(board), 'utf8');
-  await fs.rename(tmp, p); // атомарная замена
+  await writeBoardFile(board.id, JSON.stringify(board));
+});
+
+ipcMain.handle('boards:save-json', async (_e, id, json) => {
+  if (typeof id !== 'string' || typeof json !== 'string') throw new Error('Invalid board payload');
+  await writeBoardFile(id, json);
 });
 
 ipcMain.handle('boards:delete', async (_e, id) => {
+  const pending = boardWrites.get(safeId(id));
+  if (pending) await pending.catch(() => {});
   await fs.rm(boardPath(id), { force: true });
 });
 

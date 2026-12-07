@@ -338,6 +338,24 @@ describe('хранение проектов', () => {
     expect(files).toEqual(['a.json']);
   });
 
+  it('boards:save-json сохраняет готовую JSON-строку, сериализует параллельные записи и отклоняет невалидный аргумент', async () => {
+    await invoke('boards:save-json', 'j', JSON.stringify(project('j', 9, 2)));
+    expect(await invoke('boards:list')).toEqual([
+      { id: 'j', name: 'P-j', createdAt: 1, updatedAt: 9, pageCount: 2 },
+    ]);
+    expect((await invoke('boards:load', 'j')).pages).toHaveLength(2);
+
+    await Promise.all([
+      invoke('boards:save-json', 'j', JSON.stringify(project('j', 10, 1))),
+      invoke('boards:save-json', 'j', JSON.stringify(project('j', 11, 3))),
+    ]);
+    expect(fs.readdirSync(path.join(userData, 'boards'))).toEqual(['j.json']);
+    expect((await invoke('boards:load', 'j')).updatedAt).toBe(11);
+
+    await expect(invoke('boards:save-json', 'j', null)).rejects.toThrow('Invalid board payload');
+    await expect(invoke('boards:save-json', 123, '{}')).rejects.toThrow('Invalid board payload');
+  });
+
   it('id очищается от опасных символов', async () => {
     await invoke('boards:save', { ...project('x', 1), id: '../../evil' });
     expect(fs.readdirSync(path.join(userData, 'boards'))).toEqual(['evil.json']);
@@ -521,10 +539,11 @@ describe('preload', () => {
     const [name, api] = fakeElectron.contextBridge.exposeInMainWorld.mock.calls[0];
     expect(name).toBe('doskaAPI');
     expect(Object.keys(api).sort()).toEqual([
-      'appInfo', 'copyImage', 'copyText', 'exportPng', 'list', 'load', 'mathModelCancel', 'mathModelFile', 'mathModelRemove', 'mathModelStatus', 'mathModelStoredBytes', 'mathModelWasm', 'pickImage', 'pickPdf', 'remove', 'save', 'setAppIcon',
+      'appInfo', 'copyImage', 'copyText', 'exportPng', 'list', 'load', 'mathModelCancel', 'mathModelFile', 'mathModelRemove', 'mathModelStatus', 'mathModelStoredBytes', 'mathModelWasm', 'pickImage', 'pickPdf', 'remove', 'save', 'saveJson', 'setAppIcon',
       'shareCloudStart', 'shareCloudStop', 'shareOpenTestWindow', 'shareSetRights', 'shareStart', 'shareStatus', 'shareStop',
     ]);
     api.save({ id: 'x' });
+    api.saveJson('x', '{"id":"x"}');
     api.exportPng('data:', 'a.png');
     api.shareSetRights(3, { all: 'edit' });
     api.appInfo();
@@ -536,6 +555,7 @@ describe('preload', () => {
     api.mathModelRemove();
     expect(fakeElectron.ipcRenderer.invoke.mock.calls).toEqual([
       ['boards:save', { id: 'x' }],
+      ['boards:save-json', 'x', '{"id":"x"}'],
       ['export:png', { dataUrl: 'data:', name: 'a.png' }],
       ['share:setRights', { uid: 3, patch: { all: 'edit' } }],
       ['app:info'],

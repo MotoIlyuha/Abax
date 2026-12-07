@@ -363,9 +363,58 @@ export function parseProject(raw: unknown): Project | null {
   return out as unknown as Project;
 }
 
-/** Проект как текст JSON (без служебных полей: undefined в JSON не попадает). */
+const elementJsonCache = new WeakMap<Element, string>();
+const elementsArrayJsonCache = new WeakMap<readonly Element[], string>();
+
+function serializeElement(el: Element): string {
+  if (!el || typeof el !== 'object') return JSON.stringify(el) ?? 'null';
+  let json = elementJsonCache.get(el);
+  if (json === undefined) {
+    json = JSON.stringify(el);
+    elementJsonCache.set(el, json);
+  }
+  return json;
+}
+
+function serializeElements(elements: readonly Element[]): string {
+  let json = elementsArrayJsonCache.get(elements);
+  if (json === undefined) {
+    const parts = new Array<string>(elements.length);
+    for (let i = 0; i < elements.length; i++) parts[i] = serializeElement(elements[i]);
+    json = `[${parts.join(',')}]`;
+    elementsArrayJsonCache.set(elements, json);
+  }
+  return json;
+}
+
+function serializeObjectWithOverrides(obj: Rec, overrides: Record<string, () => string>): string {
+  const parts: string[] = [];
+  for (const key of Object.keys(obj)) {
+    const serialized = Object.prototype.hasOwnProperty.call(overrides, key)
+      ? overrides[key]()
+      : JSON.stringify(obj[key]);
+    if (serialized !== undefined) parts.push(`${JSON.stringify(key)}:${serialized}`);
+  }
+  return `{${parts.join(',')}}`;
+}
+
+function serializePage(page: Page): string {
+  if (!page || typeof page !== 'object') return JSON.stringify(page) ?? 'null';
+  return serializeObjectWithOverrides(page as unknown as Rec, {
+    elements: () => (Array.isArray(page.elements) ? serializeElements(page.elements) : JSON.stringify(page.elements)),
+  });
+}
+
+/**
+ * Проект как текст JSON (без служебных полей: undefined в JSON не попадает).
+ * Элементы доски иммутабельны, поэтому их JSON кэшируется по ссылке: на больших досках
+ * автосохранение сериализует только новые/изменённые объекты.
+ */
 export function serializeProject(project: Project, pretty = false): string {
-  return JSON.stringify(project, null, pretty ? 2 : undefined);
+  if (pretty) return JSON.stringify(project, null, 2);
+  return serializeObjectWithOverrides(project as unknown as Rec, {
+    pages: () => (Array.isArray(project.pages) ? `[${project.pages.map(serializePage).join(',')}]` : JSON.stringify(project.pages)),
+  });
 }
 
 /** Из базы или комнаты проект может прийти уже проверенным, но со старым типом липких стикеров. */

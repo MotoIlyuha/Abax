@@ -1281,16 +1281,18 @@ export function initController(canvas: HTMLCanvasElement): void {
         update();
         break;
       }
-      case 'draw':
+      case 'draw': {
+        const rect = canvas.getBoundingClientRect();
         for (const ev of coalesced(e)) {
-          const c = localPos(ev);
+          const c = { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
           const s = toScene(c.x, c.y);
           const point = { x: s.x, y: s.y, p: pressureOf(ev) };
           trackInkHold(a, c, point);
           extendStroke(point, false);
         }
-        update();
+        requestRender();
         break;
+      }
       case 'laser': {
         const out: Pt[] = [];
         for (const ev of coalesced(e)) {

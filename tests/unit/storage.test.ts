@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Project } from '../../src/types';
+import { serializeProject } from '../../src/file';
+import type { Project, StrokeEl } from '../../src/types';
 
 type StorageModule = typeof import('../../src/storage');
 
@@ -129,6 +130,18 @@ describe('Electron-хранилище (doskaAPI)', () => {
     expect(api.remove).toHaveBeenCalledWith('a');
   });
 
+  it('при наличии saveJson передаёт JSON-строку вместо дерева объектов', async () => {
+    const saveJson = vi.fn(async () => undefined);
+    const api = { ...fullApi(), saveJson };
+    window.doskaAPI = api;
+    const { storage } = await load();
+    const p = project('fast', 42, 2);
+    await storage.save(p);
+    expect(saveJson).toHaveBeenCalledTimes(1);
+    expect(saveJson).toHaveBeenCalledWith('fast', JSON.stringify(p));
+    expect(api.save).not.toHaveBeenCalled();
+  });
+
   it('неполный или некорректный API игнорируется', async () => {
     const api: Record<string, unknown> = fullApi();
     delete api.pickImage;
@@ -138,5 +151,41 @@ describe('Electron-хранилище (doskaAPI)', () => {
     expect((await load()).doskaApi).toBeUndefined();
     window.doskaAPI = null;
     expect((await load()).doskaApi).toBeUndefined();
+  });
+});
+
+describe('serializeProject (кэширование неизменяемых элементов)', () => {
+  it('совпадает с JSON.stringify при добавлении и замене элементов и сохраняет лишние поля', () => {
+    const stroke1: StrokeEl = {
+      id: 's1', type: 'stroke', tool: 'pen', color: '#1f2329', width: 4,
+      pts: [{ x: 0, y: 0, p: 0.5 }, { x: 10, y: 12, p: 0.6 }],
+    };
+    const stroke2: StrokeEl = {
+      id: 's2', type: 'stroke', tool: 'pen', color: '#bd0a0a', width: 3,
+      pts: [{ x: 5, y: 5, p: 0.4 }, { x: 20, y: 25, p: 0.7 }],
+    };
+    const p1: Project & { extraMeta?: string } = {
+      ...project('p1', 100, 2),
+      pinned: undefined,
+      extraMeta: 'future-field',
+    };
+    p1.pages[0] = { ...p1.pages[0], elements: [stroke1] };
+    expect(serializeProject(p1)).toBe(JSON.stringify(p1));
+
+    const p2: Project = {
+      ...p1,
+      updatedAt: 200,
+      pages: [{ ...p1.pages[0], elements: [...p1.pages[0].elements, stroke2] }, p1.pages[1]],
+    };
+    expect(serializeProject(p2)).toBe(JSON.stringify(p2));
+
+    const stroke1Moved: StrokeEl = { ...stroke1, color: '#305bab' };
+    const p3: Project = {
+      ...p2,
+      updatedAt: 300,
+      pages: [{ ...p2.pages[0], elements: [stroke1Moved, stroke2] }, p2.pages[1]],
+    };
+    expect(serializeProject(p3)).toBe(JSON.stringify(p3));
+    expect(serializeProject(p3, true)).toBe(JSON.stringify(p3, null, 2));
   });
 });

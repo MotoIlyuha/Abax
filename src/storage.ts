@@ -1,5 +1,5 @@
 import type { Project, ProjectMeta } from './types';
-import { parseProject } from './file';
+import { parseProject, serializeProject } from './file';
 
 export interface BoardsStorage {
   list(): Promise<ProjectMeta[]>;
@@ -12,6 +12,8 @@ export interface DoskaApi {
   list(): Promise<ProjectMeta[]>;
   load(id: string): Promise<Project | null>;
   save(project: Project): Promise<void>;
+  /** Сохранение готовой JSON-строкой: без рекурсивного копирования дерева объектов через contextBridge. */
+  saveJson?(id: string, json: string): Promise<void>;
   remove(id: string): Promise<void>;
   exportPng(dataUrl: string, name: string): Promise<boolean>;
   pickPdf(): Promise<string | null>;
@@ -70,7 +72,7 @@ const lsStorage: BoardsStorage = {
       ...(project.icon ? { icon: project.icon } : {}),
     };
     localStorage.setItem(IDX_KEY, JSON.stringify([meta, ...metas.filter(m => m.id !== project.id)]));
-    localStorage.setItem(projectKey(project.id), JSON.stringify(project));
+    localStorage.setItem(projectKey(project.id), serializeProject(project));
   },
   async remove(id): Promise<void> {
     const metas = await lsStorage.list();
@@ -83,7 +85,7 @@ export let storage: BoardsStorage = doskaApi
   ? {
       list: () => doskaApi.list(),
       load: async id => parseProject(await doskaApi.load(id)),
-      save: project => doskaApi.save(project),
+      save: project => (doskaApi.saveJson ? doskaApi.saveJson(project.id, serializeProject(project)) : doskaApi.save(project)),
       remove: id => doskaApi.remove(id),
     }
   : lsStorage;
