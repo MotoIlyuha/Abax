@@ -1,5 +1,6 @@
 import { fontFamily, listMarker } from './text-layout-style';
 import { fitPlaneFrame, mathToBoard, resizeCoordinatePlane } from './coordinate-plane';
+import { fitTrigCircleFrame, resizeTrigonometricCircle } from './trigonometric-circle';
 import { fromPlane, isPlaneContent, planeById } from './coordinate-plane-content';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
@@ -244,7 +245,7 @@ export function cornerRadius(el: ShapeEl | ImageEl): number {
 }
 
 /** У картинки есть рамка: задан цвет и ненулевая толщина. */
-export function imageFrame(el: ImageEl | Extract<Element, { type: 'coordinatePlane' }>): { color: string; width: number } | null {
+export function imageFrame(el: ImageEl | Extract<Element, { type: 'coordinatePlane' | 'trigonometricCircle' }>): { color: string; width: number } | null {
   return el.color && (el.width ?? 0) > 0 ? { color: el.color, width: el.width! } : null;
 }
 
@@ -299,6 +300,7 @@ export function elementAABB(el: Element): AABB {
     case 'table':
       return { x0: el.x, y0: el.y, x1: el.x + el.columns.reduce((n, b) => n + b.size, 0), y1: el.y + el.rows.reduce((n, b) => n + b.size, 0) };
     case 'coordinatePlane':
+    case 'trigonometricCircle':
     case 'stikyNote':
     case 'task':
       return { x0: el.x, y0: el.y, x1: el.x + el.w, y1: el.y + el.h };
@@ -447,6 +449,7 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
       return x >= box.x0 - tol && x <= box.x1 + tol && y >= box.y0 - tol && y <= box.y1 + tol;
     }
     case 'coordinatePlane':
+    case 'trigonometricCircle':
     case 'stikyNote':
     case 'task':
       return x >= el.x - tol && x <= el.x + el.w + tol && y >= el.y - tol && y <= el.y + el.h + tol;
@@ -574,6 +577,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
       return out;
     }
     case 'coordinatePlane':
+    case 'trigonometricCircle':
     case 'table': return el.locked ? [] : boxHandles(elementAABB(el), zoom, 0);
     case 'stikyNote':
     case 'task': {
@@ -760,6 +764,10 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
     const box = resizeBox(elementAABB(el), h, pt, mods);
     return resizeCoordinatePlane(el, fitPlaneFrame(box.x0, box.y0, box.x1, box.y1), mathToBoard(el, { x: 0, y: 0 }));
   }
+  if (el.type === 'trigonometricCircle' && h.kind === 'resize' && !el.locked) {
+    const box = resizeBox(elementAABB(el), h, pt, mods);
+    return resizeTrigonometricCircle(el, fitTrigCircleFrame(box.x0, box.y0, box.x1, box.y1));
+  }
   if (el.type === 'table' && h.kind === 'resize') {
     const box = elementAABB(el);
     return scaleElement(el, box, resizeBox(box, h, pt, mods));
@@ -859,6 +867,12 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       const frame = fitPlaneFrame(left, top, mx(el.x + el.w), my(el.y + el.h));
       return resizeCoordinatePlane(el, frame, mathToBoard(el, { x: 0, y: 0 }));
     }
+    case 'trigonometricCircle': {
+      if (el.locked) return el;
+      const left = mx(el.x), top = my(el.y);
+      const frame = fitTrigCircleFrame(left, top, mx(el.x + el.w), my(el.y + el.h));
+      return resizeTrigonometricCircle(el, frame);
+    }
     case 'stikyNote':
     case 'reactionStamp':
     case 'task': {
@@ -916,6 +930,10 @@ export function translateElement(el: Element, dx: number, dy: number): Element {
   if (el.type === 'coordinatePlane') {
     const x = el.x + dx, y = el.y + dy;
     return { ...el, ...fitPlaneFrame(x, y, x + el.w, y + el.h), w: el.w, h: el.h };
+  }
+  if (el.type === 'trigonometricCircle') {
+    const x = el.x + dx, y = el.y + dy;
+    return { ...el, ...fitTrigCircleFrame(x, y, x + el.w, y + el.h), w: el.w, h: el.h };
   }
   return { ...el, x: el.x + dx, y: el.y + dy };
 }

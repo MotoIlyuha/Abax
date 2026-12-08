@@ -19,6 +19,7 @@ import { clearNotices, pushNotice, resetNoticePreviews } from './notify-center';
 import { viewCenter, viewportSize } from './camera-anim';
 import { cancelActiveInteraction } from './interaction';
 import { receivePlanePlayback, resetRoomPlanePlayback, type PlaybackUpdate } from './coordinate-plane-playback';
+import { receiveTrigPlayback, resetRoomTrigPlayback, type TrigPlaybackUpdate } from './trigonometric-circle-playback';
 import { nearestAvailablePage } from './presence';
 import { cursorShown, onCursorVisibility, resetCursorVisibility } from './cursor-visibility';
 import {
@@ -314,11 +315,14 @@ let playbackProbeId = 0;
 function receivePlaybackList(list: unknown): void {
   if (!Array.isArray(list)) return;
   for (const item of list) {
-    if (item && typeof item === 'object') receivePlanePlayback(item, playbackLatency);
+    if (item && typeof item === 'object') {
+      receivePlanePlayback(item, playbackLatency);
+      receiveTrigPlayback(item, playbackLatency);
+    }
   }
 }
 
-export function sendPlanePlayback(update: PlaybackUpdate): void {
+export function sendPlanePlayback(update: PlaybackUpdate | TrigPlaybackUpdate): void {
   if (!connected || role !== 'host' || !hubPatches || onDraft()) return;
   if (structureChanged(state.project) || !flushPatches(state.project)) sendProjectNow(state.project);
   send({ t: 'plane-playback', ...update, ageMs: playbackLatency });
@@ -345,6 +349,7 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
   const old = transport;
   if (old && old !== t) {
     resetRoomPlanePlayback();
+    resetRoomTrigPlayback();
     try { old.close(); } catch { /* уже закрыт */ }
     document.dispatchEvent(new CustomEvent('doska:collab-replaced'));
   }
@@ -394,7 +399,7 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       // хаб умеет патчи — сообщаем, что мы тоже: до ответа он шлёт полные проекты
       hubPatches = m.patches === true;
       // noteId — чем я подписываю реакции и комментарии: по нему остальные красят мои реакции цветом моей плашки
-      if (hubPatches) send({ t: 'caps', patches: true, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true, coordinatePlaneParameters: true, noteId: clientId() });
+      if (hubPatches) send({ t: 'caps', patches: true, mathElements: true, coordinatePlanes: true, coordinatePlaneContent: true, coordinatePlaneGraphs: true, coordinatePlaneGraphPoints: true, coordinatePlaneParameters: true, trigonometricCircles: true, noteId: clientId() });
       if (m.project) applyRemoteProject(m.project as Project);
       receivePlaybackList(m.planePlayback);
       playbackProbe = { id: ++playbackProbeId, at: performance.now() };
@@ -426,7 +431,10 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       // перерисовываем UI — тулбар и список страниц зависят от прав
       setSelection([...state.selection]);
     } else if (m.t === 'plane-playback') {
-      if (pageRight(typeof m.pageId === 'string' ? m.pageId : '') !== 'hidden') receivePlanePlayback(m, playbackLatency);
+      if (pageRight(typeof m.pageId === 'string' ? m.pageId : '') !== 'hidden') {
+        receivePlanePlayback(m, playbackLatency);
+        receiveTrigPlayback(m, playbackLatency);
+      }
     } else if (m.t === 'plane-playback-snapshot') {
       receivePlaybackList(m.planePlayback);
     } else if (m.t === 'plane-playback-clock') {
@@ -501,6 +509,7 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       const neverOpened = !connected;
       connected = false;
       resetRoomPlanePlayback();
+      resetRoomTrigPlayback();
       dropRemotePointers();
       renderRemoteCursors();
       settleReady(false);
@@ -1390,6 +1399,7 @@ function finishHostConnection(initialSend = true): void {
 
 export function stopCollab(): void {
   resetRoomPlanePlayback();
+  resetRoomTrigPlayback();
   if (hostLocalStorage) { setStorage(hostLocalStorage); hostLocalStorage = null; }
   const t = transport;
   transport = null;

@@ -15,7 +15,7 @@ export function warmMathTypesetting() {
   return import('./typeset-engine');
 }
 
-export function createMathPictures(onReady: () => void) {
+export function createMathPictures(onReady: () => void, maxEntries = 96) {
   const entries = new Map<string, PictureEntry>();
 
   function picture(latex: string, color: string): PictureEntry {
@@ -39,7 +39,7 @@ export function createMathPictures(onReady: () => void) {
       }),
     };
     entries.set(key, entry);
-    if (entries.size > 96) entries.delete(entries.keys().next().value!);
+    if (entries.size > maxEntries) entries.delete(entries.keys().next().value!);
     void entry.promise.catch(() => {});
     return entry;
   }

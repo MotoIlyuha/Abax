@@ -55,6 +55,7 @@ import {
   OPACITY_MIN,
   canCopyCurrentBoard,
   canManagePlaneGraphs,
+  canManageTrigCircle,
 } from './state';
 import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } from './text-runs';
 import { RichTextEditor } from './rich-text-editor';
@@ -1548,7 +1549,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         e.type === 'poly' ||
         e.type === 'solid' ||
         e.type === 'image' ||
-        (e.type === 'coordinatePlane' && !e.locked),
+        (e.type === 'coordinatePlane' && !e.locked) ||
+        (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle()),
     );
   }
 
@@ -1556,7 +1558,10 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function styleNeedsOpacity(source: CtxSource): boolean {
     if (source === 'toolbar' && state.tool === 'laser') return false;
     return (
-      source === 'toolbar' || selectedForStyle().some((e) => e.type !== 'stikyNote' && e.type !== 'coordinatePlane')
+      source === 'toolbar' ||
+      selectedForStyle().some(
+        (e) => e.type !== 'stikyNote' && e.type !== 'coordinatePlane' && e.type !== 'trigonometricCircle',
+      )
     );
   }
 
@@ -1577,7 +1582,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function hasVisibleBorder(): boolean {
     return selectedForStyle().some(
       (e) =>
-        ((e.type === 'image' || e.type === 'coordinatePlane') && !!imageFrame(e)) ||
+        ((e.type === 'image' || e.type === 'coordinatePlane' || e.type === 'trigonometricCircle') && !!imageFrame(e)) ||
         (e.type === 'shape' && e.color !== 'transparent'),
     );
   }
@@ -1764,7 +1769,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
             : table && styleColorTab === 'text'
               ? 'Сбросить цвет текста'
               : sel.some(
-                    (e) => e.type === 'image' || e.type === 'shape' || (e.type === 'coordinatePlane' && !e.locked),
+                    (e) =>
+                      e.type === 'image' ||
+                      e.type === 'shape' ||
+                      (e.type === 'coordinatePlane' && !e.locked) ||
+                      (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle()),
                   ) &&
                   styleColorTab === 'border' &&
                   !textColors
@@ -2882,18 +2891,24 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         e.type === 'poly' ||
         e.type === 'solid' ||
         e.type === 'image' ||
-        (e.type === 'coordinatePlane' && !e.locked),
+        (e.type === 'coordinatePlane' && !e.locked) ||
+        (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle()),
     );
-    // У заблокированной КП и заданий нет доступной настройки цвета.
+    // У заблокированной КП/ТО и заданий нет доступной настройки цвета.
     if (
       editingNewText() ||
       editing?.target === 'stikyNote' ||
-      !selEls.every((e) => e.type === 'task' || (e.type === 'coordinatePlane' && e.locked))
+      !selEls.every(
+        (e) =>
+          e.type === 'task' ||
+          (e.type === 'coordinatePlane' && e.locked) ||
+          (e.type === 'trigonometricCircle' && (e.locked || !canManageTrigCircle())),
+      )
     ) {
       const title =
         selEls.length > 0 && selEls.every((e) => e.type === 'image')
           ? 'Рамка и скругление'
-          : selEls.length === 1 && selEls[0].type === 'coordinatePlane'
+          : selEls.length === 1 && (selEls[0].type === 'coordinatePlane' || selEls[0].type === 'trigonometricCircle')
             ? 'Цвет и толщина рамки'
             : hasInk
               ? 'Цвет и толщина'
@@ -2969,7 +2984,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       qm.appendChild(box);
     }
     // Слои и закрепление доступны и без пересечений с другими объектами.
-    if (selEls.length) qm.appendChild(buildLayerControl(selEls, layerMoves()));
+    const trigBlockedForGuest = !canManageTrigCircle() && selEls.some((e) => e.type === 'trigonometricCircle');
+    if (selEls.length && !trigBlockedForGuest) qm.appendChild(buildLayerControl(selEls, layerMoves()));
     // группы
     const sel = state.board.elements.filter((e) => state.selection.has(e.id));
     const allGrouped = sel.length > 0 && sel.every((e) => e.groupId === sel[0].groupId && e.groupId);
@@ -3009,26 +3025,30 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       qm.appendChild(linkBtn);
     }
     // дублирование
-    const dup = document.createElement('button');
-    dup.className = 'qm-btn';
-    dup.title = macKeys('Дублировать (Ctrl+D)');
-    dup.innerHTML = ICONS.duplicate;
-    dup.addEventListener('click', () => {
-      duplicateSelection();
-    });
-    qm.appendChild(dup);
+    if (!trigBlockedForGuest) {
+      const dup = document.createElement('button');
+      dup.className = 'qm-btn';
+      dup.title = macKeys('Дублировать (Ctrl+D)');
+      dup.innerHTML = ICONS.duplicate;
+      dup.addEventListener('click', () => {
+        duplicateSelection();
+      });
+      qm.appendChild(dup);
+    }
     // удаление
-    const del = document.createElement('button');
-    del.className = 'qm-btn';
-    if (selEls.length === 1 && selEls[0].type === 'table') {
-      del.title = 'Удалить таблицу';
-      del.setAttribute('aria-label', del.title);
-    } else del.title = 'Удалить (Del)';
-    del.innerHTML = ICONS.trash;
-    del.addEventListener('click', () => {
-      deleteSelected();
-    });
-    qm.appendChild(del);
+    if (!trigBlockedForGuest) {
+      const del = document.createElement('button');
+      del.className = 'qm-btn';
+      if (selEls.length === 1 && selEls[0].type === 'table') {
+        del.title = 'Удалить таблицу';
+        del.setAttribute('aria-label', del.title);
+      } else del.title = 'Удалить (Del)';
+      del.innerHTML = ICONS.trash;
+      del.addEventListener('click', () => {
+        deleteSelected();
+      });
+      qm.appendChild(del);
+    }
     positionQuickMenu();
   }
 

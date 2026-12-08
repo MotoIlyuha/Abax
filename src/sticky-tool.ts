@@ -22,7 +22,7 @@ export function clearStickyTool(): void {
 
 export function supportsSeries(tool: ToolId): boolean {
   return [
-    'rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly', 'coordinatePlane',
+    'rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly', 'coordinatePlane', 'trigonometricCircle',
     'cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere',
   ].includes(tool);
 }

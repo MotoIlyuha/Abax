@@ -15,7 +15,7 @@ import { limitsEnforced } from './plan';
 import { hasUnresolvedComments, preserveLiveFields, syncCommentsWithMovedElements } from './comments';
 import { describeChange } from './history-diff';
 import { isElementLocked } from './element-lock';
-import { intoPlane, isPlaneContent, planeById, withPlaneContents } from './coordinate-plane-content';
+import { intoPlane, isPlaneContent, planeById, planeHostFrame, withPlaneContents } from './coordinate-plane-content';
 import { planeGraphs, planeGraphState } from './coordinate-plane-graphs';
 import { same } from './delta';
 
@@ -111,6 +111,7 @@ export interface AppState {
   liveShape: LiveShape | null;
   liveSolid: LiveSolid | null;
   liveCoordinatePlane: LiveBounds | null;
+  liveTrigonometricCircle: LiveBounds | null;
   livePoly: { planeId?: string; pts: Pt[]; cursor: Pt | null } | null;
   liveStikyNote: LiveStikyNote | null;
   /** Текст, липкий стикер или надпись фигуры в процессе ввода (для окна демонстрации: в основном окне его показывает редактор). */
@@ -205,6 +206,7 @@ export const state: AppState = {
   liveShape: null,
   liveSolid: null,
   liveCoordinatePlane: null,
+  liveTrigonometricCircle: null,
   livePoly: null,
   liveStikyNote: null,
   liveText: null,
@@ -357,7 +359,7 @@ function restoreHistory(back: boolean): boolean {
   const snapshot = from.at(-1);
   if (!snapshot) return false;
   const before = state.board.elements;
-  const next = preserveOwnerGraphs(guardedSnapshot(snapshot, before), before);
+  const next = preserveOwnerTrigCircles(preserveOwnerGraphs(guardedSnapshot(snapshot, before), before), before);
   if (state.board.comments?.some(t => t.targetElementId && !t.resolved)) {
     const nextIds = new Set(next.map(el => el.id));
     const removed = before.filter(el => !nextIds.has(el.id));
@@ -424,6 +426,10 @@ export function canManagePlaneGraphs(): boolean {
   return state.collabRole !== 'guest' && state.linkMode === null;
 }
 
+export function canManageTrigCircle(): boolean {
+  return state.collabRole !== 'guest' && state.linkMode === null;
+}
+
 function preserveOwnerGraphs(next: Element[], before: Element[]): Element[] {
   if (canManagePlaneGraphs()) return next;
   const known = new Map(before.filter(el => planeGraphs(el).length).map(el => [el.id, el]));
@@ -433,9 +439,18 @@ function preserveOwnerGraphs(next: Element[], before: Element[]): Element[] {
   return preserveForeign(next, before, allowed);
 }
 
+function preserveOwnerTrigCircles(next: Element[], before: Element[]): Element[] {
+  if (canManageTrigCircle()) return next;
+  const known = new Map(before.filter(el => el.type === 'trigonometricCircle').map(el => [el.id, el]));
+  const incoming = new Map(next.filter(el => el.type === 'trigonometricCircle').map(el => [el.id, el]));
+  if (!known.size && !incoming.size) return next;
+  const allowed = (el: Element) => el.type !== 'trigonometricCircle' || same(known.get(el.id), incoming.get(el.id));
+  return preserveForeign(next, before, allowed);
+}
+
 export function replaceElements(next: Element[], unlockingId?: string): void {
   const before = state.board.elements;
-  next = preserveOwnerGraphs(next, before);
+  next = preserveOwnerTrigCircles(preserveOwnerGraphs(next, before), before);
   if (before.some(e => isElementLocked(e) && e.id !== unlockingId)) {
     next = preserveForeign(next, before, e => !isElementLocked(e) || e.id === unlockingId);
   }
@@ -451,6 +466,7 @@ export function replaceElements(next: Element[], unlockingId?: string): void {
 
 export function addElement(el: Element): void {
   if (planeGraphs(el).length && !canManagePlaneGraphs()) return;
+  if (el.type === 'trigonometricCircle' && !canManageTrigCircle()) return;
   pushHistory(state.board.elements);
   replaceElements([...state.board.elements, attachNewElement(el, state.board.elements)]);
 }
@@ -464,7 +480,8 @@ export function deleteSelected(): boolean {
   const ids = withPlaneContents(state.selection, state.board.elements);
   if (state.selection.size === 0 || selectedElements().some(isElementLocked) ||
       state.board.elements.some(el => ids.has(el.id) && (!canTouchElement(el) ||
-        (!canManagePlaneGraphs() && planeGraphs(el).length))) || !confirmElementDeletion(ids)) return false;
+        (!canManagePlaneGraphs() && planeGraphs(el).length) ||
+        (!canManageTrigCircle() && el.type === 'trigonometricCircle'))) || !confirmElementDeletion(ids)) return false;
   pushHistory(state.board.elements);
   replaceElements(state.board.elements.filter(e => !ids.has(e.id)));
   state.selection = new Set();
@@ -516,7 +533,10 @@ export function insertCopies(els: Element[], dx: number, dy: number): Element[] 
       const parent = ids.get(copy.planeId);
       const plane = planeById(state.board.elements, copy.planeId);
       if (parent) copy.planeId = parent;
-      else if (plane) translated = translateElement(copy, dx / plane.settings.scaleX, dy / plane.settings.scaleY);
+      else if (plane) {
+        const frame = planeHostFrame(plane);
+        translated = translateElement(copy, dx / frame.scaleX, dy / frame.scaleY);
+      }
     } else translated = translateElement(copy, dx, dy);
     if (copy.groupId) {
       if (!gids.has(copy.groupId)) gids.set(copy.groupId, uid());
@@ -649,7 +669,7 @@ export function setSelection(ids: string[]): void {
 function inkOf(e: Element): { color: string; width?: number; opacity?: number } | null {
   if (e.type === 'reactionStamp') return null;
   if (e.type === 'table' || e.type === 'stikyNote' || e.type === 'task') return null;
-  if (e.type === 'coordinatePlane') return imageFrame(e);
+  if (e.type === 'coordinatePlane' || e.type === 'trigonometricCircle') return imageFrame(e);
   if (e.type === 'image') return imageFrame(e) ? { color: e.color!, width: e.width, opacity: e.opacity } : null;
   return e;
 }
@@ -711,6 +731,7 @@ export function setTool(tool: ToolId): void {
   state.liveShape = null;
   state.liveSolid = null;
   state.liveCoordinatePlane = null;
+  state.liveTrigonometricCircle = null;
   state.livePoly = null;
   state.liveEdit = false;
   state.spread = null;
@@ -749,8 +770,8 @@ function applyTextLayout<T extends TextLayoutStyle>(el: T, patch: TextLayoutStyl
 /** Элемент с применённым стилем; тот же объект — если к нему ничего не относится. */
 function styledElement(el: Element, p: StylePatch): Element {
   if (el.type === 'reactionStamp') return el;
-  if (el.type === 'coordinatePlane') {
-    if (el.locked || (p.width === undefined && p.color === undefined)) return el;
+  if (el.type === 'coordinatePlane' || el.type === 'trigonometricCircle') {
+    if (el.locked || (el.type === 'trigonometricCircle' && !canManageTrigCircle()) || (p.width === undefined && p.color === undefined)) return el;
     const color = p.color ?? el.color ?? state.style.color;
     if (!/^#[\da-f]{6}$/i.test(color)) return el;
     return { ...el, color, width: Math.min(100, Math.max(0.25, p.width ?? el.width ?? state.style.width)) };
@@ -853,11 +874,11 @@ export function colorElement(id: string, color: string, fill: boolean): void {
 
 /** Убирает рамку у выделенных картинок (запись в историю). */
 export function removeImageFrames(): void {
-  const framed = (e: Element) => state.selection.has(e.id) && (e.type === 'image' || (e.type === 'coordinatePlane' && !e.locked)) && e.color !== undefined;
+  const framed = (e: Element) => state.selection.has(e.id) && (e.type === 'image' || (e.type === 'coordinatePlane' && !e.locked) || (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle())) && e.color !== undefined;
   if (!state.board.elements.some(framed)) return;
   pushHistory(state.board.elements);
   replaceElements(state.board.elements.map(el => {
-    if (!framed(el) || (el.type !== 'image' && el.type !== 'coordinatePlane')) return el;
+    if (!framed(el) || (el.type !== 'image' && el.type !== 'coordinatePlane' && el.type !== 'trigonometricCircle')) return el;
     const copy = { ...el };
     delete copy.color;
     delete copy.width;
@@ -1026,6 +1047,7 @@ export function openProject(project: Project, pageId?: string, view: 'home' | 'b
   state.liveShape = null;
   state.liveSolid = null;
   state.liveCoordinatePlane = null;
+  state.liveTrigonometricCircle = null;
   state.livePoly = null;
   state.liveStikyNote = null;
   state.liveEdit = false;
@@ -1061,6 +1083,7 @@ export function switchPage(pageId: string): void {
   state.liveShape = null;
   state.liveSolid = null;
   state.liveCoordinatePlane = null;
+  state.liveTrigonometricCircle = null;
   state.livePoly = null;
   state.liveStikyNote = null;
   state.liveEdit = false;

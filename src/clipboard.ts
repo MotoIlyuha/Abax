@@ -2,7 +2,7 @@ import type { Element } from './types';
 import { sanitizeElement } from './file';
 import { fromPlane, isPlaneContent, planeById, withPlaneContents } from './coordinate-plane-content';
 import { aabbIntersects, aabbUnion, elementAABB, type AABB } from './geom';
-import { canCopyCurrentBoard, deleteSelected, duplicateSelected, insertCopies, selectedElements, state, uid } from './state';
+import { canCopyCurrentBoard, canManageTrigCircle, deleteSelected, duplicateSelected, insertCopies, selectedElements, state, uid } from './state';
 
 /** Тип данных Доски в системном буфере обмена: копирование между окнами и проектами. */
 export const CLIP_MIME = 'application/x-doska-elements';
@@ -64,7 +64,8 @@ function readSystem(data?: DataTransfer | null): Clip | null {
     if (!Array.isArray(p.elements) || p.elements.length === 0) return null;
     if (!p.elements.every(e => e && typeof e.type === 'string')) return null;
     const elements = p.elements.flatMap(el => {
-      if (el.type !== 'math' && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' && !isPlaneContent(el)) return [el];
+      if (el.type !== 'math' && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' && el.type !== 'trigonometricCircle' && !isPlaneContent(el)) return [el];
+      if (el.type === 'trigonometricCircle' && !canManageTrigCircle()) return [];
       const clean = sanitizeElement(el);
       return clean ? [clean] : [];
     });
@@ -104,6 +105,7 @@ function pasteClip(c: Clip, view: AABB): void {
   c.pastes++;
   const step = (COPY_STEP_PX / state.camera.zoom) * n;
   const elements = c.elements.flatMap(el => {
+    if (el.type === 'trigonometricCircle' && !canManageTrigCircle()) return [];
     if (!isPlaneContent(el) || planeById(c.elements, el.planeId) || (c.pageId === state.pageId && planeById(state.board.elements, el.planeId))) return [el];
     const root = c.standalone?.find(item => item.id === el.id && item.type === el.type);
     return root ? [root] : [];

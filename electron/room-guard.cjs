@@ -6,7 +6,8 @@ const tasks = require('./room-tasks.cjs');
 const { planeGraphs, planeGraphState, planePointOptions, planeParameters } = require('./coordinate-plane.cjs');
 
 const isTask = el => !!el && el.type === 'task';
-const isElementLocked = el => (el?.type === 'table' || el?.type === 'coordinatePlane') && el.locked === true;
+const isPlaneHost = el => el?.type === 'coordinatePlane' || el?.type === 'trigonometricCircle';
+const isElementLocked = el => (el?.type === 'table' || isPlaneHost(el)) && el.locked === true;
 const planeId = el => (el.type === 'stroke' || el.type === 'shape' || el.type === 'poly') && el.planeId ? el.planeId : undefined;
 
 /** Структурное равенство (ключи со значением undefined — всё равно что отсутствующие), как same в src/delta.ts. */
@@ -37,16 +38,29 @@ const isForeign = (el, who) => !who.privileged && el.by !== (who.principal || un
 const graphProtected = (el, who) => ((!who.privileged || who.graphClient === false) && planeGraphs(el).length > 0)
   || (who.graphPointClient === false && !!planePointOptions(el))
   || (who.graphParameterClient === false && !!planeParameters(el));
+const trigCircleProtected = (el, who) => el?.type === 'trigonometricCircle' && (!who.privileged || who.trigCircleClient === false);
 
 function guardElementPut(known, incoming, who) {
   if (known && planeId(known) !== planeId(incoming)) return null;
   if ((!who.privileged || who.graphClient === false) && !same(planeGraphState(known), planeGraphState(incoming))) return null;
   if (who.graphPointClient === false && !same(planePointOptions(known), planePointOptions(incoming))) return null;
   if (who.graphParameterClient === false && !same(planeParameters(known), planeParameters(incoming))) return null;
+  if (known?.type === 'trigonometricCircle' || incoming.type === 'trigonometricCircle') {
+    if (!who.privileged || who.trigCircleClient === false) {
+      if (!known || known.type !== 'trigonometricCircle' || incoming.type !== 'trigonometricCircle') return null;
+      const { by: _a, ...k } = known;
+      const { by: _b, ...i } = incoming;
+      return same(k, i) ? known : null;
+    }
+  }
   if (isElementLocked(known)) {
     if (incoming.type !== known.type) return null;
-    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, graphLegend: undefined, graphLegendScale: undefined, significantPoints: undefined, parameters: undefined } : {};
-    if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
+    const unlockedFields = known.type === 'coordinatePlane'
+      ? { graphs: undefined, graphLegend: undefined, graphLegendScale: undefined, significantPoints: undefined, parameters: undefined }
+      : known.type === 'trigonometricCircle'
+        ? { angle: undefined, settings: undefined, animation: undefined }
+        : {};
+    if (!same({ ...known, ...unlockedFields, locked: undefined }, { ...incoming, ...unlockedFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {
     if (!known) return incoming;
@@ -92,8 +106,8 @@ function guardPatch(known, patch, who) {
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
-      const protectedChildren = k?.type === 'coordinatePlane' && guarded && known.elements.some(el => planeId(el) === k.id && isForeign(el, who));
-      if (k && (isElementLocked(k) || graphProtected(k, who) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
+      const protectedChildren = isPlaneHost(k) && guarded && known.elements.some(el => planeId(el) === k.id && isForeign(el, who));
+      if (k && (isElementLocked(k) || graphProtected(k, who) || trigCircleProtected(k, who) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;
@@ -125,11 +139,11 @@ function guardPageReplace(known, incoming, who) {
       if (k) els.push(k);
     }
   }
-  if (guarded || known.elements.some(el => isElementLocked(el) || graphProtected(el, who))) {
+  if (guarded || known.elements.some(el => isElementLocked(el) || graphProtected(el, who) || trigCircleProtected(el, who))) {
     const present = new Set(els.map(e => e.id));
     for (let i = 0; i < known.elements.length; i++) {
       const k = known.elements[i];
-      if (present.has(k.id) || (!isElementLocked(k) && !graphProtected(k, who) && !(guarded && isForeign(k, who)))) continue;
+      if (present.has(k.id) || (!isElementLocked(k) && !graphProtected(k, who) && !trigCircleProtected(k, who) && !(guarded && isForeign(k, who)))) continue;
       refused = true;
       let at = 0;
       for (let j = i - 1; j >= 0; j--) {

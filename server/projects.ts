@@ -261,7 +261,7 @@ export function registerProjectRoutes(router: Router): void {
     const user = requireUser(ctx);
     const app = ctx.app;
     const id = ctx.params.id;
-    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown; coordinatePlanes?: unknown; coordinatePlaneContent?: unknown; coordinatePlaneGraphs?: unknown; coordinatePlaneGraphPoints?: unknown; coordinatePlaneParameters?: unknown } | undefined;
+    const body = await ctx.body() as { project?: unknown; expectedRev?: unknown; baseSig?: unknown; mathElements?: unknown; coordinatePlanes?: unknown; coordinatePlaneContent?: unknown; coordinatePlaneGraphs?: unknown; coordinatePlaneGraphPoints?: unknown; coordinatePlaneParameters?: unknown; trigonometricCircles?: unknown } | undefined;
     const parsed = parseProject(body?.project);
     if (!parsed) throw new HttpError(400, 'bad-project');
     if (parsed.id !== id) throw new HttpError(400, 'id-mismatch');
@@ -293,6 +293,10 @@ export function registerProjectRoutes(router: Router): void {
     if (body?.coordinatePlaneGraphPoints !== true && stored?.pages.some(page =>
       page.elements.some(el => el.type === 'coordinatePlane' && el.significantPoints))) {
       throw new HttpError(409, 'coordinate-plane-client-outdated');
+    }
+    if (body?.trigonometricCircles !== true && stored?.pages.some(page =>
+      page.elements.some(el => el.type === 'trigonometricCircle'))) {
+      throw new HttpError(409, 'trigonometric-circle-client-outdated');
     }
     // настоящий офлайн-конфликт (SPEC_NIGHT5 §2.4): клиент правил старую версию, а содержимое автора на сервере
     // с тех пор изменилось (с другого устройства) — ничего не пишем, клиент сохранит свою версию копией
@@ -361,6 +365,7 @@ export function registerProjectRoutes(router: Router): void {
       graphClient: (body as BoardPatch & { coordinatePlaneGraphs?: unknown }).coordinatePlaneGraphs === true,
       graphPointClient: (body as BoardPatch & { coordinatePlaneGraphPoints?: unknown }).coordinatePlaneGraphPoints === true,
       graphParameterClient: (body as BoardPatch & { coordinatePlaneParameters?: unknown }).coordinatePlaneParameters === true,
+      trigCircleClient: (body as BoardPatch & { trigonometricCircles?: unknown }).trigonometricCircles === true,
     });
     const refused = guarded.refused.ids;
     const patch: BoardPatch = { ...guarded.patch, rev: row.rev + 1 };

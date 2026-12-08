@@ -1,4 +1,19 @@
 import { createPlanePointTooltip } from './coordinate-plane-point-tooltip';
+import { createTrigonometricCircle, fitTrigCircleFrame } from './trigonometric-circle';
+import {
+  TRIG_CLICK_SIZE,
+  snapAngleToSignificant,
+  updateContinuousAngle,
+} from './trigonometric-circle-math';
+import {
+  finishTrigAngleDrag,
+  initTrigPlayback,
+  setTrigAngleLive,
+  trigPlaybackSnapshot,
+} from './trigonometric-circle-playback';
+import { hitTrigPointP, hitTrigSignificantAngle } from './trigonometric-circle-render';
+import { createTrigCircleTooltip } from './trigonometric-circle-tooltip';
+import { initTrigonometricCircleUI } from './trigonometric-circle-ui';
 import { initMathInput } from './math/input';
 import { createCoordinatePlane, fitPlaneFrame, navigatePlane, PLANE_CLICK_SIZE } from './coordinate-plane';
 import { initCoordinatePlaneUI } from './coordinate-plane-ui';
@@ -22,7 +37,7 @@ import {
   addElement, setSelection, confirmElementDeletion, deleteSelected, undo, redo, pickTool, uid, commitPoly, DEFAULT_HANDWRITING_PRESET,
   bringForward, sendBackward, moveSelectionLayer, expandSelectionWithGroups, groupSelected, ungroupSelected, selectAll, selectInserted, opacityField,
   zoomAtPoint, ZOOM_MAX, ZOOM_MIN, insertCopies, isDraftId, touchProject, canCopyCurrentBoard, canTouchElement,
-  setFadeStrokeEnd, canManagePlaneGraphs, type LiveStroke,
+  setFadeStrokeEnd, canManagePlaneGraphs, canManageTrigCircle, type LiveStroke,
 } from './state';
 import { recognizeInkShape } from './ink-shape';
 import {
@@ -35,7 +50,7 @@ import { isNativeApp } from './native';
 import { myAvatar, myCursorId, onProfileChange } from './profile';
 import { fxForget, fxMove } from './cursor-fx';
 import { settingsDialogOpen } from './settings-dialog';
-import { animateInkRecognition, mathPicture, onBoardFrame, planeGraphPreviewActive, presenting, requestRender, renderScene, setFormulaMovePreview } from './renderer';
+import { animateInkRecognition, mathPicture, onBoardFrame, planeGraphPreviewActive, presenting, requestRender, renderScene, setFormulaMovePreview, setTrigPointHighlight } from './renderer';
 import { animateCameraTo, cancelCameraAnim, clampZoom, motionReduced } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { cancelActiveInteraction, onCancelInteraction } from './interaction';
@@ -83,6 +98,9 @@ type Action = { pid: number } & (
   | { kind: 'math-ink' }
   | { kind: 'math-keyboard'; sx: number; sy: number }
   | { kind: 'coordinatePlane' }
+  | { kind: 'trigonometricCircle' }
+  | { kind: 'trigAngle'; circleId: string; pageId: string; projectId: string; rawAngle: number; moved: boolean }
+  | { kind: 'trigMarkerClick'; circleId: string; rad: number; sx: number; sy: number }
   | ({ kind: 'coordinatePlanePan'; x: number; y: number } & PlaneGesture)
   | { kind: 'reactionStamp'; sx: number; sy: number; pageId: string }
   | { kind: 'comment'; sx: number; sy: number; point: { x: number; y: number }; targetId?: string }
@@ -130,8 +148,10 @@ interface InkHold {
 
 export function initController(canvas: HTMLCanvasElement): void {
   initPlanePlayback(sendPlanePlayback);
+  initTrigPlayback(sendPlanePlayback);
   const formulaDrag = initFormulaDrag(canvas, canEditBoard);
   initCoordinatePlaneUI(canvas, canEditBoard, () => canEditBoard() && canManagePlaneGraphs(), formulaDrag.bindGraph);
+  initTrigonometricCircleUI(canvas, canEditBoard);
   initFormulaGraphs(canvas, canEditBoard);
   initTableUI(canvas, {
     canEditBoard,
@@ -196,6 +216,7 @@ export function initController(canvas: HTMLCanvasElement): void {
       const ids = withPlaneContents(roots, original);
       const source = original.filter(el => ids.has(el.id));
       if (!a.duplicate && source.some(el => !canTouchElement(el) || isElementLocked(el))) return false;
+      if (source.some(el => el.type === 'trigonometricCircle' && !canManageTrigCircle())) return false;
       clearFormulaMove();
       state.board.elements = original;
       state.selection = new Set();
@@ -264,7 +285,8 @@ export function initController(canvas: HTMLCanvasElement): void {
   });
   const activeTool = (): ToolId => (spacePan ? 'pan' : state.tool);
 
-  const drawingPlaneAt = (x: number, y: number) => planeAt(state.board.elements, x, y, canTouchElement);
+  const drawingPlaneAt = (x: number, y: number) =>
+    planeAt(state.board.elements, x, y, el => (el.type === 'trigonometricCircle' ? true : canTouchElement(el)));
 
   function editInBoard(el: Element, edit: (projected: Element) => Element): Element {
     if (!isPlaneContent(el)) return edit(el);
@@ -359,7 +381,15 @@ export function initController(canvas: HTMLCanvasElement): void {
       return hit && !planeGraphPreviewActive(hit) ? hit : null;
     },
   );
-  onBoardFrame((cam, width, height) => pointTooltip.update(cam, width, height, state.board.elements));
+  const trigTooltip = createTrigCircleTooltip(
+    canvas,
+    () => state.view === 'board' && state.tool === 'select' && !spacePan && !gesture && !action && !state.liveEdit,
+    (x, y) => topHit(x, y),
+  );
+  onBoardFrame((cam, width, height) => {
+    pointTooltip.update(cam, width, height, state.board.elements);
+    trigTooltip.update(cam, width, height, state.board.elements);
+  });
 
   onBoardFrame(() => {
     const active = state.view === 'board' && state.tool === 'reactionStamp' && canEditBoard();
@@ -399,11 +429,38 @@ export function initController(canvas: HTMLCanvasElement): void {
     }
   }
 
+  let trigPointHover = false;
+  function hoverTrigPoint(x: number, y: number): void {
+    if (foreignHover || state.tool !== 'select' || spacePan || action || !canEditBoard() || !canManageTrigCircle()) {
+      if (trigPointHover) {
+        trigPointHover = false;
+        setTrigPointHighlight(null);
+        if (!foreignHover) syncToolCursor();
+      }
+      return;
+    }
+    const hit = topHit(x, y);
+    if (hit?.type === 'trigonometricCircle') {
+      const live = trigPlaybackSnapshot(hit, state.pageId);
+      if (live.settings.showPoint && hitTrigPointP(live, state.camera.zoom, x - live.x, y - live.y, false)) {
+        trigPointHover = true;
+        setTrigPointHighlight(hit.id);
+        canvas.style.cursor = 'grab';
+        return;
+      }
+    }
+    if (trigPointHover) {
+      trigPointHover = false;
+      setTrigPointHighlight(null);
+      syncToolCursor();
+    }
+  }
+
   /** Общая рамка выделения — та же, что рисуется вокруг нескольких объектов. */
   function selectionBox(): AABB | null {
     const boxes = state.board.elements
       .filter(el => state.selection.has(el.id) && el.id !== state.hideElId)
-      .map(elementAABB);
+      .map(el => elementAABB(fromPlane(el, state.board.elements)));
     return boxes.length ? boxes.reduce(aabbUnion) : null;
   }
 
@@ -412,7 +469,10 @@ export function initController(canvas: HTMLCanvasElement): void {
    * у одиночного — только если у него нет собственных ручек (например, штрих).
    */
   function selectionFrame(): { box: AABB; handles: ReturnType<typeof boxHandles> } | null {
-    const els = state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId && !isElementLocked(el));
+    const els = state.board.elements.filter(
+      el => state.selection.has(el.id) && el.id !== state.hideElId && !isElementLocked(el)
+        && (el.type !== 'trigonometricCircle' || canManageTrigCircle()),
+    );
     if (els.length === 0) return null;
     if (els.length === 1 && elementHandles(fromPlane(els[0], state.board.elements), state.camera.zoom).length > 0) return null;
     const box = els.map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion);
@@ -424,7 +484,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     const duplicate = e.altKey && canCopyCurrentBoard();
     for (const id of withAttached(state.selection, state.board.elements)) {
       const el = state.board.elements.find(x => x.id === id);
-      if (el && (duplicate || !isElementLocked(el))) orig.set(id, el);
+      if (el && (el.type !== 'trigonometricCircle' || canManageTrigCircle()) && (duplicate || !isElementLocked(el))) orig.set(id, el);
     }
     for (const el of orig.values()) if (isPlaneContent(el) && orig.has(el.planeId)) orig.delete(el.id);
     if (orig.size === 0) { if (deselectOnUp) setSelection([]); return; }
@@ -665,6 +725,21 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (stickyTool() !== state.tool) selectInserted(el.id);
   }
 
+  function finishTrigonometricCircle(): void {
+    const bounds = state.liveTrigonometricCircle;
+    state.liveTrigonometricCircle = null;
+    if (!bounds || !canEditBoard() || !canManageTrigCircle()) { update(); return; }
+    const { ax0, ay0, x0, y0, x1, y1 } = bounds;
+    const click = Math.hypot(x1 - x0, y1 - y0) * state.camera.zoom < 3;
+    const { w, h } = TRIG_CLICK_SIZE;
+    const frame = click
+      ? fitTrigCircleFrame(ax0 - w / 2, ay0 - h / 2, ax0 + w / 2, ay0 + h / 2)
+      : fitTrigCircleFrame(x0, y0, x1, y1);
+    const el = createTrigonometricCircle(uid(), frame);
+    addElement(el);
+    if (stickyTool() !== state.tool) selectInserted(el.id);
+  }
+
   /** Рамки видимых соседей — опоры направляющих выравнивания; null — направляющие выключены в настройках. */
   function guideTargets(exclude: Set<string>): AABB[] | null {
     if (!state.settings.alignGuides) return null;
@@ -674,7 +749,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     const out: AABB[] = [];
     for (const el of state.board.elements) {
       if (exclude.has(el.id)) continue;
-      const b = elementAABB(el);
+      const b = elementAABB(fromPlane(el, state.board.elements));
       if (aabbIntersects(b, view)) out.push(b);
     }
     return out;
@@ -795,6 +870,14 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'shape': finishShape(); break;
       case 'solid': finishSolid(); break;
       case 'coordinatePlane': state.liveCoordinatePlane = null; update(); break;
+      case 'trigonometricCircle': state.liveTrigonometricCircle = null; update(); break;
+      case 'trigAngle':
+        finishTrigAngleDrag(a.pageId, a.circleId);
+        setTrigPointHighlight(null);
+        syncToolCursor();
+        break;
+      case 'trigMarkerClick':
+        break;
       case 'coordinatePlanePan': syncToolCursor(); update(); break;
       case 'move':
         state.attachmentPreview = null;
@@ -909,6 +992,8 @@ export function initController(canvas: HTMLCanvasElement): void {
       else if (action?.kind === 'shape') { action = null; state.liveShape = null; }
       else if (action?.kind === 'solid') { action = null; state.liveSolid = null; }
       else if (action?.kind === 'coordinatePlane') { action = null; state.liveCoordinatePlane = null; }
+      else if (action?.kind === 'trigonometricCircle') { action = null; state.liveTrigonometricCircle = null; }
+      else if (action?.kind === 'trigAngle') { finishTrigAngleDrag(action.pageId, action.circleId); setTrigPointHighlight(null); action = null; }
       else if (action?.kind === 'spread') { replaceElements(action.pre); action = null; state.spread = null; }
       finishAction();
       const [a, b] = touches;
@@ -961,10 +1046,17 @@ export function initController(canvas: HTMLCanvasElement): void {
         action = { pid: e.pointerId, kind: 'coordinatePlane' };
         update();
         break;
+      case 'trigonometricCircle':
+        if (!canManageTrigCircle()) break;
+        state.liveTrigonometricCircle = { ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y };
+        action = { pid: e.pointerId, kind: 'trigonometricCircle' };
+        update();
+        break;
       case 'pen':
       case 'highlighter': {
         const point = { x: s.x, y: s.y, p: pressureOf(e) };
-        const plane = tool === 'pen' ? drawingPlaneAt(s.x, s.y) : undefined;
+        const hitPlane = drawingPlaneAt(s.x, s.y);
+        const plane = tool === 'pen' || hitPlane?.type === 'trigonometricCircle' ? hitPlane : undefined;
         state.drawingPlaneId = plane?.id ?? null;
         beginStroke(tool, point, plane?.id);
         const stroke = state.liveStroke;
@@ -1027,7 +1119,7 @@ export function initController(canvas: HTMLCanvasElement): void {
             const orig = new Map<string, Element>();
             for (const id of withAttached(state.selection, state.board.elements)) {
               const el = state.board.elements.find(x => x.id === id);
-              if (el && !isElementLocked(el)) orig.set(id, el);
+              if (el && !isElementLocked(el) && (el.type !== 'trigonometricCircle' || canManageTrigCircle())) orig.set(id, el);
             }
             for (const el of orig.values()) if (isPlaneContent(el) && orig.has(el.planeId)) orig.delete(el.id);
             action = {
@@ -1041,7 +1133,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         // сперва ручки редактирования у единственного выделенного
         if (state.selection.size === 1) {
           const sel = state.board.elements.find(e => state.selection.has(e.id));
-          if (sel) {
+          if (sel && (sel.type !== 'trigonometricCircle' || canManageTrigCircle())) {
             const hs = elementHandles(fromPlane(sel, state.board.elements), state.camera.zoom);
             const r = HANDLE_HIT_PX / state.camera.zoom;
             for (const hp of hs) {
@@ -1077,8 +1169,46 @@ export function initController(canvas: HTMLCanvasElement): void {
             }
           }
         }
+        // Непосредственное перетаскивание точки P и клик на значимый угол ТО (доступно и при заблокированной ТО).
+        if (canManageTrigCircle()) {
+          const trigHit = topHit(s.x, s.y);
+          if (trigHit?.type === 'trigonometricCircle') {
+            const live = trigPlaybackSnapshot(trigHit, state.pageId);
+            const lx = s.x - live.x;
+            const ly = s.y - live.y;
+            const isTouch = e.pointerType === 'touch';
+            if (live.settings.showPoint && hitTrigPointP(live, state.camera.zoom, lx, ly, isTouch)) {
+              action = {
+                pid: e.pointerId,
+                kind: 'trigAngle',
+                circleId: trigHit.id,
+                pageId: state.pageId,
+                projectId: state.project.id,
+                rawAngle: live.angle,
+                moved: false,
+              };
+              setTrigPointHighlight(trigHit.id);
+              canvas.style.cursor = 'grabbing';
+              return;
+            }
+            if (live.settings.showSignificantAngles) {
+              const marker = hitTrigSignificantAngle(live, state.camera.zoom, lx, ly, isTouch);
+              if (marker) {
+                action = {
+                  pid: e.pointerId,
+                  kind: 'trigMarkerClick',
+                  circleId: trigHit.id,
+                  rad: marker.entry.rad,
+                  sx: lp.x,
+                  sy: lp.y,
+                };
+                return;
+              }
+            }
+          }
+        }
         const hit = topHit(s.x, s.y, true);
-        if (hit) {
+        if (hit && (hit.type !== 'trigonometricCircle' || canManageTrigCircle())) {
           if (hit.type === 'table' && !hit.groupId && canTouchElement(hit) && tableUI.pointer(hit, s.x, s.y, e)) return;
           const groupIds = expandSelectionWithGroups(new Set([hit.id]));
           // был ли элемент уже выделен ДО этого клика (для снятия по повторному клику)
@@ -1229,7 +1359,11 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (state.tool === 'partEraser' || action?.kind === 'erasePart') trackEraser(lp.x, lp.y);
     // шлейф или искры Pro-курсора (только мышь и только у «Выделения», где виден персональный курсор)
     if (e.pointerType === 'mouse' && state.tool === 'select' && !spacePan) fxMove('me', lp.x, lp.y, myCursorId());
-    if (!action && e.pointerType !== 'touch') { const sp = toScene(lp.x, lp.y); hoverForeign(sp.x, sp.y); }
+    if (!action && e.pointerType !== 'touch') {
+      const sp = toScene(lp.x, lp.y);
+      hoverForeign(sp.x, sp.y);
+      hoverTrigPoint(sp.x, sp.y);
+    }
     if (collabActive()) noteCursor(lp.x / state.camera.zoom + state.camera.x, lp.y / state.camera.zoom + state.camera.y);
     if (state.tool === 'comment') {
       const pt = toScene(lp.x, lp.y);
@@ -1331,11 +1465,42 @@ export function initController(canvas: HTMLCanvasElement): void {
           erasePartAt(s.x, s.y, a);
         }
         break;
+      case 'trigAngle': {
+        if (state.project.id !== a.projectId || state.pageId !== a.pageId || !canManageTrigCircle()) break;
+        const base = state.board.elements.find(
+          (el): el is Extract<Element, { type: 'trigonometricCircle' }> =>
+            el.type === 'trigonometricCircle' && el.id === a.circleId,
+        );
+        if (!base) break;
+        const s = toScene(lp.x, lp.y);
+        const cx = base.x + base.w / 2;
+        const cy = base.y + base.h / 2;
+        if (Math.hypot(s.x - cx, s.y - cy) * state.camera.zoom < 2) break;
+        a.moved = true;
+        const pointerRad = Math.atan2(-(s.y - cy), s.x - cx);
+        a.rawAngle = updateContinuousAngle(a.rawAngle, pointerRad);
+        const displayAngle =
+          base.settings.snapToSignificant && !e.ctrlKey && !e.metaKey
+            ? snapAngleToSignificant(a.rawAngle).angle
+            : a.rawAngle;
+        setTrigAngleLive(base, displayAngle, true);
+        break;
+      }
+      case 'trigMarkerClick':
+        break;
       case 'shape':
       case 'coordinatePlane':
+      case 'trigonometricCircle':
       case 'solid': {
         const s = toScene(lp.x, lp.y);
-        const ls = a.kind === 'shape' ? state.liveShape : a.kind === 'solid' ? state.liveSolid : state.liveCoordinatePlane;
+        const ls =
+          a.kind === 'shape'
+            ? state.liveShape
+            : a.kind === 'solid'
+              ? state.liveSolid
+              : a.kind === 'trigonometricCircle'
+                ? state.liveTrigonometricCircle
+                : state.liveCoordinatePlane;
         if (ls) {
           const isLine = 'shape' in ls && (ls.shape === 'line' || ls.shape === 'arrow');
           // модификаторы как при resize: Alt — от центра, Shift/Ctrl — пропорции/45°;
@@ -1571,6 +1736,31 @@ export function initController(canvas: HTMLCanvasElement): void {
       else { state.liveCoordinatePlane = null; update(); }
       return;
     }
+    if (a?.kind === 'trigonometricCircle') {
+      action = null;
+      if (e.type === 'pointerup' && activeTool() === 'trigonometricCircle') finishTrigonometricCircle();
+      else { state.liveTrigonometricCircle = null; update(); }
+      return;
+    }
+    if (a?.kind === 'trigAngle') {
+      action = null;
+      finishTrigAngleDrag(a.pageId, a.circleId);
+      setTrigPointHighlight(null);
+      syncToolCursor();
+      return;
+    }
+    if (a?.kind === 'trigMarkerClick') {
+      action = null;
+      const lp = localPos(e);
+      if (e.type === 'pointerup' && Math.hypot(lp.x - a.sx, lp.y - a.sy) <= MOVE_THRESHOLD_PX + 2) {
+        const base = state.board.elements.find(
+          (el): el is Extract<Element, { type: 'trigonometricCircle' }> =>
+            el.type === 'trigonometricCircle' && el.id === a.circleId,
+        );
+        if (base && canManageTrigCircle()) setTrigAngleLive(base, a.rad, false);
+      }
+      return;
+    }
     if (a?.kind === 'math-keyboard') {
       action = null;
       const lp = localPos(e);
@@ -1748,7 +1938,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (!nudge || (dx === 0 && dy === 0)) return;
     nudge.moved = true;
     const moving = withAttached(state.selection, state.board.elements);
-    replaceElements(state.board.elements.map(el => (moving.has(el.id) && (!isPlaneContent(el) || !moving.has(el.planeId) || planeById(state.board.elements, el.planeId)?.locked)
+    replaceElements(state.board.elements.map(el => (moving.has(el.id) && (el.type !== 'trigonometricCircle' || canManageTrigCircle()) && (!isPlaneContent(el) || !moving.has(el.planeId) || planeById(state.board.elements, el.planeId)?.locked)
       ? editInBoard(el, item => translateElement(item, dx, dy)) : el)));
   }
 
@@ -1782,7 +1972,7 @@ export function initController(canvas: HTMLCanvasElement): void {
 
   function onArrowDown(e: KeyboardEvent): void {
     if (state.selection.size === 0 || action || !canEditBoard()) return;
-    if (!state.board.elements.some(el => state.selection.has(el.id) && !isElementLocked(el))) return;
+    if (!state.board.elements.some(el => state.selection.has(el.id) && !isElementLocked(el) && (el.type !== 'trigonometricCircle' || canManageTrigCircle()))) return;
     e.preventDefault();
     if (e.repeat && heldArrows.has(e.code)) return; // удержание ведёт своя анимация, а не автоповтор системы
     const now = performance.now();
@@ -2016,6 +2206,9 @@ export function initController(canvas: HTMLCanvasElement): void {
     cancelCameraAnim();
     if (action?.kind === 'draw') clearInkHold(action);
     // содержимое страницы не трогаем: следом приходит проект хаба, а правка здесь ушла бы ему патчем
+    if (action?.kind === 'trigAngle') finishTrigAngleDrag(action.pageId, action.circleId);
+    setTrigPointHighlight(null);
+    trigPointHover = false;
     action = null;
     clearFormulaMove();
     gesture = null;
@@ -2029,6 +2222,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     state.liveShape = null;
     state.liveSolid = null;
     state.liveCoordinatePlane = null;
+    state.liveTrigonometricCircle = null;
     state.livePoly = null;
     state.liveStikyNote = null;
     state.liveEdit = false;
@@ -2052,7 +2246,7 @@ export function initController(canvas: HTMLCanvasElement): void {
     if (action?.kind === 'move' && action.formulaMove && action.pid === e.pointerId) onPointerUp(e);
     if ((gesture?.plane && pointers.has(e.pointerId)) || (action?.kind === 'coordinatePlanePan' && action.pid === e.pointerId)) onPointerUp(e);
     if (action?.kind === 'math-ink' && action.pid === e.pointerId) onPointerUp(e);
-    if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote' || action?.kind === 'reactionStamp' || action?.kind === 'coordinatePlane') && action.pid === e.pointerId) onPointerUp(e);
+    if ((action?.kind === 'draw' || action?.kind === 'comment' || action?.kind === 'stikyNote' || action?.kind === 'reactionStamp' || action?.kind === 'coordinatePlane' || action?.kind === 'trigonometricCircle' || action?.kind === 'trigAngle' || action?.kind === 'trigMarkerClick') && action.pid === e.pointerId) onPointerUp(e);
   });
   canvas.addEventListener('pointerleave', onPointerLeave);
   canvas.addEventListener('dblclick', onDblClick);

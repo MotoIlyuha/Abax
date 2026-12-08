@@ -180,6 +180,7 @@ const INLINE_ICONS = new Map([
   ['Комментарии', COMMENT_ICON],
   ['Демонстрация экрана', ICONS.present],
   ['Фигуры', TOOL_ICONS.rect],
+  ['Тригонометрическая окружность', TOOL_ICONS.trigonometricCircle],
 ]);
 
 /** Названия кнопок в тексте каталога выделены парой звёздочек с каждой стороны. */

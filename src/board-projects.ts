@@ -1,5 +1,6 @@
 import type { Camera, Page, Project, ProjectMeta } from './types';
 import { finishLocalPlanePlayback } from './coordinate-plane-playback';
+import { finishLocalTrigPlayback } from './trigonometric-circle-playback';
 import {
   state,
   update,
@@ -130,6 +131,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     window.addEventListener('beforeunload', saveCamera);
     window.addEventListener('pagehide', () => {
       finishLocalPlanePlayback();
+      finishLocalTrigPlayback();
       void saveNow();
     });
   }
@@ -199,6 +201,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     copying = true;
     try {
       finishLocalPlanePlayback();
+      finishLocalTrigPlayback();
       await saveNow();
       if (projectLimitReached()) {
         requestUpgrade('projects');
@@ -347,6 +350,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
 
   async function openProjectHandler(project: Project, pageId?: string): Promise<void> {
     finishLocalPlanePlayback();
+    finishLocalTrigPlayback();
     await saveNow();
     saveCamera();
     if (project.id !== state.project.id) rememberOpenProject();
@@ -556,6 +560,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       return;
     }
     finishLocalPlanePlayback();
+    finishLocalTrigPlayback();
     await saveNow();
     saveCamera();
     rememberOpenProject();

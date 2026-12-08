@@ -3,7 +3,7 @@ import { sanitizeElement } from './file';
 import { isElementLocked } from './element-lock';
 import { planeGraphs, planeGraphState, planePointOptions } from './coordinate-plane-graphs';
 import { planeParameters } from './coordinate-plane-parameters';
-import { isPlaneContent } from './coordinate-plane-content';
+import { isPlaneContent, isPlaneHost } from './coordinate-plane-content';
 import type { Element, Page, TaskEl } from './types';
 import { same, type BoardPatch, type ElementOp } from './delta';
 import { mergeGuestTask, mergeHostTask } from './task-element';
@@ -24,6 +24,7 @@ export interface GuardWho {
   graphClient?: boolean;
   graphPointClient?: boolean;
   graphParameterClient?: boolean;
+  trigCircleClient?: boolean;
 }
 
 export interface GuardResult {
@@ -67,16 +68,32 @@ function graphProtected(el: Element | undefined, who: GuardWho): boolean {
     || (who.graphParameterClient === false && !!planeParameters(el));
 }
 
+function trigCircleProtected(el: Element | undefined, who: GuardWho): boolean {
+  return el?.type === 'trigonometricCircle' && (!who.privileged || who.trigCircleClient === false);
+}
+
 export function guardElementPut(known: Element | undefined, incoming: Element, who: GuardWho): Element | null {
   if (known && (isPlaneContent(known) ? known.planeId : undefined) !== (isPlaneContent(incoming) ? incoming.planeId : undefined)) return null;
   if ((!who.privileged || who.graphClient === false) && !same(planeGraphState(known), planeGraphState(incoming))) return null;
   if (who.graphPointClient === false && !same(planePointOptions(known), planePointOptions(incoming))) return null;
   if (who.graphParameterClient === false && !same(planeParameters(known), planeParameters(incoming))) return null;
+  if (known?.type === 'trigonometricCircle' || incoming.type === 'trigonometricCircle') {
+    if (!who.privileged || who.trigCircleClient === false) {
+      if (!known || known.type !== 'trigonometricCircle' || incoming.type !== 'trigonometricCircle') return null;
+      const { by: _a, ...k } = known;
+      const { by: _b, ...i } = incoming;
+      return same(k, i) ? known : null;
+    }
+  }
   if (isElementLocked(known)) {
     if (incoming.type !== known.type) return null;
-    // Замок КП сохраняет её геометрию, а владелец может менять формулы.
-    const graphFields = known.type === 'coordinatePlane' ? { graphs: undefined, graphLegend: undefined, graphLegendScale: undefined, significantPoints: undefined, parameters: undefined } : {};
-    if (!same({ ...known, ...graphFields, locked: undefined }, { ...incoming, ...graphFields, locked: undefined, by: known.by })) return null;
+    // Замок КП сохраняет её геометрию, а владелец может менять формулы; замок ТО позволяет менять угол, настройки и анимацию.
+    const unlockedFields = known.type === 'coordinatePlane'
+      ? { graphs: undefined, graphLegend: undefined, graphLegendScale: undefined, significantPoints: undefined, parameters: undefined }
+      : known.type === 'trigonometricCircle'
+        ? { angle: undefined, settings: undefined, animation: undefined }
+        : {};
+    if (!same({ ...known, ...unlockedFields, locked: undefined }, { ...incoming, ...unlockedFields, locked: undefined, by: known.by })) return null;
   }
   if (who.privileged) {
     if (!known) return incoming;
@@ -130,9 +147,9 @@ export function guardPatch(known: Page, patch: BoardPatch, who: GuardWho): Guard
       else refused.ids.push(op.el.id);
     } else if (op.op === 'del') {
       const k = byId.get(op.id);
-      const protectedChildren = k?.type === 'coordinatePlane' && guarded && known.elements.some(el =>
+      const protectedChildren = isPlaneHost(k) && guarded && known.elements.some(el =>
         isPlaneContent(el) && el.planeId === k.id && isForeign(el, who));
-      if (k && (isElementLocked(k) || graphProtected(k, who) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
+      if (k && (isElementLocked(k) || graphProtected(k, who) || trigCircleProtected(k, who) || protectedChildren || (guarded && isForeign(k, who)))) refused.ids.push(op.id);
       else ops.push(op);
     } else if (op.op === 'order') {
       if (guarded && !sameList(foreignOrder(orderAfter(known.elements, op.ids), who), foreignOrder(known.elements, who))) refused.order = true;
@@ -169,12 +186,12 @@ export function guardPageReplace(known: Page, incoming: Page, who: GuardWho): { 
       if (k) els.push(k);
     }
   }
-  if (guarded || known.elements.some(el => isElementLocked(el) || graphProtected(el, who))) {
+  if (guarded || known.elements.some(el => isElementLocked(el) || graphProtected(el, who) || trigCircleProtected(el, who))) {
     // удалённые чужие элементы возвращаются после ближайшего предшественника, который остался
     const present = new Set(els.map(e => e.id));
     for (let i = 0; i < known.elements.length; i++) {
       const k = known.elements[i];
-      if (present.has(k.id) || (!isElementLocked(k) && !graphProtected(k, who) && !(guarded && isForeign(k, who)))) continue;
+      if (present.has(k.id) || (!isElementLocked(k) && !graphProtected(k, who) && !trigCircleProtected(k, who) && !(guarded && isForeign(k, who)))) continue;
       refused = true;
       let at = 0;
       for (let j = i - 1; j >= 0; j--) {

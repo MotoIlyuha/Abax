@@ -31,6 +31,7 @@ const CURSORS: Record<ToolId, string> = {
   text: 'text',
   handwrittenMath: 'crosshair',
   coordinatePlane: 'crosshair',
+  trigonometricCircle: 'crosshair',
   stikyNote: 'crosshair',
   task: 'default',
   spread: 'row-resize',

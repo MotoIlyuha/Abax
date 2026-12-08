@@ -118,10 +118,11 @@ export function initFormulaGraphs(canvas: HTMLCanvasElement, canEdit: () => bool
     return canTouchElement(el) && planeGraphs(el).length < GRAPH_LIMITS.count;
   }
 
-  function target(point: { x: number; y: number }, cam: Camera) {
+  function target(point: { x: number; y: number }, cam: Camera): CoordinatePlaneEl | undefined {
     const x = cam.x + point.x / cam.zoom;
     const y = cam.y + point.y / cam.zoom;
-    return planeAt(state.board.elements, x, y, canTouchElement);
+    const host = planeAt(state.board.elements, x, y, (el) => el.type === 'coordinatePlane' && canTouchElement(el));
+    return host?.type === 'coordinatePlane' ? host : undefined;
   }
 
   function position(cam: Camera) {

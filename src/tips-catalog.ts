@@ -24,6 +24,7 @@ export interface TipContext {
   toolGroup: boolean;
   snapping: boolean;
   coordinates: boolean;
+  trigCircleTool: boolean;
   mainMenu: boolean;
   present: boolean;
 }
@@ -164,6 +165,10 @@ export const TIPS: readonly Tip[] = [
     id: 'coordinate-labels', title: 'Показать деления',
     text: 'На координатной плоскости можно включать и скрывать числовые отметки на осях. Изменение увидят все участники страницы.',
     when: c => c.edit && c.coordinates, hint: 'На редактируемой странице с координатной плоскостью.', action: { setting: 'coordLabels' },
+  }, {
+    id: 'trigonometric-circle', title: 'Тригонометрическая окружность',
+    text: 'Выберите **Тригонометрическая окружность** на панели инструментов, чтобы наглядно показывать углы, радианы и значения sin, cos, tg и ctg. Точку на окружности можно перетаскивать прямо на холсте.',
+    when: c => c.edit && c.trigCircleTool, hint: 'На редактируемой доске с включённым инструментом «Тригонометрическая окружность».', action: { tool: 'trigonometricCircle' },
   },
 ];
 

@@ -10,7 +10,7 @@ export type SolidKind =
 
 export type ToolId =
   | 'select' | 'pen' | 'highlighter' | 'eraser' | 'partEraser' | 'pan'
-  | 'table' | 'text' | 'handwrittenMath' | 'coordinatePlane' | 'stikyNote' | 'task' | 'comment' | 'reactionStamp' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
+  | 'table' | 'text' | 'handwrittenMath' | 'coordinatePlane' | 'trigonometricCircle' | 'stikyNote' | 'task' | 'comment' | 'reactionStamp' | 'spread' | 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow' | 'poly'
   | PointerKind
   | SolidKind;
 
@@ -219,6 +219,68 @@ export interface CoordinatePlaneEl extends BaseEl {
   locked?: boolean;
 }
 
+export type TrigonometricCircleUnit = 'deg' | 'rad';
+export type TrigonometricCircleAngleFormat = 'deg' | 'rad' | 'both';
+export type TrigonometricCircleValueFormat = 'exact' | 'decimal' | 'hidden';
+export type TrigonometricCircleValuePlacement = 'auto' | 'card' | 'inline' | 'both';
+
+export interface TrigonometricCircleAnimation {
+  start: number;
+  end: number;
+  duration: number;
+  speed?: number;
+  step: number;
+  direction: 'ccw' | 'cw';
+  mode: 'once' | 'loop' | 'alternate';
+}
+
+export interface TrigonometricCircleSettings {
+  unit: TrigonometricCircleUnit;
+  significantAngleFormat: TrigonometricCircleAngleFormat;
+  valueFormat: TrigonometricCircleValueFormat;
+  valuePlacement: TrigonometricCircleValuePlacement;
+  showAxes: boolean;
+  showAxisArrowsAndLabels: boolean;
+  showGrid: boolean;
+  showRadiusVector: boolean;
+  showPoint: boolean;
+  showAngleArc: boolean;
+  showAngleLabel: boolean;
+  showSignificantAngles: boolean;
+  showQuadrants: boolean;
+  showRightTriangle: boolean;
+  showPointCoords: boolean;
+  showFunctionProjections: boolean;
+  showFunctionValues: boolean;
+  showSin: boolean;
+  showCos: boolean;
+  showTg: boolean;
+  showCtg: boolean;
+  snapToSignificant: boolean;
+  /** null означает автоматический подбор цвета под фон. */
+  circleColor: string | null;
+  axisColor: string | null;
+  gridColor: string | null;
+  radiusColor: string | null;
+  sinColor: string | null;
+  cosColor: string | null;
+  tgColor: string | null;
+  ctgColor: string | null;
+  backgroundColor: string | null;
+}
+
+export interface TrigonometricCircleEl extends BaseEl {
+  type: 'trigonometricCircle';
+  x: number; y: number; w: number; h: number;
+  /** Текущий угол в радианах. */
+  angle: number;
+  settings: TrigonometricCircleSettings;
+  animation?: TrigonometricCircleAnimation;
+  color?: string;
+  width?: number;
+  locked?: boolean;
+}
+
 export interface StikyNoteEl extends BaseEl, TextLayoutStyle {
   runs?: TextRun[];
   type: 'stikyNote';
@@ -339,7 +401,7 @@ export interface ReactionStampEl extends BaseEl {
   authorAvatar?: string;
 }
 
-export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | CoordinatePlaneEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl | ReactionStampEl) & {
+export type Element = (StrokeEl | ShapeEl | PolyEl | TextEl | MathEl | CoordinatePlaneEl | TrigonometricCircleEl | StikyNoteEl | ImageEl | SolidEl | TaskEl | TableEl | ReactionStampEl) & {
   /** Закрепление относительно обычных слоёв. */
   layerPin?: 'top' | 'bottom';
 };

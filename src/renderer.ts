@@ -2,12 +2,20 @@ import type { TextLayoutStyle } from './types';
 import { drawReactionStamp } from './reaction-stamp';
 import { drawTable } from './tables/render';
 import { createCoordinatePlane, fitPlaneFrame } from './coordinate-plane';
+import { createTrigonometricCircle, fitTrigCircleFrame } from './trigonometric-circle';
+import { drawTrigonometricCircle, trigRequiredMathKeys } from './trigonometric-circle-render';
+import {
+  hasTrigPlayback,
+  onTrigPlaybackChange,
+  trigPlaybackSnapshot,
+} from './trigonometric-circle-playback';
 import { graphExpressionResource } from './coordinate-plane-graph-render';
 import { hasPlanePlayback, onPlanePlaybackChange, planePlaybackSnapshot } from './coordinate-plane-playback';
 import { preparePlanePoints } from './coordinate-plane-point-render';
 import { drawCoordinatePlane, planeLegendGraphs, planeLegendLayout, type PlaneDropPreview } from './coordinate-plane-render';
-import { fromPlane, isPlaneContent, planeById, planeLayerOrder } from './coordinate-plane-content';
-import type { Camera, CoordinatePlaneEl, CoordinatePlaneGraph, Element, GridMode, ImageEl, LaserPt, MathEl, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl } from './types';
+import { fromPlane, isPlaneContent, planeById, planeLayerOrder, type PlaneHostEl } from './coordinate-plane-content';
+import { isElementLocked } from './element-lock';
+import type { Camera, CoordinatePlaneEl, CoordinatePlaneGraph, Element, GridMode, ImageEl, LaserPt, MathEl, Page, PolyEl, Pt, ShapeEl, SolidEl, TaskEl, TrigonometricCircleEl } from './types';
 import { inkMorphFrame, prepareInkMorph } from './ink-morph';
 import { EXAM_LABELS, SUBJECT_LABELS, TASK_FOOT_H, TASK_HEAD_H, TASK_H, TASK_STATUS_LABEL, TASK_W, taskCardTitle, taskFipiSource, taskStatus } from './task-element';
 import { foreignSelections, readOnly } from './collab';
@@ -34,6 +42,15 @@ import { atRest, clamp, reduceMotion, S, spring, step, type Spring } from './mot
 
 const { imageOf, imageEpoch, imagesLoaded: bitmapImagesLoaded, invalidateImages } = createRenderImages(requestRender);
 export const mathPicture = createMathPictures(() => { invalidateImages(); requestRender(); });
+const trigMathPicture = createMathPictures(() => { invalidateImages(); requestRender(); }, 320);
+const trigPicture = (latex: string, color: string) => trigMathPicture(latex, color).ready;
+let highlightedTrigId: string | null = null;
+export function setTrigPointHighlight(id: string | null): void {
+  if (highlightedTrigId === id) return;
+  highlightedTrigId = id;
+  mainCache.invalidate();
+  requestRender();
+}
 export { imageEpoch };
 function refreshGraphResources(): void {
   invalidateImages();
@@ -125,6 +142,12 @@ export function imagesLoaded(els: readonly Element[], includePlanePoints = false
         if (!graph.visible) continue;
         const resource = graphExpressionResource(graph.latex);
         if (!resource.result) pending.push(resource.promise);
+      }
+    }
+    if (el.type === 'trigonometricCircle') {
+      for (const [latex, color] of trigRequiredMathKeys(el)) {
+        const resource = trigMathPicture(latex, color);
+        if (!resource.ready) pending.push(resource.promise.catch(() => undefined));
       }
     }
     if (el.type !== 'math') continue;
@@ -497,7 +520,7 @@ function drawElement(
   if (c.aabb.x1 < vx0 || c.aabb.x0 > vx1 || c.aabb.y1 < vy0 || c.aabb.y0 > vy1) return;
   // у картинки прозрачна только рамка — её непрозрачность выставляется при рисовании рамки
   const alpha = el.type !== 'image' && el.type !== 'stikyNote' && el.type !== 'task' && el.type !== 'table'
-    && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' ? el.opacity ?? 1 : 1;
+    && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' && el.type !== 'trigonometricCircle' ? el.opacity ?? 1 : 1;
   if (alpha < 1) ctx.globalAlpha = alpha;
   drawElementBody(ctx, el, c, vx0, vy0, vx1, vy1, drop?.id === el.id ? drop : undefined);
   if (alpha < 1) ctx.globalAlpha = 1;
@@ -509,7 +532,7 @@ function clipToPlane(ctx: CanvasRenderingContext2D, plane: { x: number; y: numbe
   ctx.clip();
 }
 
-function drawActivePlaneOutline(ctx: CanvasRenderingContext2D, plane: CoordinatePlaneEl, zoom: number): void {
+function drawActivePlaneOutline(ctx: CanvasRenderingContext2D, plane: PlaneHostEl, zoom: number): void {
   ctx.save();
   ctx.setLineDash([]);
   ctx.strokeStyle = '#3273f5';
@@ -578,6 +601,18 @@ function drawElementBody(
     case 'coordinatePlane': {
       const m = ctx.getTransform();
       drawCoordinatePlane(ctx, el, Math.hypot(m.a, m.b) / drawDpr, { x0, y0, x1, y1 }, refreshGraphResources, legendPicture, drop);
+      break;
+    }
+    case 'trigonometricCircle': {
+      const m = ctx.getTransform();
+      drawTrigonometricCircle(
+        ctx,
+        el,
+        Math.hypot(m.a, m.b) / drawDpr,
+        { x0, y0, x1, y1 },
+        trigPicture,
+        highlightedTrigId === el.id,
+      );
       break;
     }
     case 'reactionStamp':
@@ -1172,25 +1207,32 @@ class SceneCache {
   /** Кэш показывает не ту страницу, что правят: выделение и перенос на ней ни при чём. */
   private held = false;
   private morphing = false;
-  private drawnPlayback = new Map<string, CoordinatePlaneEl>();
+  private drawnPlayback = new Map<string, CoordinatePlaneEl | TrigonometricCircleEl>();
 
   invalidate(immediate = false): void {
     this.stale = true;
     this.immediate ||= immediate;
   }
 
-  private playbackInView(cam: Camera, w: number, h: number): Map<string, CoordinatePlaneEl> {
-    const result = new Map<string, CoordinatePlaneEl>();
-    if (this.held || !hasPlanePlayback(this.pageId)) return result;
+  private playbackInView(cam: Camera, w: number, h: number): Map<string, CoordinatePlaneEl | TrigonometricCircleEl> {
+    const result = new Map<string, CoordinatePlaneEl | TrigonometricCircleEl>();
+    const hasPlane = hasPlanePlayback(this.pageId);
+    const hasTrig = hasTrigPlayback(this.pageId);
+    if (this.held || (!hasPlane && !hasTrig)) return result;
     const right = cam.x + w / cam.zoom;
     const bottom = cam.y + h / cam.zoom;
     for (const el of this.board.elements) {
-      if (el.type !== 'coordinatePlane' || !el.parameters || el.x >= right || el.y >= bottom
-        || el.x + el.w <= cam.x || el.y + el.h <= cam.y) continue;
-      const source = this === mainCache && graphPreview?.plane === el && graphPreview.replacement.type === 'coordinatePlane'
-        ? graphPreview.replacement : el;
-      const snapshot = planePlaybackSnapshot(source, this.pageId);
-      if (snapshot !== source) result.set(el.id, snapshot);
+      if (el.type === 'coordinatePlane') {
+        if (!el.parameters || el.x >= right || el.y >= bottom || el.x + el.w <= cam.x || el.y + el.h <= cam.y) continue;
+        const source = this === mainCache && graphPreview?.plane === el && graphPreview.replacement.type === 'coordinatePlane'
+          ? graphPreview.replacement : el;
+        const snapshot = planePlaybackSnapshot(source, this.pageId);
+        if (snapshot !== source) result.set(el.id, snapshot);
+      } else if (el.type === 'trigonometricCircle') {
+        if (el.x >= right || el.y >= bottom || el.x + el.w <= cam.x || el.y + el.h <= cam.y) continue;
+        const snapshot = trigPlaybackSnapshot(el, this.pageId);
+        if (snapshot !== el) result.set(el.id, snapshot);
+      }
     }
     return result;
   }
@@ -1203,7 +1245,7 @@ class SceneCache {
     return true;
   }
 
-  private elementsToDraw(playback: Map<string, CoordinatePlaneEl>): Element[] {
+  private elementsToDraw(playback: Map<string, CoordinatePlaneEl | TrigonometricCircleEl>): Element[] {
     const elements = this.board.elements;
     if (this.held) return elements;
     const preview = this === mainCache ? graphPreview : undefined;
@@ -1213,7 +1255,7 @@ class SceneCache {
     let result: Element[] | undefined;
     for (let i = 0; i < elements.length; i++) {
       const el = elements[i];
-      if (el.type !== 'coordinatePlane' && el !== move?.source) continue;
+      if (el.type !== 'coordinatePlane' && el.type !== 'trigonometricCircle' && el !== move?.source) continue;
       let next = el === move?.source ? move.moved : playback.get(el.id) ?? (preview?.plane === el ? preview.replacement : el);
       if (resize?.plane === el && next.type === 'coordinatePlane') next = { ...next, graphLegendScale: resize.scale };
       if (next !== el) {
@@ -1359,6 +1401,11 @@ onPlanePlaybackChange(() => {
   const presentChanged = present?.cache.refreshPlayback();
   if (mainChanged || presentChanged) requestRender();
 });
+onTrigPlaybackChange(() => {
+  const mainChanged = mainCache.refreshPlayback();
+  const presentChanged = present?.cache.refreshPlayback();
+  if (mainChanged || presentChanged) requestRender();
+});
 
 // ----- Основной канвас -----
 
@@ -1436,7 +1483,7 @@ export function drawSelectionPreview(ctx: CanvasRenderingContext2D, el: Element,
 }
 
 function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element): void {
-  if (el.type === 'table' && el.locked) return;
+  if (isElementLocked(el)) return;
   const hs = elementHandles(el, cam.zoom);
   // у штриха собственных ручек нет — масштабируем за общую рамку
   if (hs.length === 0) { drawBoxHandles(ctx, cam, elementAABB(el)); return; }
@@ -1609,7 +1656,9 @@ function drawGuides(ctx: CanvasRenderingContext2D, cam: Camera): void {
 }
 
 function withCurrentPlayback(el: Element): Element {
-  return el.type === 'coordinatePlane' ? planePlaybackSnapshot(el, state.pageId) : el;
+  if (el.type === 'coordinatePlane') return planePlaybackSnapshot(el, state.pageId);
+  if (el.type === 'trigonometricCircle') return trigPlaybackSnapshot(el, state.pageId);
+  return el;
 }
 
 /** Содержимое доски без интерфейса: кэш статики и превью живых объектов. */
@@ -1618,7 +1667,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
   const preview = recognitionPreview();
   cache.sync(cam, w, h, dpr, camSettled, preview?.backdrop ?? state.board, state.pageId, false, !!preview);
   if (state.layerPreview) {
-    const layers = hasPlanePlayback(state.pageId) ? state.layerPreview.map(withCurrentPlayback) : state.layerPreview;
+    const layers = hasPlanePlayback(state.pageId) || hasTrigPlayback(state.pageId) ? state.layerPreview.map(withCurrentPlayback) : state.layerPreview;
     renderScene(ctx, layers, cam, w, h, dpr, state.board.grid, undefined, false, state.board.backgroundColor, state.board.coordLabels !== false);
   } else if (cache.cam) {
     cache.blit(ctx, cam, w, h, dpr);
@@ -1657,7 +1706,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
     const stroke: Element = { id: '', type: 'stroke', tool: ls.tool, color: ls.color,
       width: ls.tool === 'highlighter' ? ls.width * 3.2 : ls.width, opacity: ls.opacity, pts: ls.pts };
     const elements = preview ? [...preview.backdrop.elements, preview.frame, ...preview.above] : state.board.elements;
-    const visible = hasPlanePlayback(state.pageId) ? elements.map(withCurrentPlayback) : elements;
+    const visible = hasPlanePlayback(state.pageId) || hasTrigPlayback(state.pageId) ? elements.map(withCurrentPlayback) : elements;
     renderScene(ctx, [...visible.slice(0, at), stroke, ...visible.slice(at)], cam, w, h, dpr, state.board.grid, undefined, false, state.board.backgroundColor, state.board.coordLabels !== false);
   } else if (state.liveStroke) {
     const ls = state.liveStroke;
@@ -1691,6 +1740,17 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
     const { x0, y0, x1, y1 } = state.liveCoordinatePlane;
     const frame = fitPlaneFrame(x0, y0, x1, y1);
     drawCoordinatePlane(ctx, createCoordinatePlane('', frame), cam.zoom);
+    ctx.save();
+    ctx.lineWidth = 1 / cam.zoom;
+    ctx.strokeStyle = '#3273f5';
+    ctx.setLineDash([4 / cam.zoom, 3 / cam.zoom]);
+    ctx.strokeRect(frame.x, frame.y, frame.w, frame.h);
+    ctx.restore();
+  }
+  if (state.liveTrigonometricCircle) {
+    const { x0, y0, x1, y1 } = state.liveTrigonometricCircle;
+    const frame = fitTrigCircleFrame(x0, y0, x1, y1);
+    drawTrigonometricCircle(ctx, createTrigonometricCircle('', frame), cam.zoom, undefined, trigPicture);
     ctx.save();
     ctx.lineWidth = 1 / cam.zoom;
     ctx.strokeStyle = '#3273f5';

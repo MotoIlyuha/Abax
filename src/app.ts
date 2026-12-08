@@ -1,5 +1,6 @@
 import { persistStyle, restoreStyle, restoreSettings, persistSettings } from './board-preferences';
 import { finishLocalPlanePlayback, graphExportSnapshot } from './coordinate-plane-playback';
+import { finishLocalTrigPlayback, trigExportSnapshot } from './trigonometric-circle-playback';
 import { documentText } from './document-text';
 import { renderPdfPages } from './pdf-pages';
 import { tableUI, fitTableText } from './tables/ui';
@@ -20,7 +21,7 @@ import { publicInfoLink } from './public-info';
 import { attachOverlayScroll } from './overlay-scroll';
 import { openDrawer, type Drawer } from './drawer';
 import { createStackPanel } from './stack-panel';
-import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canAddPageTo, projectPlan } from './state';
+import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canManageTrigCircle, canAddPageTo, projectPlan } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
 import { isNativeApp, sharePng } from './native';
@@ -47,6 +48,8 @@ import { createUserAvatar } from './avatar';
 import { closeAvatarMenu, openAvatarMenu, type AvatarMenuEntry } from './avatar-menu';
 import { PLAN_TITLES } from './billing';
 import { type ToolbarGroup, onToolbarChange, restoreToolbar, toolDef, toolTip, visibleToolbar } from './toolbar';
+const hasVisibleTool = (id: ToolId): boolean =>
+  visibleToolbar().items.some(item => (item.type === 'tool' ? item.id === id : item.tools.includes(id)));
 import { mountProfessionalTools } from './pro-tools-panel';
 import { onProfessionalPreferencesChange } from './pro-tools-preferences';
 import { canDropTool, toolDropElement } from './tool-drop';
@@ -709,7 +712,7 @@ function toolbarGrip(tb: HTMLElement): HTMLElement {
 
 export async function copySelectionAsImage(): Promise<void> {
   if (!canCopyCurrentBoard()) { showToast('Автор запретил копирование'); return; }
-  const scene = graphExportSnapshot(state.board.elements, state.pageId);
+  const scene = trigExportSnapshot(graphExportSnapshot(state.board.elements, state.pageId), state.pageId);
   const ids = withPlaneContents(state.selection, scene);
   const els = scene.filter(el => ids.has(el.id));
   if (!els.length) return;
@@ -749,7 +752,7 @@ export async function copySelectionAsImage(): Promise<void> {
 export async function exportPng(scope: 'auto' | 'page' | 'selection' = 'auto'): Promise<void> {
   if (!canCopyCurrentBoard()) { showToast('Автор запретил копирование'); return; }
   const onlySelected = scope === 'selection' || (scope === 'auto' && state.selection.size > 0);
-  const scene = graphExportSnapshot(state.board.elements, state.pageId);
+  const scene = trigExportSnapshot(graphExportSnapshot(state.board.elements, state.pageId), state.pageId);
   const ids = withPlaneContents(state.selection, scene);
   const els = onlySelected
     ? scene.filter(e => ids.has(e.id))
@@ -1436,6 +1439,7 @@ function refreshPageAvatars(): void {
 async function switchPageHandler(pageId: string): Promise<void> {
   if (pageId === state.pageId || state.view !== 'board') return;
   finishLocalPlanePlayback();
+  finishLocalTrigPlayback();
   await saveNow();
   changePage(() => switchPage(pageId));
 }
@@ -2268,7 +2272,8 @@ function dropToolOnCanvas(tool: ToolId, x: number, y: number, stikyNoteColor: st
     beginTextEdit({ el });
     return;
   }
-  addElement(intoPlane(el, planeAt(state.board.elements, at.x, at.y, canTouchElement)));
+  if (el.type === 'trigonometricCircle' && !canManageTrigCircle()) return;
+  addElement(intoPlane(el, planeAt(state.board.elements, at.x, at.y, item => (item.type === 'trigonometricCircle' ? true : canTouchElement(item)))));
   selectInserted(el.id);
 }
 
@@ -2784,7 +2789,7 @@ function wireTopbar(): void {
     const action = target.closest<HTMLButtonElement>('button[data-action]')?.dataset.action;
     if (!action) return;
     setMenuOpen(false);
-    if (action === 'home') void (async () => { finishLocalPlanePlayback(); await saveNow(); setView('home'); })();
+    if (action === 'home') void (async () => { finishLocalPlanePlayback(); finishLocalTrigPlayback(); await saveNow(); setView('home'); })();
     if (action === 'tutor') openTutor();
     if (action === 'import') void importDocument();
     if (action === 'image') void insertImage();
@@ -2970,6 +2975,7 @@ function tipContext(input: TipInput): TipContext {
     toolGroup: edit && visibleToolbar().items.some(item => item.type === 'group'),
     snapping: state.settings.snapToGrid || state.settings.alignGuides,
     coordinates: board && state.board.grid === 'coord',
+    trigCircleTool: edit && hasVisibleTool('trigonometricCircle'),
     mainMenu: state.linkMode === null,
     present: board && state.linkMode === null && state.settings.showPresentInMenu && !isNativeApp() && (!!doskaApi || input.mouse),
   };
@@ -3762,8 +3768,12 @@ export function initApp(c: HTMLCanvasElement): void {
   document.addEventListener('focusout', () => queueMicrotask(syncShapeCaret));
   try { refresh(); } catch (err) { console.error('[doska] refresh failed:', err); }
   const refreshToolbar = () => {
-    if (state.tool === 'coordinatePlane' && !visibleToolbar().items.some(item =>
-      item.type === 'tool' ? item.id === 'coordinatePlane' : item.tools.includes('coordinatePlane'))) setTool('select');
+    if (
+      (state.tool === 'coordinatePlane' || state.tool === 'trigonometricCircle') &&
+      !hasVisibleTool(state.tool)
+    ) {
+      setTool('select');
+    }
     buildToolbar();
     syncGroupPanels();
     refresh();

@@ -1,0 +1,789 @@
+{
+  "id": "abax-demo-trigonometric-circle",
+  "name": "Тригонометрическая окружность — демонстрация",
+  "createdAt": 1765200000000,
+  "updatedAt": 1765200000000,
+  "pages": [
+    {
+      "id": "page-01-basic",
+      "name": "1. Базовая окружность",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-01",
+          "type": "trigonometricCircle",
+          "x": 460,
+          "y": 180,
+          "w": 480,
+          "h": 480,
+          "angle": 0.5235987755982988,
+          "settings": {
+            "unit": "deg",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "auto",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": false,
+            "showCos": false,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "id": "page-02-significant",
+      "name": "2. Значимые углы (рад)",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-02",
+          "type": "trigonometricCircle",
+          "x": 450,
+          "y": 170,
+          "w": 500,
+          "h": 500,
+          "angle": 0.7853981633974483,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "auto",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": true,
+            "showQuadrants": true,
+            "showRightTriangle": true,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": false,
+            "showCos": false,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "id": "page-03-sin-cos",
+      "name": "3. Синус и косинус",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-03",
+          "type": "trigonometricCircle",
+          "x": 450,
+          "y": 170,
+          "w": 500,
+          "h": 500,
+          "angle": 1.0471975511965976,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "auto",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": true,
+            "showPointCoords": true,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": true,
+            "showCos": true,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "id": "page-04-tg-ctg",
+      "name": "4. Тангенс и котангенс",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-04-a",
+          "type": "trigonometricCircle",
+          "x": 160,
+          "y": 180,
+          "w": 480,
+          "h": 480,
+          "angle": 0.5235987755982988,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "both",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": false,
+            "showCos": false,
+            "showTg": true,
+            "showCtg": true,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        },
+        {
+          "id": "tc-04-b",
+          "type": "trigonometricCircle",
+          "x": 700,
+          "y": 180,
+          "w": 480,
+          "h": 480,
+          "angle": 1.5707963267948966,
+          "settings": {
+            "unit": "deg",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "both",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": false,
+            "showCos": false,
+            "showTg": true,
+            "showCtg": true,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "id": "page-05-exact-turns",
+      "name": "5. Точные значения и обороты",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-05-a",
+          "type": "trigonometricCircle",
+          "x": 150,
+          "y": 175,
+          "w": 490,
+          "h": 490,
+          "angle": 3.9269908169872414,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "both",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": true,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": true,
+            "showCos": true,
+            "showTg": true,
+            "showCtg": true,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        },
+        {
+          "id": "tc-05-b",
+          "type": "trigonometricCircle",
+          "x": 700,
+          "y": 175,
+          "w": 490,
+          "h": 490,
+          "angle": 7.330382858376184,
+          "settings": {
+            "unit": "deg",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "card",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": true,
+            "showCos": true,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          }
+        }
+      ]
+    },
+    {
+      "id": "page-06-annotations",
+      "name": "6. Пометки внутри окружности",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-06",
+          "type": "trigonometricCircle",
+          "x": 450,
+          "y": 170,
+          "w": 500,
+          "h": 500,
+          "angle": 1.0471975511965976,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "auto",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": true,
+            "showPointCoords": true,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": true,
+            "showCos": true,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          },
+          "locked": true
+        },
+        {
+          "id": "tc-06-hl",
+          "type": "stroke",
+          "tool": "highlighter",
+          "planeId": "tc-06",
+          "baseId": null,
+          "color": "#ffd43b",
+          "width": 0.08,
+          "opacity": 0.45,
+          "pts": [
+            {
+              "x": 1,
+              "y": 0,
+              "p": 0.5
+            },
+            {
+              "x": 0.9962,
+              "y": -0.0872,
+              "p": 0.5
+            },
+            {
+              "x": 0.9848,
+              "y": -0.1736,
+              "p": 0.5
+            },
+            {
+              "x": 0.9659,
+              "y": -0.2588,
+              "p": 0.5
+            },
+            {
+              "x": 0.9397,
+              "y": -0.342,
+              "p": 0.5
+            },
+            {
+              "x": 0.9063,
+              "y": -0.4226,
+              "p": 0.5
+            },
+            {
+              "x": 0.866,
+              "y": -0.5,
+              "p": 0.5
+            },
+            {
+              "x": 0.8192,
+              "y": -0.5736,
+              "p": 0.5
+            },
+            {
+              "x": 0.766,
+              "y": -0.6428,
+              "p": 0.5
+            },
+            {
+              "x": 0.7071,
+              "y": -0.7071,
+              "p": 0.5
+            },
+            {
+              "x": 0.6428,
+              "y": -0.766,
+              "p": 0.5
+            },
+            {
+              "x": 0.5736,
+              "y": -0.8192,
+              "p": 0.5
+            },
+            {
+              "x": 0.5,
+              "y": -0.866,
+              "p": 0.5
+            }
+          ]
+        },
+        {
+          "id": "tc-06-arrow",
+          "type": "shape",
+          "shape": "arrow",
+          "planeId": "tc-06",
+          "x": 0.85,
+          "y": -0.433,
+          "w": -0.32,
+          "h": 0,
+          "color": "#b33468",
+          "width": 0.0167
+        },
+        {
+          "id": "tc-06-pen",
+          "type": "stroke",
+          "tool": "pen",
+          "planeId": "tc-06",
+          "baseId": null,
+          "color": "#235ccc",
+          "width": 0.0167,
+          "pts": [
+            {
+              "x": 0.64,
+              "y": -0.866,
+              "p": 0.5
+            },
+            {
+              "x": 0.6331,
+              "y": -0.8228,
+              "p": 0.5
+            },
+            {
+              "x": 0.6133,
+              "y": -0.7837,
+              "p": 0.5
+            },
+            {
+              "x": 0.5823,
+              "y": -0.7528,
+              "p": 0.5
+            },
+            {
+              "x": 0.5433,
+              "y": -0.7329,
+              "p": 0.5
+            },
+            {
+              "x": 0.5,
+              "y": -0.726,
+              "p": 0.5
+            },
+            {
+              "x": 0.4567,
+              "y": -0.7329,
+              "p": 0.5
+            },
+            {
+              "x": 0.4177,
+              "y": -0.7528,
+              "p": 0.5
+            },
+            {
+              "x": 0.3867,
+              "y": -0.7837,
+              "p": 0.5
+            },
+            {
+              "x": 0.3669,
+              "y": -0.8228,
+              "p": 0.5
+            },
+            {
+              "x": 0.36,
+              "y": -0.866,
+              "p": 0.5
+            },
+            {
+              "x": 0.3669,
+              "y": -0.9093,
+              "p": 0.5
+            },
+            {
+              "x": 0.3867,
+              "y": -0.9483,
+              "p": 0.5
+            },
+            {
+              "x": 0.4177,
+              "y": -0.9793,
+              "p": 0.5
+            },
+            {
+              "x": 0.4567,
+              "y": -0.9992,
+              "p": 0.5
+            },
+            {
+              "x": 0.5,
+              "y": -1.006,
+              "p": 0.5
+            },
+            {
+              "x": 0.5433,
+              "y": -0.9992,
+              "p": 0.5
+            },
+            {
+              "x": 0.5823,
+              "y": -0.9793,
+              "p": 0.5
+            },
+            {
+              "x": 0.6133,
+              "y": -0.9483,
+              "p": 0.5
+            },
+            {
+              "x": 0.6331,
+              "y": -0.9093,
+              "p": 0.5
+            },
+            {
+              "x": 0.64,
+              "y": -0.866,
+              "p": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "page-07-animation",
+      "name": "7. Анимация вращения",
+      "grid": "none",
+      "elements": [
+        {
+          "id": "tc-07",
+          "type": "trigonometricCircle",
+          "x": 430,
+          "y": 155,
+          "w": 520,
+          "h": 520,
+          "angle": 0.5235987755982988,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "both",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": true,
+            "showQuadrants": false,
+            "showRightTriangle": true,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": true,
+            "showCos": true,
+            "showTg": true,
+            "showCtg": false,
+            "snapToSignificant": false,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          },
+          "animation": {
+            "start": 0,
+            "end": 6.283185307179586,
+            "duration": 5,
+            "speed": 1,
+            "step": 0,
+            "direction": "ccw",
+            "mode": "loop"
+          }
+        }
+      ]
+    },
+    {
+      "id": "page-08-multiple",
+      "name": "8. Несколько окружностей",
+      "grid": "square",
+      "elements": [
+        {
+          "id": "tc-08-a",
+          "type": "trigonometricCircle",
+          "x": 80,
+          "y": 190,
+          "w": 430,
+          "h": 360,
+          "angle": 2.6179938779914944,
+          "settings": {
+            "unit": "deg",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "card",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": true,
+            "showCos": true,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#ffffff"
+          },
+          "color": "#235ccc",
+          "width": 2.5
+        },
+        {
+          "id": "tc-08-b",
+          "type": "trigonometricCircle",
+          "x": 540,
+          "y": 190,
+          "w": 380,
+          "h": 380,
+          "angle": -0.7853981633974483,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "rad",
+            "valueFormat": "exact",
+            "valuePlacement": "both",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": false,
+            "showQuadrants": false,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": false,
+            "showCos": false,
+            "showTg": true,
+            "showCtg": true,
+            "snapToSignificant": true,
+            "circleColor": null,
+            "axisColor": null,
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#fff9ed"
+          },
+          "color": "#7047a8",
+          "width": 2
+        },
+        {
+          "id": "tc-08-c",
+          "type": "trigonometricCircle",
+          "x": 950,
+          "y": 190,
+          "w": 380,
+          "h": 380,
+          "angle": 2.356194490192345,
+          "settings": {
+            "unit": "rad",
+            "significantAngleFormat": "both",
+            "valueFormat": "exact",
+            "valuePlacement": "auto",
+            "showAxes": true,
+            "showAxisArrowsAndLabels": true,
+            "showGrid": false,
+            "showRadiusVector": true,
+            "showPoint": true,
+            "showAngleArc": true,
+            "showAngleLabel": true,
+            "showSignificantAngles": true,
+            "showQuadrants": true,
+            "showRightTriangle": false,
+            "showPointCoords": false,
+            "showFunctionProjections": true,
+            "showFunctionValues": true,
+            "showSin": false,
+            "showCos": false,
+            "showTg": false,
+            "showCtg": false,
+            "snapToSignificant": true,
+            "circleColor": "#1e429f",
+            "axisColor": "#374151",
+            "gridColor": null,
+            "radiusColor": "#235ccc",
+            "sinColor": "#b33468",
+            "cosColor": "#147959",
+            "tgColor": "#a65308",
+            "ctgColor": "#7047a8",
+            "backgroundColor": "#eef3fb"
+          },
+          "color": "#1e429f",
+          "width": 2
+        }
+      ]
+    }
+  ]
+}

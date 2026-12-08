@@ -55,7 +55,7 @@ describe('настройка по умолчанию', () => {
     expect(cfg.items.filter(it => it.type === 'group').map(g => g.id)).toEqual(['draw', 'pointer', 'shapes', 'solids']);
     // перо, маркер и оба ластика — в одной группе «Рисование»
     expect(cfg.items.find(it => it.type === 'group' && it.id === 'draw')).toMatchObject({ name: 'Рисование', tools: ['pen', 'highlighter', 'eraser', 'partEraser'] });
-    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane']);
+    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'trigonometricCircle']);
     expect(cfg.keys.pen).toBe('KeyP');
     expect(cfg.keys.cube).toBeUndefined();
   });
@@ -71,7 +71,7 @@ describe('панорама по умолчанию', () => {
   it('скрыта с панели, но остаётся в каталоге и доступна горячей клавишей H', () => {
     const cfg = defaultToolbar();
     expect(layout(cfg)).not.toContain('pan');
-    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane']);
+    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'trigonometricCircle']);
     expect(cfg.keys.pan).toBe('KeyH');
   });
 
@@ -88,7 +88,7 @@ describe('toolUsesColor', () => {
     for (const id of ['pen', 'highlighter', 'text', 'rect', 'line', 'poly', 'cube', 'fadePen', 'laser'] as ToolId[]) {
       expect(toolUsesColor(id), id).toBe(true);
     }
-    for (const id of ['select', 'pan', 'eraser', 'partEraser', 'stikyNote', 'spread', 'flash', 'coordinatePlane'] as ToolId[]) {
+    for (const id of ['select', 'pan', 'eraser', 'partEraser', 'stikyNote', 'spread', 'flash', 'coordinatePlane', 'trigonometricCircle'] as ToolId[]) {
       expect(toolUsesColor(id), id).toBe(false);
     }
   });
@@ -140,7 +140,7 @@ describe('sanitizeToolbar', () => {
     const shapes = cfg.items.find(it => it.type === 'group' && it.id === 'shapes');
     // недостающие фигуры дописаны в существующую группу «shapes», без повторов
     expect(shapes).toMatchObject({ name: 'Мои фигуры', tools: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'] });
-    expect(layout(cfg, 'hidden')).toEqual(['eraser', 'pan', 'coordinatePlane']);
+    expect(layout(cfg, 'hidden')).toEqual(['eraser', 'pan', 'coordinatePlane', 'trigonometricCircle']);
     // групп «solids» и «pointer» нет — их инструменты встают на панель по одному
     expect(layout(cfg)).toContain('cube');
     expect(layout(cfg)).toContain('laser');
@@ -240,7 +240,7 @@ describe('операции', () => {
   it('moveEntry: группа целиком в скрытые; группу в группу нельзя', () => {
     const base = defaultToolbar();
     const cfg = moveEntry(base, { group: 'solids' }, { list: 'hidden', before: null });
-    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'solids[cube,box,prism,pyramid,truncPyramid,cylinder,cone,truncCone,sphere]']);
+    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'trigonometricCircle', 'solids[cube,box,prism,pyramid,truncPyramid,cylinder,cone,truncCone,sphere]']);
     expect(moveEntry(base, { group: 'solids' }, { list: 'items', group: 'shapes', before: null })).toBe(base);
     expect(moveEntry(base, { tool: 'pen' }, { list: 'items', before: { tool: 'pen' } })).toBe(base);
   });
@@ -299,13 +299,13 @@ describe('операции', () => {
 
   it('setEntryHidden: скрыть и вернуть', () => {
     let cfg = setEntryHidden(defaultToolbar(), { tool: 'ellipse' }, true);
-    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'ellipse']);
+    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'trigonometricCircle', 'ellipse']);
     expect(layout(cfg)).toContain('shapes[rect,triangle,line,arrow,poly]');
     expect(setEntryHidden(cfg, { tool: 'ellipse' }, true)).toBe(cfg);
     cfg = setEntryHidden(cfg, { tool: 'ellipse' }, false);
     expect(layout(cfg).at(-1)).toBe('ellipse');
     cfg = setEntryHidden(cfg, { group: 'shapes' }, true);
-    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'shapes[rect,triangle,line,arrow,poly]']);
+    expect(layout(cfg, 'hidden')).toEqual(['pan', 'coordinatePlane', 'trigonometricCircle', 'shapes[rect,triangle,line,arrow,poly]']);
   });
 });
 
@@ -327,7 +327,7 @@ describe('текущая настройка', () => {
     again.restoreToolbar();
     expect(again.toolByKey('KeyQ')).toBe('cube');
     expect(again.toolByKey('KeyP')).toBeNull(); // снятая клавиша не вернулась к умолчанию
-    expect(layout(again.toolbarConfig(), 'hidden')).toEqual(['pan', 'coordinatePlane', 'pen']);
+    expect(layout(again.toolbarConfig(), 'hidden')).toEqual(['pan', 'coordinatePlane', 'trigonometricCircle', 'pen']);
   });
 
   it('битое значение в localStorage - настройка по умолчанию', async () => {

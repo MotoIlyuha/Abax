@@ -2,7 +2,7 @@
 // Порт electron/room.cjs на TypeScript: без Node.js и ws — сокет участника задаёт интерфейс RoomSocket,
 // сообщения приходят строкой или байтами UTF-8 (Uint8Array).
 
-import type { Element, Page, PageRight, PlanTier, Project, TaskEl } from './types';
+import type { CoordinatePlaneEl, Element, Page, PageRight, PlanTier, Project, TaskEl, TrigonometricCircleEl } from './types';
 import { PLAN_LIMITS, canCreatePage, effectiveMaxGuests, isPageRight, planOf, sanitizePermissionsForPlan } from './limits';
 import { OWNER_CAPS, effectivePageAccess, normalizeRole, participantCaps, type AccessRole, type ParticipantCaps, type StoredRole } from './access';
 import { applyBoardPatch, isBoardPatch, same, type BoardPatch, type ElementOp } from './delta';
@@ -13,6 +13,7 @@ import { cleanCursorId } from './cursors';
 import { avatarKey, cleanAvatar, isAvatarPhoto } from './avatar-value';
 import { planeGraphs } from './coordinate-plane-graphs';
 import { applyParameterTracks, readParameterTracks, storedParameter, type ParameterTracks } from './coordinate-plane-parameters';
+import { applyTrigTracks, readTrigTracks, type TrigPlaybackTracks } from './trigonometric-circle';
 import { guardPageReplace, guardPatch, type GuardWho } from './element-guard';
 import { addCommentReply, createCommentThread, deleteCommentThread, moveCommentThread, resolveCommentThread, toggleElementReaction } from './comments';
 import { mergeGuestTask, mergeHostTask, projectTaskForRole, submitTaskAttempt, updateStudentDraft } from './task-element';
@@ -165,6 +166,7 @@ interface Client {
   coordinatePlaneGraphs?: boolean;
   coordinatePlaneGraphPoints?: boolean;
   coordinatePlaneParameters?: boolean;
+  trigonometricCircles?: boolean;
   cursorId?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
@@ -308,7 +310,7 @@ function validSelection(m: Rec): boolean {
 function validPage(pg: unknown): pg is Page {
   return isObj(pg) && isId(pg.id) && Array.isArray(pg.elements)
     && pg.elements.every(el => isObj(el) && isId(el.id) && typeof el.type === 'string'
-      && ((el.type !== 'table' && el.type !== 'math' && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane') || !!sanitizeElement(el)));
+      && ((el.type !== 'table' && el.type !== 'math' && el.type !== 'reactionStamp' && el.type !== 'coordinatePlane' && el.type !== 'trigonometricCircle') || !!sanitizeElement(el)));
 }
 function validProject(p: unknown): p is Project {
   if (!isObj(p) || !isId(p.id) || !Array.isArray(p.pages) || !p.pages.every(validPage)) return false;
@@ -590,10 +592,11 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   };
 
   interface RoomPlayback {
+    kind: 'coordinatePlane' | 'trigonometricCircle';
     owner: Client;
     pageId: string;
     elId: string;
-    tracks: ParameterTracks;
+    tracks: ParameterTracks | TrigPlaybackTracks;
     started: number;
     dragging?: string;
   }
@@ -601,21 +604,29 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   const clockRequests = new WeakMap<Client, number>();
   const playbackNow = options.now ?? (() => performance.now());
   const playbackKey = (pageId: string, elId: string) => JSON.stringify([pageId, elId]);
-  const playbackPlane = (pageId: string, elId: string) =>
-    room.project?.pages.find(page => page.id === pageId)?.elements.find(el => el.id === elId && el.type === 'coordinatePlane');
+  const playbackTarget = (pageId: string, elId: string): CoordinatePlaneEl | TrigonometricCircleEl | undefined =>
+    room.project?.pages
+      .find(page => page.id === pageId)
+      ?.elements.find((el): el is CoordinatePlaneEl | TrigonometricCircleEl =>
+        el.id === elId && (el.type === 'coordinatePlane' || el.type === 'trigonometricCircle'));
+  const canReceivePlayback = (info: Client, kind: RoomPlayback['kind']): boolean =>
+    kind === 'trigonometricCircle' ? !!info.trigonometricCircles : !!info.coordinatePlaneParameters;
   const playbackPacket = (run: RoomPlayback, active: boolean) => ({
     t: 'plane-playback', pageId: run.pageId, elId: run.elId, active,
     tracks: run.tracks, ageMs: Math.max(0, playbackNow() - run.started),
     ...(active && run.dragging && { dragging: run.dragging }),
   });
   const playbackFor = (info: Client) => [...playback.values()].filter(run =>
-    info !== run.owner && room.userPageRight(info.uid, run.pageId) !== 'hidden' && playbackPlane(run.pageId, run.elId),
+    (run.kind === 'trigonometricCircle' ? info.trigonometricCircles !== false : info.coordinatePlaneParameters !== false)
+    && info !== run.owner
+    && room.userPageRight(info.uid, run.pageId) !== 'hidden'
+    && playbackTarget(run.pageId, run.elId)?.type === run.kind,
   ).map(run => playbackPacket(run, true));
 
   function broadcastPlayback(run: RoomPlayback, active: boolean): void {
     const packet = playbackPacket(run, active);
     for (const info of room.clients.values()) {
-      if (info !== run.owner && info.coordinatePlaneParameters && room.userPageRight(info.uid, run.pageId) !== 'hidden') {
+      if (info !== run.owner && canReceivePlayback(info, run.kind) && room.userPageRight(info.uid, run.pageId) !== 'hidden') {
         sendTo(info.sock, packet);
       }
     }
@@ -623,9 +634,16 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
 
   function prunePlayback(): void {
     for (const [id, run] of playback) {
-      const plane = playbackPlane(run.pageId, run.elId);
-      const tracks = Object.entries(run.tracks).filter(([name]) =>
-        plane?.type === 'coordinatePlane' && storedParameter(plane, name),
+      const target = playbackTarget(run.pageId, run.elId);
+      if (run.kind === 'trigonometricCircle') {
+        if (target?.type !== 'trigonometricCircle') {
+          playback.delete(id);
+          broadcastPlayback(run, false);
+        }
+        continue;
+      }
+      const tracks = Object.entries(run.tracks as ParameterTracks).filter(([name]) =>
+        target?.type === 'coordinatePlane' && storedParameter(target, name),
       );
       if (!tracks.length) {
         playback.delete(id);
@@ -639,10 +657,16 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
 
   function finishPlayback(run: RoomPlayback, skipOwner: boolean): void {
     playback.delete(playbackKey(run.pageId, run.elId));
-    const plane = playbackPlane(run.pageId, run.elId);
-    if (plane?.type === 'coordinatePlane' && plane.parameters) {
-      const next = applyParameterTracks(plane, run.tracks, playbackNow() - run.started);
-      if (!same(plane.parameters, next.parameters)) {
+    const target = playbackTarget(run.pageId, run.elId);
+    if (run.kind === 'coordinatePlane' && target?.type === 'coordinatePlane' && target.parameters) {
+      const next = applyParameterTracks(target, run.tracks as ParameterTracks, playbackNow() - run.started);
+      if (!same(target.parameters, next.parameters)) {
+        commitPatch({ t: 'patch', pageId: run.pageId, rev: 0, ops: [{ op: 'put', el: next }] }, -1,
+          skipOwner ? run.owner.sock : null);
+      }
+    } else if (run.kind === 'trigonometricCircle' && target?.type === 'trigonometricCircle') {
+      const next = applyTrigTracks(target, run.tracks as TrigPlaybackTracks, playbackNow() - run.started);
+      if (!same(target, next)) {
         commitPatch({ t: 'patch', pageId: run.pageId, rev: 0, ops: [{ op: 'put', el: next }] }, -1,
           skipOwner ? run.owner.sock : null);
       }
@@ -652,18 +676,33 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
 
   function acceptPlayback(info: Client, message: Rec): void {
     const { pageId, elId, active, ageMs, dragging } = message;
-    if (!info.host || !info.coordinatePlaneParameters || typeof pageId !== 'string'
-      || typeof elId !== 'string' || typeof active !== 'boolean') return;
-    const plane = playbackPlane(pageId, elId);
-    if (plane?.type !== 'coordinatePlane') return;
-    const tracks = readParameterTracks(message.tracks, plane);
-    if (!tracks || (!active && Object.values(tracks).some(track => track.motion !== 'held'))) return;
+    if (!info.host || typeof pageId !== 'string' || typeof elId !== 'string' || typeof active !== 'boolean') return;
+    const target = playbackTarget(pageId, elId);
+    if (!target) return;
+    let kind: RoomPlayback['kind'];
+    let tracks: ParameterTracks | TrigPlaybackTracks | null;
+    let dragName: string | undefined;
+    if (target.type === 'coordinatePlane') {
+      if (!info.coordinatePlaneParameters) return;
+      kind = 'coordinatePlane';
+      const parsed = readParameterTracks(message.tracks, target);
+      if (!parsed || (!active && Object.values(parsed).some(track => track.motion !== 'held'))) return;
+      if (typeof dragging === 'string' && parsed[dragging]?.motion === 'held') dragName = dragging;
+      tracks = parsed;
+    } else {
+      if (!info.trigonometricCircles) return;
+      kind = 'trigonometricCircle';
+      const parsed = readTrigTracks(message.tracks);
+      if (!parsed || (!active && parsed.angle.motion !== 'held')) return;
+      if (dragging === 'angle' && parsed.angle.motion === 'held') dragName = 'angle';
+      tracks = parsed;
+    }
     const id = playbackKey(pageId, elId);
     const previous = playback.get(id);
     if ((previous && previous.owner !== info) || (!previous && playback.size >= 16)) return;
     const flight = typeof ageMs === 'number' && Number.isFinite(ageMs) ? Math.min(1000, Math.max(0, ageMs)) : 0;
-    const run: RoomPlayback = { owner: info, pageId, elId, tracks, started: playbackNow() - flight };
-    if (typeof dragging === 'string' && tracks[dragging]?.motion === 'held') run.dragging = dragging;
+    const run: RoomPlayback = { kind, owner: info, pageId, elId, tracks, started: playbackNow() - flight };
+    if (dragName) run.dragging = dragName;
     if (active) {
       playback.set(id, run);
       broadcastPlayback(run, true);
@@ -733,6 +772,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     graphClient: !info || info.coordinatePlaneGraphs === true,
     graphPointClient: !info || info.coordinatePlaneGraphPoints === true,
     graphParameterClient: !info || info.coordinatePlaneParameters === true,
+    trigCircleClient: !info || info.trigonometricCircles === true,
   });
   /** Секрет возобновления, выданный хабом этому участнику (P2P). */
   const resumeOf = (info: Client): string | undefined => {
@@ -879,7 +919,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       if (m.t === 'plane-playback') { acceptPlayback(info, m); return; }
       if (m.t === 'plane-playback-clock') {
         const tick = playbackNow();
-        if (info.coordinatePlaneParameters && typeof m.id === 'number' && Number.isSafeInteger(m.id)
+        if ((info.coordinatePlaneParameters || info.trigonometricCircles) && typeof m.id === 'number' && Number.isSafeInteger(m.id)
           && tick - (clockRequests.get(info) ?? -Infinity) >= 300) {
           clockRequests.set(info, tick);
           sendTo(sock, { t: m.t, id: m.id, planePlayback: playbackFor(info) });
@@ -908,6 +948,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
         info.coordinatePlaneGraphs = m.coordinatePlaneGraphs === true;
         info.coordinatePlaneGraphPoints = m.coordinatePlaneGraphPoints === true;
         info.coordinatePlaneParameters = m.coordinatePlaneParameters === true;
+        info.trigonometricCircles = m.trigonometricCircles === true;
         noteIdOf(info, m.noteId);
         return;
       }
@@ -989,7 +1030,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     for (const newPg of project.pages) {
       if (merged.pages.some(p => p.id === newPg.id) || !room.userCanEditAnything(uid)) continue;
       if (!isHost && (who.protect || !canCreatePage(planNow(), merged.pages.length))) { if (who.protect) refused = true; continue; }
-      if (!isHost && newPg.elements.some(el => planeGraphs(el).length)) {
+      if (!isHost && newPg.elements.some(el => planeGraphs(el).length || el.type === 'trigonometricCircle')) {
         refused = true;
         continue;
       }
@@ -1008,6 +1049,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
   function acceptProject(info: Client, project: Project): void {
     if (room.project?.pages.some(page => page.elements.some(el =>
       (el.type === 'math' && !info.mathElements) || (el.type === 'coordinatePlane' && !info.coordinatePlanes)
+      || (el.type === 'trigonometricCircle' && !info.trigonometricCircles)
       || (info.host && !info.coordinatePlaneGraphs && planeGraphs(el).length)
       || (info.host && !info.coordinatePlaneGraphPoints && el.type === 'coordinatePlane' && el.significantPoints)
       || (info.host && !info.coordinatePlaneParameters && el.type === 'coordinatePlane' && el.parameters)
@@ -1070,7 +1112,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
       if (before.get(c.uid) === JSON.stringify(cur)) continue;
       any = true;
       sendTo(c.sock, { t: 'rights', ...cur });
-      if (c.coordinatePlaneParameters) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
+      if (c.coordinatePlaneParameters || c.trigonometricCircles) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
     }
     if (any) broadcastUsers();
   }
@@ -1388,7 +1430,7 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
     sendTo(c.sock, { t: 'rights', ...accessFor(c) });
     // состав видимых страниц мог измениться: скрытая страница пропадает у гостя сразу, открытая — появляется
     if (room.project) sendTo(c.sock, { t: 'project', project: projectFor(c), by: -1 });
-    if (c.coordinatePlaneParameters) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
+    if (c.coordinatePlaneParameters || c.trigonometricCircles) sendTo(c.sock, { t: 'plane-playback-snapshot', planePlayback: playbackFor(c) });
   }
 
   return {

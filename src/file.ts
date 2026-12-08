@@ -2,6 +2,12 @@ import { GRAPH_LIMITS, readPlaneGraphs, readPlanePointOptions } from './coordina
 import { readPlaneParameters } from './coordinate-plane-parameters';
 import { readTableFields } from './tables/file';
 import { readPlaneSettings, validPlaneFrame } from './coordinate-plane';
+import {
+  TRIG_LIMITS,
+  readTrigCircleAnimation,
+  readTrigCircleSettings,
+  validTrigCircleFrame,
+} from './trigonometric-circle';
 import { MAX_MATH_LATEX, MAX_MATH_XML, readMathInk } from './math/data';
 import { isAvatarEmoji, isAvatarPhoto } from './avatar-value';
 import { isReactionStampKind } from './reaction-stamp';
@@ -60,6 +66,7 @@ const COMMON_OPTIONAL: Record<string, Check> = {
 /** Обязательные и необязательные поля известных элементов: имя → проверка. */
 const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Check> }> = {
   coordinatePlane: { req: { x: isNum, y: isNum, w: isNum, h: isNum }, opt: {} },
+  trigonometricCircle: { req: { x: isNum, y: isNum, w: isNum, h: isNum, angle: isNum }, opt: {} },
   reactionStamp: {
     req: {
       x: isNum, y: isNum, w: v => isNum(v) && v > 0, h: v => isNum(v) && v > 0,
@@ -200,6 +207,41 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     else delete out.graphs;
     if (significantPoints) out.significantPoints = significantPoints;
     else delete out.significantPoints;
+  }
+  if (raw.type === 'trigonometricCircle') {
+    const frame = { x: raw.x as number, y: raw.y as number, w: raw.w as number, h: raw.h as number };
+    const angle = raw.angle as number;
+    const settings = readTrigCircleSettings(raw.settings);
+    const animation = raw.animation !== undefined ? readTrigCircleAnimation(raw.animation) : undefined;
+    if (
+      !validTrigCircleFrame(frame) ||
+      angle < TRIG_LIMITS.angle[0] ||
+      angle > TRIG_LIMITS.angle[1] ||
+      !settings ||
+      (raw.animation !== undefined && !animation) ||
+      (raw.locked !== undefined && !isBool(raw.locked))
+    ) {
+      return null;
+    }
+    for (const key of Object.keys(out)) {
+      if (
+        !Object.hasOwn(frame, key) &&
+        !Object.hasOwn(COMMON_OPTIONAL, key) &&
+        !['id', 'type', 'angle', 'settings', 'animation', 'locked', 'reactions', 'color', 'width'].includes(key)
+      ) {
+        delete out[key];
+      }
+    }
+    if ('color' in out && (!isStr(out.color) || !/^#[\da-f]{6}$/i.test(out.color))) delete out.color;
+    if (
+      'width' in out &&
+      (!isNum(out.width) || out.width < TRIG_LIMITS.borderWidth[0] || out.width > TRIG_LIMITS.borderWidth[1])
+    ) {
+      delete out.width;
+    }
+    out.settings = settings;
+    if (animation) out.animation = animation;
+    else delete out.animation;
   }
   if (raw.type === 'table') {
     const fields = readTableFields(raw);

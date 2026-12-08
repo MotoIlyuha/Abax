@@ -30,11 +30,11 @@ function currentPreferences() {
   return professionalPreferences() ?? { subjects: [], tools: legacyProfessionalTools() };
 }
 
-/** Рёбра пирамиды из геометрии доски, КП с графиками y = x² − 1 и y = x − 1. */
+/** Рёбра пирамиды из геометрии доски, КП с графиками и тригонометрическая окружность. */
 function mathIllustration(): HTMLElement {
   const art = el('div', 'pt-math-art');
   art.setAttribute('aria-hidden', 'true');
-  const pyramid = fitSolid('pyramid', 28, 14, 121, 94, { id: '', color: '', width: 2 });
+  const pyramid = fitSolid('pyramid', 14, 14, 102, 86, { id: '', color: '', width: 2 });
   const edges = solidGeometry(pyramid).prims.filter((edge) => edge.k === 'seg');
   const edgePath = (hidden: boolean) =>
     edges
@@ -42,24 +42,30 @@ function mathIllustration(): HTMLElement {
       .map((edge) => `M${edge.x0},${edge.y0} L${edge.x1},${edge.y1}`)
       .join(' ');
   art.innerHTML = `<svg viewBox="0 0 316 144" focusable="false">
-    <path d="M149 14h151v116H149z" class="pt-math-plot"/>
-    <path d="M153 27h144m-144 18h144m-144 18h144m-144 18h144m-144 18h144m-144 18h144
-      M171 15v114m18-114v114m18-114v114m18-114v114m18-114v114m18-114v114m18-114v114"
+    <path d="M114 14h104v116H114z" class="pt-math-plot"/>
+    <path d="M118 28h96m-96 18h96m-96 18h96m-96 18h96m-96 18h96m-96 18h96
+      M134 16v112m16-112v112m16-112v112m16-112v112m16-112v112"
       class="pt-math-grid"/>
-    <path d="M153 81h144m-4-3 4 3-4 3M225 128V17m-3 4 3-4 3 4" class="pt-math-axes"/>
-    <path d="M196 128l103-103" class="pt-math-line"/>
-    <path d="M186 14.5Q225 183.5 264 14.5" class="pt-math-curve"/>
+    <path d="M118 82h96m-4-3 4 3-4 3M166 128V18m-3 4 3-4 3 4" class="pt-math-axes"/>
+    <path d="M142 126l70-70" class="pt-math-line"/>
+    <path d="M135 16Q166 168 197 16" class="pt-math-curve"/>
     <g class="pt-math-points">
-      <circle cx="207" cy="81" r="3"/><circle cx="225" cy="99" r="3.6"/><circle cx="243" cy="81" r="3.6"/>
+      <circle cx="150" cy="82" r="2.8"/><circle cx="166" cy="96" r="3.2"/><circle cx="182" cy="82" r="3.2"/>
     </g>
     <g class="pt-math-labels">
-      <text x="231" y="23">y</text><text x="288" y="93">x</text>
-      <text x="201" y="94">−1</text><text x="242" y="95">1</text>
+      <text x="172" y="25">y</text><text x="206" y="93">x</text>
     </g>
+    <path d="M226 14h80v116h-80z" class="pt-math-plot"/>
+    <path d="M232 72h68m-4-2.5 4 2.5-4 2.5M266 116V28m-2.5 4 2.5-4 2.5 4" class="pt-math-axes"/>
+    <circle cx="266" cy="72" r="24" fill="none" class="pt-math-axes"/>
+    <path d="M266 72l17-17" class="pt-math-curve"/>
+    <path d="M283 55v17" stroke="var(--accent)" stroke-width="1.4" stroke-dasharray="2.5 2"/>
+    <path d="M266 72h17" stroke="#147959" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="283" cy="55" r="3" fill="var(--accent)"/>
     <g class="pt-math-solid">
       <path d="${edgePath(true)}" stroke-dasharray="3 4" opacity=".65"/><path d="${edgePath(false)}"/>
     </g>
-    <text class="pt-math-formula" x="75" y="121" text-anchor="middle">
+    <text class="pt-math-formula" x="58" y="119" text-anchor="middle">
       <tspan font-style="italic">y</tspan> = <tspan font-style="italic">x</tspan>² − 1
     </text>
   </svg>`;

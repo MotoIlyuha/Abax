@@ -1,0 +1,50 @@
+{
+  "position": [-1000000000000, 1000000000000],
+  "size": [4, 1000000],
+  "angle": [-10000, 10000],
+  "borderWidth": [0.25, 100],
+  "animation": {
+    "start": [-10000, 10000],
+    "end": [-10000, 10000],
+    "duration": [0.5, 120],
+    "step": [0, 10000],
+    "speeds": [0.25, 0.5, 1, 2, 3, 5],
+    "modes": ["once", "loop", "alternate"],
+    "directions": ["ccw", "cw"]
+  },
+  "units": ["deg", "rad"],
+  "significantAngleFormats": ["deg", "rad", "both"],
+  "valueFormats": ["exact", "decimal", "hidden"],
+  "valuePlacements": ["auto", "card", "inline", "both"],
+  "flags": [
+    "showAxes",
+    "showAxisArrowsAndLabels",
+    "showGrid",
+    "showRadiusVector",
+    "showPoint",
+    "showAngleArc",
+    "showAngleLabel",
+    "showSignificantAngles",
+    "showQuadrants",
+    "showRightTriangle",
+    "showPointCoords",
+    "showFunctionProjections",
+    "showFunctionValues",
+    "showSin",
+    "showCos",
+    "showTg",
+    "showCtg",
+    "snapToSignificant"
+  ],
+  "colors": [
+    "circleColor",
+    "axisColor",
+    "gridColor",
+    "radiusColor",
+    "sinColor",
+    "cosColor",
+    "tgColor",
+    "ctgColor",
+    "backgroundColor"
+  ]
+}

@@ -189,7 +189,7 @@ describe('окно первого входа', () => {
     expect(getProfile().onboarded).toBe(true);
     expect(onboardingOpen()).toBe(false);
     expect(done).toHaveBeenCalledOnce();
-    expect(professionalPreferences()).toEqual({ subjects: ['math'], tools: ['solids', 'formulas', 'coordinate-plane'] });
+    expect(professionalPreferences()).toEqual({ subjects: ['math'], tools: ['solids', 'formulas', 'coordinate-plane', 'trigonometric-circle'] });
   });
 
   it('шаг 4: Enter создаёт проект, Esc закрывает; если стартового проекта нет, окно завершает выбор предметов', () => {

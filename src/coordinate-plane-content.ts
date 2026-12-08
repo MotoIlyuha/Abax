@@ -1,13 +1,56 @@
 import { boardToMath, mathToBoard } from './coordinate-plane';
-import type { CoordinatePlaneEl, Element, PolyEl, ShapeEl, StrokeEl } from './types';
+import { trigBoardToMath, trigCircleRadius, trigMathToBoard } from './trigonometric-circle-math';
+import type { CoordinatePlaneEl, Element, PolyEl, ShapeEl, StrokeEl, TrigonometricCircleEl } from './types';
 
+export type PlaneHostEl = CoordinatePlaneEl | TrigonometricCircleEl;
 export type PlaneContent = (StrokeEl | ShapeEl | PolyEl) & { planeId: string };
+
+export interface PlaneHostFrame {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  originX: number;
+  originY: number;
+  scaleX: number;
+  scaleY: number;
+}
+
+export function isPlaneHost(el: Element | undefined): el is PlaneHostEl {
+  return el?.type === 'coordinatePlane' || el?.type === 'trigonometricCircle';
+}
 
 export function isPlaneContent(el: Element): el is PlaneContent {
   return (el.type === 'stroke' || el.type === 'shape' || el.type === 'poly') && !!el.planeId;
 }
 
-export function planeContains(plane: CoordinatePlaneEl, x: number, y: number): boolean {
+export function planeHostFrame(host: PlaneHostEl): PlaneHostFrame {
+  if (host.type === 'coordinatePlane') {
+    return {
+      x: host.x,
+      y: host.y,
+      w: host.w,
+      h: host.h,
+      originX: host.settings.originX,
+      originY: host.settings.originY,
+      scaleX: host.settings.scaleX,
+      scaleY: host.settings.scaleY,
+    };
+  }
+  const r = trigCircleRadius(host);
+  return {
+    x: host.x,
+    y: host.y,
+    w: host.w,
+    h: host.h,
+    originX: host.w / 2,
+    originY: host.h / 2,
+    scaleX: r,
+    scaleY: r,
+  };
+}
+
+export function planeContains(plane: PlaneHostEl, x: number, y: number): boolean {
   return x >= plane.x && y >= plane.y && x <= plane.x + plane.w && y <= plane.y + plane.h;
 }
 
@@ -16,29 +59,33 @@ export function planeAt(
   x: number,
   y: number,
   allowed: (el: Element) => boolean,
-): CoordinatePlaneEl | undefined {
+): PlaneHostEl | undefined {
   for (let i = elements.length - 1; i >= 0; i--) {
     const el = elements[i];
-    if (el.type === 'coordinatePlane' && planeContains(el, x, y) && allowed(el)) return el;
+    if (isPlaneHost(el) && planeContains(el, x, y) && allowed(el)) return el;
   }
 }
 
-export function planeById(elements: readonly Element[], id?: string): CoordinatePlaneEl | undefined {
-  return id ? elements.find((el): el is CoordinatePlaneEl => el.type === 'coordinatePlane' && el.id === id) : undefined;
+export function planeById(elements: readonly Element[], id?: string): PlaneHostEl | undefined {
+  return id ? elements.find((el): el is PlaneHostEl => isPlaneHost(el) && el.id === id) : undefined;
 }
 
 /** Геометрия хранится в математических единицах с Y вниз, чтобы сохранить контракты фигур и штрихов. */
 export function transformPlaneContent<T extends StrokeEl | ShapeEl | PolyEl>(
   el: T,
-  plane: CoordinatePlaneEl,
+  plane: PlaneHostEl,
   toBoard: boolean,
 ): T {
-  const { scaleX, scaleY } = plane.settings;
+  const { scaleX, scaleY } = planeHostFrame(plane);
+  const toBoardPt = (p: { x: number; y: number }) =>
+    plane.type === 'coordinatePlane' ? mathToBoard(plane, p) : trigMathToBoard(plane, p);
+  const toMathPt = (p: { x: number; y: number }) =>
+    plane.type === 'coordinatePlane' ? boardToMath(plane, p) : trigBoardToMath(plane, p);
   const point = toBoard
-    ? ({ x, y }: { x: number; y: number }) => mathToBoard(plane, { x, y: -y })
+    ? ({ x, y }: { x: number; y: number }) => toBoardPt({ x, y: -y || 0 })
     : (p: { x: number; y: number }) => {
-        const m = boardToMath(plane, p);
-        return { x: m.x, y: -m.y };
+        const m = toMathPt(p);
+        return { x: m.x || 0, y: -m.y || 0 };
       };
   const sx = toBoard ? scaleX : 1 / scaleX;
   const sy = toBoard ? scaleY : 1 / scaleY;
@@ -57,7 +104,7 @@ export function transformPlaneContent<T extends StrokeEl | ShapeEl | PolyEl>(
   return { ...el, width, pts: el.pts.map((p) => ({ ...p, ...point(p) })) };
 }
 
-export function intoPlane<T extends Element>(el: T, plane?: CoordinatePlaneEl): T {
+export function intoPlane<T extends Element>(el: T, plane?: PlaneHostEl): T {
   if (!plane || (el.type !== 'stroke' && el.type !== 'shape' && el.type !== 'poly')) return el;
   const child = { ...transformPlaneContent(el, plane, false), planeId: plane.id };
   if (child.type === 'stroke') child.baseId = null;
@@ -76,7 +123,7 @@ export function fromPlane(el: Element, elements: readonly Element[]): Element {
   return element;
 }
 
-const projections = new WeakMap<Element, { plane: CoordinatePlaneEl; element: Element }>();
+const projections = new WeakMap<Element, { plane: PlaneHostEl; element: Element }>();
 const orders = new WeakMap<readonly Element[], readonly Element[]>();
 
 export function withPlaneContents(ids: ReadonlySet<string>, elements: readonly Element[]): Set<string> {
@@ -85,7 +132,7 @@ export function withPlaneContents(ids: ReadonlySet<string>, elements: readonly E
   return expanded;
 }
 
-/** Подъекты следуют за своей КП, сохраняя порядок между собой. */
+/** Подъекты следуют за своим математическим контейнером, сохраняя порядок между собой. */
 export function planeLayerOrder(elements: readonly Element[]): readonly Element[] {
   const cached = orders.get(elements);
   if (cached) return cached;
@@ -98,7 +145,7 @@ export function planeLayerOrder(elements: readonly Element[]): readonly Element[
     contents.set(el.planeId, children);
   }
   const ordered = elements.flatMap((el) =>
-    isPlaneContent(el) ? [] : [el, ...(el.type === 'coordinatePlane' ? (contents.get(el.id) ?? []) : [])],
+    isPlaneContent(el) ? [] : [el, ...(isPlaneHost(el) ? (contents.get(el.id) ?? []) : [])],
   );
   orders.set(elements, ordered);
   return ordered;

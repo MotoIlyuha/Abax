@@ -6,6 +6,8 @@ import { STIKY_NOTE_W, STIKY_NOTE_H } from './geom';
 import { fitSolid, SOLID_CLICK_SIZE } from './solid';
 import { opacityField } from './state';
 import { createCoordinatePlane, fitPlaneFrame, PLANE_CLICK_SIZE } from './coordinate-plane';
+import { createTrigonometricCircle, fitTrigCircleFrame } from './trigonometric-circle';
+import { TRIG_CLICK_SIZE } from './trigonometric-circle-math';
 
 /** Минимальные экранные размеры новых фигур. */
 const SHAPE_SIZE: Record<ShapeEl['shape'], [number, number]> = {
@@ -30,7 +32,7 @@ const SOLID_TOOLS = new Set<ToolId>(['cube', 'box', 'prism', 'pyramid', 'truncPy
 
 /** Инструмент можно «выронить» на холст — на нём появляется соответствующий объект. */
 export function canDropTool(tool: ToolId): boolean {
-  return SHAPE_TOOLS.has(tool) || SOLID_TOOLS.has(tool) || tool === 'stikyNote' || tool === 'coordinatePlane';
+  return SHAPE_TOOLS.has(tool) || SOLID_TOOLS.has(tool) || tool === 'stikyNote' || tool === 'coordinatePlane' || tool === 'trigonometricCircle';
 }
 
 export interface DropStyle {
@@ -55,6 +57,10 @@ export function toolDropElement(
   if (tool === 'coordinatePlane') {
     const { w, h } = PLANE_CLICK_SIZE;
     return createCoordinatePlane(id, fitPlaneFrame(at.x - w / 2, at.y - h / 2, at.x + w / 2, at.y + h / 2));
+  }
+  if (tool === 'trigonometricCircle') {
+    const { w, h } = TRIG_CLICK_SIZE;
+    return createTrigonometricCircle(id, fitTrigCircleFrame(at.x - w / 2, at.y - h / 2, at.x + w / 2, at.y + h / 2));
   }
   if (tool === 'stikyNote') {
     return {

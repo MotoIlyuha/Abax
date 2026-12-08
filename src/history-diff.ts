@@ -52,6 +52,7 @@ const POLYLINE = noun('ломаная', 'ломаные', 'ломаных', 'f')
 const POLYGON = noun('многоугольник', 'многоугольника', 'многоугольников', 'm');
 const FORMULA = noun('формулу', 'формулы', 'формул', 'f');
 const COORDINATE_PLANE = noun('координатная плоскость', 'координатные плоскости', 'координатных плоскостей', 'f');
+const TRIG_CIRCLE = noun('тригонометрическая окружность', 'тригонометрические окружности', 'тригонометрических окружностей', 'f');
 const REACTION_STAMP = noun('штамп', 'штампа', 'штампов', 'm');
 const TEXT = noun('текст', 'текста', 'текстов', 'm');
 const STIKY_NOTE = noun('липкий стикер', 'липких стикера', 'липких стикеров', 'm');
@@ -74,6 +75,7 @@ function nounOf(el: Element): Noun {
     case 'image': return el.page ? PAGE_LINK : IMAGE;
     case 'solid': return SOLID_NOUNS[el.solid] ?? SOLID;
     case 'coordinatePlane': return COORDINATE_PLANE;
+    case 'trigonometricCircle': return TRIG_CIRCLE;
     case 'table': return TABLE;
     case 'task': return TASK;
     default: return OBJECT;

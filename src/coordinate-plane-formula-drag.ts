@@ -86,7 +86,12 @@ export function initFormulaDrag(canvas: HTMLCanvasElement, canEdit: () => boolea
         if (planeContains(el, px, py)) return el;
       } else if (isPlaneContent(el)) {
         const plane = planeById(elements, el.planeId);
-        if (plane && planeContains(plane, px, py) && hitTest(fromPlane(el, elements), px, py, 0)) return plane;
+        if (
+          plane?.type === 'coordinatePlane' &&
+          planeContains(plane, px, py) &&
+          hitTest(fromPlane(el, elements), px, py, 0)
+        )
+          return plane;
       } else if ((!('opacity' in el) || el.opacity !== 0) && hitTest(el, px, py, 0)) return;
     }
   }

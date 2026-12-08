@@ -2,6 +2,7 @@
 // всё, что целиком ниже линии нажатия, сдвигается вниз, освобождая место.
 
 import { foundationFor, withAttached } from './attachment';
+import { isPlaneContent } from './coordinate-plane-content';
 import { elementAABB, translateElement } from './geom';
 import type { Element } from './types';
 
@@ -12,7 +13,7 @@ import type { Element } from './types';
  * на странице PDF, которую линия разрезала, не отрываются от неё.
  */
 export function spreadTargets(elements: Element[], y: number): Set<string> {
-  const ids = new Set(elements.filter(el => elementAABB(el).y0 >= y).map(el => el.id));
+  const ids = new Set(elements.filter(el => !isPlaneContent(el) && elementAABB(el).y0 >= y).map(el => el.id));
   let changed = true;
   while (changed) {
     changed = false;

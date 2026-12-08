@@ -39,6 +39,7 @@ const subjectToolIcons: Record<ProfessionalTool, string> = {
   solids: TOOL_ICONS.cube,
   formulas: TOOL_ICONS.handwrittenMath,
   'coordinate-plane': TOOL_ICONS.coordinatePlane,
+  'trigonometric-circle': TOOL_ICONS.trigonometricCircle,
 };
 
 type Provider = 'email' | 'telegram' | 'google';
@@ -124,13 +125,13 @@ export function button(cls: string, text: string, icon?: string): HTMLButtonElem
   return b;
 }
 
-/** Невидимые рёбра показаны пунктиром, как на доске. */
+/** Невидимые рёбра показаны пунктиром, как на доске; рядом формула и единичная окружность. */
 function mathPreview(): HTMLElement {
   const preview = el('span', 'ob-subject-preview');
   const style = { id: '', color: '', width: 2 };
   const solids = [
-    fitSolid('cube', 31, 37, 91, 97, style),
-    fitSolid('pyramid', 112, 22, 211, 97, style),
+    fitSolid('cube', 18, 37, 74, 97, style),
+    fitSolid('pyramid', 94, 22, 182, 97, style),
   ];
   const edges = solids.flatMap(solid => solidGeometry(solid).prims)
     .filter(edge => edge.k === 'seg');
@@ -142,13 +143,20 @@ function mathPreview(): HTMLElement {
       <path d="${path(true)}" stroke-dasharray="3 4" opacity=".65"/>
       <path d="${path(false)}"/>
     </g>
-    <path class="ob-math-divider" d="M239 25v70" stroke="currentColor"/>
-    <g class="ob-math-formula" fill="currentColor" font-size="29">
-      <text x="263" y="71"><tspan font-style="italic">V</tspan> =</text>
-      <text x="322" y="53" font-size="20" text-anchor="middle">1</text>
-      <path d="M313 62h18" stroke="currentColor" stroke-width="1.5"/>
-      <text x="322" y="83" font-size="20" text-anchor="middle">3</text>
-      <text x="337" y="71" font-style="italic">S<tspan font-size="14" dy="6">осн</tspan><tspan dy="-6"> h</tspan></text>
+    <path class="ob-math-divider" d="M200 25v70" stroke="currentColor"/>
+    <g class="ob-math-formula" fill="currentColor" font-size="25">
+      <text x="216" y="70"><tspan font-style="italic">V</tspan> =</text>
+      <text x="266" y="54" font-size="18" text-anchor="middle">1</text>
+      <path d="M258 62h16" stroke="currentColor" stroke-width="1.5"/>
+      <text x="266" y="81" font-size="18" text-anchor="middle">3</text>
+      <text x="280" y="70" font-style="italic">S<tspan font-size="12" dy="5">осн</tspan><tspan dy="-5"> h</tspan></text>
+    </g>
+    <path class="ob-math-divider" d="M334 25v70" stroke="currentColor"/>
+    <g fill="none" stroke="currentColor" stroke-linecap="round">
+      <path d="M352 60h66M385 93V27" stroke-width="1.4" opacity=".55"/>
+      <circle cx="385" cy="60" r="24" stroke-width="1.8"/>
+      <path d="M385 60l17-17" stroke-width="2" stroke="var(--accent, #3273f5)"/>
+      <circle cx="402" cy="43" r="3" fill="var(--accent, #3273f5)" stroke="none"/>
     </g>
   </svg>`;
   return preview;

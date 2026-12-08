@@ -15,6 +15,11 @@ export const PROFESSIONAL_TOOLS = {
     description: 'Стройте графики, исследуйте функции и анимируйте переменные',
     tools: ['coordinatePlane'],
   },
+  'trigonometric-circle': {
+    label: 'Тригонометрическая окружность',
+    description: 'Исследуйте углы и тригонометрические функции с помощью интерактивной единичной окружности',
+    tools: ['trigonometricCircle'],
+  },
 } as const;
 
 export type ProfessionalTool = keyof typeof PROFESSIONAL_TOOLS;
@@ -28,8 +33,9 @@ export const SUBJECTS: readonly {
   {
     id: 'math',
     label: 'Математика',
-    description: 'Объёмные фигуры, формулы с клавиатуры и от руки, координатная плоскость',
-    tools: ['solids', 'formulas', 'coordinate-plane'],
+    description:
+      'Объёмные фигуры, формулы с клавиатуры и от руки, координатная плоскость и тригонометрическая окружность',
+    tools: ['solids', 'formulas', 'coordinate-plane', 'trigonometric-circle'],
   },
 ];
 

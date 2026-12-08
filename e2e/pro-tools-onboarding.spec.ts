@@ -19,8 +19,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.locator('.ob-window')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
       const math = page.getByRole('checkbox', { name: 'Математика' });
       const tools = page.locator('.ob-subject-tool');
-      await expect(tools).toHaveText(['Стереометрия', 'Формулы', 'Координатная плоскость']);
+      await expect(tools).toHaveText([
+        'Стереометрия',
+        'Формулы',
+        'Координатная плоскость',
+        'Тригонометрическая окружность',
+      ]);
       await expect(tools.filter({ hasText: 'Координатная плоскость' }).locator('svg')).toHaveCount(1);
+      await expect(tools.filter({ hasText: 'Тригонометрическая окружность' }).locator('svg')).toHaveCount(1);
       const continueButton = page.locator('.ob-subject-continue');
       await expect(continueButton).toHaveAccessibleName('Продолжить без дополнительных инструментов');
       const buttonSize = () =>
@@ -51,14 +57,18 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const solids = page.locator('#btn-professional-solids');
       const formula = page.locator('#toolbar [data-tool="handwrittenMath"]');
       const plane = page.locator('#toolbar [data-tool="coordinatePlane"]');
+      const trig = page.locator('#toolbar [data-tool="trigonometricCircle"]');
       await expect(solids).toBeVisible();
       await expect(formula).toHaveCount(1);
       await expect(plane).toHaveCount(1);
+      await expect(trig).toHaveCount(1);
       const sameIsland = await solids.evaluate(
         (el) =>
           el
             .closest('.toolbar-island')
-            ?.querySelectorAll('[data-tool="handwrittenMath"], [data-tool="coordinatePlane"]').length === 2,
+            ?.querySelectorAll(
+              '[data-tool="handwrittenMath"], [data-tool="coordinatePlane"], [data-tool="trigonometricCircle"]',
+            ).length === 3,
       );
       expect(sameIsland).toBe(true);
       await page.reload();
@@ -66,6 +76,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(solids).toBeVisible();
       await expect(formula).toHaveCount(1);
       await expect(plane).toHaveCount(1);
+      await expect(trig).toHaveCount(1);
       expect(downloads).toEqual([]);
     });
   });
@@ -94,8 +105,10 @@ test('основные инструменты при пропуске и изм�
   const formula = page.locator('#toolbar [data-tool="handwrittenMath"]');
   const solids = page.locator('#btn-professional-solids');
   const plane = page.locator('#toolbar [data-tool="coordinatePlane"]');
+  const trig = page.locator('#toolbar [data-tool="trigonometricCircle"]');
   await expect(formula).toHaveCount(0);
   await expect(plane).toHaveCount(0);
+  await expect(trig).toHaveCount(0);
   await expect(page.locator('#btn-solids')).toHaveCount(0);
   const more = page.locator('#btn-more-tools');
   const panel = page.getByRole('complementary', { name: 'Инструменты' });
@@ -107,14 +120,15 @@ test('основные инструменты при пропуске и изм�
   await expect(count).toHaveText('Добавлено: 0');
   await expect(removeAll).toBeDisabled();
   await addAll.click();
-  await expect(count).toHaveText('Добавлено: 3');
+  await expect(count).toHaveText('Добавлено: 4');
   await expect(addAll).toBeDisabled();
   await expect(solids).toBeVisible();
   await expect(formula).toHaveCount(1);
   await expect(plane).toHaveCount(1);
+  await expect(trig).toHaveCount(1);
   await category.press('Space');
   await expect(removeAll).toBeHidden();
-  await expect(category).toContainText('3 из 3');
+  await expect(category).toContainText('4 из 4');
   await category.press('Enter');
   await expect(removeAll).toBeVisible();
   const close = panel.getByRole('button', { name: 'Закрыть', exact: true });
@@ -141,12 +155,13 @@ test('основные инструменты при пропуске и изм�
   await panel.getByRole('button', { name: 'Убрать «Формулы»' }).click();
   await expect(solids).toHaveCount(0);
   await expect(formula).toHaveCount(0);
-  await expect(count).toHaveText('Добавлено: 1');
+  await expect(count).toHaveText('Добавлено: 2');
   await addAll.click();
-  await expect(count).toHaveText('Добавлено: 3');
+  await expect(count).toHaveText('Добавлено: 4');
   await removeAll.click();
   await expect(count).toHaveText('Добавлено: 0');
   await expect(plane).toHaveCount(0);
+  await expect(trig).toHaveCount(0);
   expect(await board.count('solid')).toBe(1);
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

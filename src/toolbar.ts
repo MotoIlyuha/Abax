@@ -28,6 +28,7 @@ export const TOOL_DEFS: ToolDef[] = [
   { id: 'text', title: 'Текст', icon: TOOL_ICONS.text },
   { id: 'handwrittenMath', title: 'Формула', icon: TOOL_ICONS.handwrittenMath },
   { id: 'coordinatePlane', title: 'Координатная плоскость', icon: TOOL_ICONS.coordinatePlane },
+  { id: 'trigonometricCircle', title: 'Тригонометрическая окружность', icon: TOOL_ICONS.trigonometricCircle },
   { id: 'table', title: 'Таблица', icon: TOOL_ICONS.table },
   { id: 'stikyNote', title: 'Липкие стикеры', icon: TOOL_ICONS.stikyNote },
   // раздвинуть: всё, что ниже линии, уезжает вниз
@@ -64,7 +65,7 @@ export const TOOL_DEFS: ToolDef[] = [
 const DEF_BY_ID = new Map(TOOL_DEFS.map(t => [t.id, t]));
 
 /** Инструменты без цвета: у липких стикеров своя палитра, подсветка — фиксированного цвета (у лазерной указки цвет выбирается). */
-const COLORLESS_TOOLS = new Set<ToolId>(['table', 'select', 'pan', 'eraser', 'partEraser', 'stikyNote', 'task', 'comment', 'reactionStamp', 'spread', 'flash', 'coordinatePlane']);
+const COLORLESS_TOOLS = new Set<ToolId>(['table', 'select', 'pan', 'eraser', 'partEraser', 'stikyNote', 'task', 'comment', 'reactionStamp', 'spread', 'flash', 'coordinatePlane', 'trigonometricCircle']);
 
 /** Нужен ли инструменту выбор цвета и толщины на панели инструментов. */
 export function toolUsesColor(id: ToolId): boolean {
@@ -178,7 +179,7 @@ export function groupColumns(group: ToolbarGroup): number {
 
 function islandOf(item: ToolbarItem): number {
   if (item.type === 'group') return item.id === 'solids' ? 1 : 0;
-  if (item.id === 'handwrittenMath' || item.id === 'coordinatePlane') return 1;
+  if (item.id === 'handwrittenMath' || item.id === 'coordinatePlane' || item.id === 'trigonometricCircle') return 1;
   return item.id === 'comment' || item.id === 'reactionStamp' ? 2 : 0;
 }
 
@@ -206,7 +207,7 @@ export function defaultToolbar(): ToolbarConfig {
   return {
     items, dividers: applyDefaultIslands(items), presets: 0,
     // «Панорама» убрана с панели по умолчанию; включается горячей клавишей H
-    hidden: [tool('pan'), tool('coordinatePlane')],
+    hidden: [tool('pan'), tool('coordinatePlane'), tool('trigonometricCircle')],
     keys: { ...DEFAULT_KEYS },
   };
 }
