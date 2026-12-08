@@ -23,8 +23,10 @@ export const VIDEO = {
   height: 720,
   fps: 30,
   seconds: 13,
-  // размах параметра a: от 0.4 до 1.3 за 4.2 с, затем обратно; к концу ролика он снова на 0.4
-  param: { from: 0.4, to: 1.3, duration: 4.2 },
+  // размах параметра a: 0.4 → 1.3 одним проходом (mode: once) за 2.6 с.
+  // «once» важен: когда параметр останавливается, приложение снова считает значимые точки,
+  // и на пике зритель видит пересчитанные координаты. Обратно ползунок едет вручную.
+  param: { from: 0.4, to: 1.3, duration: 2.6, mode: 'once' },
 };
 
 /** Отметка хронометража: ABAX_PROMO_DEBUG=1 показывает, где расходуется время режиссуры. */
@@ -104,86 +106,143 @@ export async function recordHero({ browser, theme, baseUrl, server, project, gue
   await releaseRemoteCursors(page);
   await guest.hold(400);
 
-  // ----- 1.9-4.2: преподаватель открывает «Графики» и запускает анимацию параметра.
-  // Панель морфится ~0.7 с, поэтому ждём её готовности, а не фиксированное время:
-  // в кадре панель живёт меньше полутора секунд.
+  // ----- 1.5-3.7: преподаватель открывает «Графики» ровно на один клик по Play.
+  // Панель живёт в кадре около секунды: дольше она закрывала бы собой весь график,
+  // а перестройку параболы зритель должен видеть на чистой доске.
   await timeline.at(1.5);
   const planeCenter = { x: plane.x + plane.w / 2, y: plane.y + plane.h - 40 };
-  pointer = await smoothTo(page, pointer, planeCenter, 420);
-  await page.waitForTimeout(120);
+  pointer = await smoothTo(page, pointer, planeCenter, 380);
+  await page.waitForTimeout(90);
   const trigger = page.locator('.plane-graph-trigger');
   const triggerBox = await trigger.boundingBox();
-  pointer = await smoothTo(page, pointer, { x: triggerBox.x + 16, y: triggerBox.y + 16 }, 320);
-  await page.waitForTimeout(90);
+  pointer = await smoothTo(page, pointer, { x: triggerBox.x + 16, y: triggerBox.y + 16 }, 260);
+  await page.waitForTimeout(70);
   mark('курсор на «Графики»', timeline);
   await trigger.click();
   const panel = page.locator('#coordinate-plane-graphs');
   await panel.waitFor({ state: 'visible', timeout: 4000 });
-  await page.waitForFunction(
-    () => {
-      const node = document.getElementById('coordinate-plane-graphs');
-      if (!node) return false;
-      return node.getBoundingClientRect().width > 400 && Number(getComputedStyle(node).opacity) > 0.9;
-    },
-    null,
-    { timeout: 4000 },
-  );
+  const panelReady = async () => {
+    await page.waitForFunction(
+      () => {
+        const node = document.getElementById('coordinate-plane-graphs');
+        if (!node) return false;
+        return node.getBoundingClientRect().width > 400 && Number(getComputedStyle(node).opacity) > 0.9;
+      },
+      null,
+      { timeout: 4000 },
+    );
+    // панель держим в кадре чуть дольше кадра композитора: иначе Chromium не успевает её показать
+    await page.waitForTimeout(340);
+  };
+  await panelReady();
   mark('панель раскрыта', timeline);
-  // панель держим в кадре чуть дольше кадра композитора: иначе Chromium не успевает её показать
-  await page.waitForTimeout(1000);
   const play = page.getByRole('dialog', { name: 'Графики', exact: true }).getByRole('button', {
     name: /Запустить анимацию/,
   });
   const playBox = await play.first().boundingBox();
-  pointer = await smoothTo(page, pointer, { x: playBox.x + 15, y: playBox.y + 15 }, 250);
-  await page.waitForTimeout(60);
-  // ученица тоже у панели: параметр запускают при ней, поэтому в кадре есть курсор
-  await guest.moveTo({ x: playBox.x + 16, y: playBox.y + 16 }, { duration: 620 });
+  pointer = await smoothTo(page, pointer, { x: playBox.x + 15, y: playBox.y + 15 }, 150);
+  // ученица рядом с кнопкой: параметр запускают при ней
+  await guest.moveTo({ x: playBox.x + 18, y: playBox.y + 18 }, { duration: 300 });
   const startedAt = await startParamAnimation(page, play, timeline);
   mark('анимация запущена', timeline);
-  await page.waitForTimeout(140);
+  await page.waitForTimeout(80);
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(160);
+  mark('панель закрыта', timeline);
 
+  // ----- парабола перестраивается на чистой доске; ученица идёт к новой точке пересечения
+  const topAt = startedAt + VIDEO.param.duration;
+  pointer = await smoothTo(page, pointer, teacherRest, 520);
+  await holdUntil(guest, timeline, Math.max(timeline.elapsed + 0.2, topAt - 1.7));
+  mark('старт к точке (ready ' + guest.socket?.readyState + ', DOM ' + (await remoteCursor(page)) + ')', timeline);
+  await guest.moveTo(crossingAtMax, { duration: 1600 });
+  await releaseRemoteCursors(page);
+  mark('у точки (DOM ' + (await remoteCursor(page)) + ')', timeline);
+
+  /** Открывает панель «Графики» и ждёт, пока она доедет: кнопка видна по наведению. */
+  async function openGraphPanel() {
+    await page.mouse.move(triggerBox.x + 16, triggerBox.y + 16);
+    await page.waitForTimeout(160);
+    await trigger.click({ force: true });
+    await panel.waitFor({ state: 'visible', timeout: 4000 });
+    await panelReady();
+  }
+
+  /** Короткое движение бегунка и отпускание: завершает сессию воспроизведения. */
+  async function nudgeSlider(dx) {
+    const thumb = await sliderThumb(page);
+    if (!thumb) return;
+    await page.mouse.move(thumb.x, thumb.y);
+    await page.mouse.down();
+    await page.mouse.move(thumb.x + dx, thumb.y, { steps: 6 });
+    await page.mouse.up();
+  }
+
+  /** Тянет бегунок до левого края за ms миллисекунд; курсор ученицы едет вместе с бегунком. */
+  async function dragSliderToMin(ms) {
+    const thumb = await sliderThumb(page);
+    if (!thumb) return;
+    await guest.moveTo({ x: thumb.x + 7, y: thumb.y + 13 }, { duration: 240 });
+    await page.mouse.move(thumb.x, thumb.y);
+    await page.mouse.down();
+    const began = Date.now();
+    const steps = 26;
+    for (let i = 1; i <= steps; i += 1) {
+      const x = thumb.x + (thumb.left - thumb.x) * (i / steps);
+      page.mouse.move(x, thumb.y).catch(() => {});
+      guest.send(x + 7, thumb.y + 13);
+      const wait = began + (ms * i) / steps - Date.now();
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    await page.mouse.up();
+  }
+
+  // ----- пик: пока сессия воспроизведения жива, приложение не считает значимые точки.
+  // Короткое движение бегунка и отпускание завершают сессию — подписи координат возвращаются,
+  // и в кадре появляются новые координаты пересечения, то самое, за чем шёл ролик.
+  await holdUntil(guest, timeline, topAt + 0.15);
+  // доска перерисовывается не каждый кадр: после остановки параметра просим перерисовать
+  // (requestRender у приложения свой), иначе подписи координат остаются от предыдущего кадра
+  await page.evaluate(() => window.__doska.requestRender());
+  await page.waitForTimeout(200);
+  if (process.env.ABAX_PROMO_DEBUG) {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(QC_DIR, `peak-a-${theme}.png`) });
+    await page.evaluate(() => window.__doska.requestRender());
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(QC_DIR, `peak-b-${theme}.png`) });
+  }
+  await holdUntil(guest, timeline, topAt + 1.9);
+  mark('пауза на пике с подписями', timeline);
   if (process.env.ABAX_PROMO_DEBUG) {
     const probe = await page.evaluate(() => {
       const plane = window.__doska.state.board.elements.find((e) => e.type === 'coordinatePlane');
-      return {
-        ids: (plane.graphs ?? []).map((g) => g.id),
-        sp: plane.significantPoints ? Object.keys(plane.significantPoints) : null,
-        spGraphs: plane.significantPoints?.graphs ? Object.keys(plane.significantPoints.graphs) : null,
-      };
+      return { value: plane.parameters?.['parabola:a']?.value, sp: !!plane.significantPoints?.coordinates };
     });
-    console.log('    проба состояния на ходу:', JSON.stringify(probe));
+    console.log('    проба на пике:', JSON.stringify(probe));
   }
 
-  // ----- дальше: панель уехала, преподаватель возвращается на свободное место
-  pointer = await smoothTo(page, pointer, teacherRest, 560);
+  // ----- возврат: панель, перетаскивание бегунка до 0,4 — после отпускания подписи снова на месте
+  await openGraphPanel();
+  mark('панель для возврата', timeline);
+  await dragSliderToMin(1000);
+  mark('ползунок вернулся на 0,4', timeline);
+  await page.waitForTimeout(90);
+  await page.keyboard.press('Escape');
+  mark('панель закрыта, подписи вернулись', timeline);
 
-  // параметр доходит до 1.3 через duration после фактического старта: к этому мгновению
-  // ученик и подъезжает к новой точке пересечения
-  const topAt = startedAt + VIDEO.param.duration;
-  await holdUntil(guest, timeline, Math.max(timeline.elapsed + 0.3, topAt - 1.85));
-  mark('старт к точке (ready ' + guest.socket?.readyState + ', DOM ' + (await remoteCursor(page)) + ')', timeline);
-  await guest.moveTo(crossingAtMax, { duration: 1700 });
-  await releaseRemoteCursors(page);
-  mark('у точки (DOM ' + (await remoteCursor(page)) + ')', timeline);
-  if (process.env.ABAX_PROMO_DEBUG) {
-    await page.screenshot({ path: path.join(RAW_DIR, `debug-point-${theme}.png`) });
-    const all = await page.evaluate(() => [...document.querySelectorAll('.remote-cursor')].map((el) => `${el.style.left} ${el.style.top} ${el.outerHTML.length}`));
-    console.log('    все remote-cursor:', JSON.stringify(all));
-  }
-  await guest.hold(450);
+  // снимаем выделение с плоскости: рамка с замочком и зумом в первом кадре не нужна
+  await page.mouse.click(690, 652);
+  await page.mouse.move(teacherRest.x, teacherRest.y);
+  await page.waitForTimeout(140);
+  await page.evaluate(() => window.__doska.requestRender());
 
-  // ----- параметр возвращается к 0.4, курсор ученика уходит на спокойную позицию
-  await timeline.at(topAt + 1.2);
-  await guest.moveTo(guestRest, { duration: 1800 });
+  // ----- финальная пауза: доска снова a = 0.4, подписи на месте — кадр совпадает с первым
+  await guest.moveTo(guestRest, { duration: 1300 });
   await releaseRemoteCursors(page);
+  // момент, с которого кадр снова равен первому: доска в 0.4, подписи на месте, курсор в покое
+  const restAt = timeline.elapsed;
   mark('вернулся в покой', timeline);
-  // пишем с запасом: точку зацикливания выбираем по картинке (loopTrim), а не по часам,
-  // поэтому хвост ролика должен заходить за возврат параметра, иначе резать нечего
-  const backAt = startedAt + 2 * VIDEO.param.duration;
-  await holdUntil(guest, timeline, backAt + 3.2);
+  await holdUntil(guest, timeline, restAt + 1.9);
   await settle(page, 3);
   const planned = timeline.elapsed;
   const frames = await recorder.stop();
@@ -191,7 +250,7 @@ export async function recordHero({ browser, theme, baseUrl, server, project, gue
 
   const listFile = path.join(RAW_DIR, `concat-${theme}.txt`);
   writeConcatFile(frames, listFile);
-  const cut = loopTrim(frames, listFile);
+  const cut = loopTrim(frames, listFile, { fromTime: restAt + 1.0 });
   if (cut < frames.length) {
     frames.length = cut;
     writeConcatFile(frames, listFile);
@@ -199,6 +258,29 @@ export async function recordHero({ browser, theme, baseUrl, server, project, gue
   const duration = clipDuration(frames);
   console.log(`  хронометраж: план ${planned.toFixed(2)} с, кадров ${frames.length}, клип ${duration.toFixed(2)} с`);
   return { listFile, frames, duration };
+}
+
+/**
+ * Где сейчас бегунок ползунка параметра: ползунок — нативный `<input type=range>`,
+ * бегунок 6 px, поэтому крайние положения отсчитываются с отступом 3 px.
+ */
+async function sliderThumb(page) {
+  return page.evaluate(() => {
+    const el = document.querySelector('.plane-parameter-range .range-input-slider');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const min = Number(el.min);
+    const max = Number(el.max);
+    const value = Number(el.value);
+    const k = max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0;
+    const pad = 3;
+    return {
+      x: r.left + pad + (r.width - pad * 2) * k,
+      y: r.top + r.height / 2,
+      left: r.left + pad,
+      value,
+    };
+  });
 }
 
 /**

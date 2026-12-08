@@ -7,6 +7,8 @@
 //   ABAX_LD_LIBRARY_PATH  каталог с libnss3/libnspr4 для Chromium (если система их не находит)
 //   ABAX_LD_PRELOAD       библиотека-заглушка, подгружаемая до Chromium
 //   ABAX_PROMO_TMP     каталог сырых файлов (по умолчанию /tmp/abax-promo)
+//   ABAX_PROMO_OUT     куда складывать готовые файлы (по умолчанию docs/promo в репозитории):
+//                      тяжёлые кадры для лендинга удобно писать сразу в каталог деплоя
 //   ABAX_PROMO_ONLY    какие артефакты снимать: all | stills | video (по умолчанию all)
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -17,7 +19,7 @@ const require = createRequire(import.meta.url);
 
 export const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', '..');
 export const TMP_ROOT = process.env.ABAX_PROMO_TMP || '/tmp/abax-promo';
-export const OUT_DIR = path.join(REPO_ROOT, 'docs', 'promo');
+export const OUT_DIR = process.env.ABAX_PROMO_OUT || path.join(REPO_ROOT, 'docs', 'promo');
 export const CACHE_DIR = path.join(TMP_ROOT, 'cache');
 export const RAW_DIR = path.join(TMP_ROOT, 'raw');
 export const QC_DIR = path.join(TMP_ROOT, 'qc');

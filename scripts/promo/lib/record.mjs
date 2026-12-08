@@ -106,7 +106,7 @@ export function writeConcatFile(frames, file, { minFrame = 1 / 60, maxFrame = 2 
  * Так ролик обрезается ровно там, где параметр вернулся к исходному значению, независимо
  * от того, насколько браузер отстал с отрисовкой.
  */
-export function loopTrim(frames, listFile, { x = 120, width = 240, y = 365, tolerance = 2 } = {}) {
+export function loopTrim(frames, listFile, { x = 120, width = 240, y = 365, tolerance = 2, fromTime = 0 } = {}) {
   if (frames.length < 10) return frames.length;
   const raw = path.join(TMP_ROOT, 'row-gray.raw');
   execFileSync(ffmpegPath(), [
@@ -138,8 +138,12 @@ export function loopTrim(frames, listFile, { x = 120, width = 240, y = 365, tole
   const first = roots.find((root) => root > 0);
   if (!first) return frames.length;
   const peak = roots.reduce((best, root, i) => (root > roots[best] ? i : best), 0);
+  // точку берём только после fromTime: до неё параметр тоже возвращается к исходному значению,
+  // но панель ещё открыта и курсор не на месте — такой кадр не совпадёт с первым
+  const firstTs = frames[0]?.ts ?? 0;
   for (let i = peak; i < roots.length; i += 1) {
     const root = roots[i];
+    if (fromTime && frames[i] && frames[i].ts - firstTs < fromTime) continue;
     if (root > 0 && root <= first + tolerance) return Math.min(frames.length, i + 2);
   }
   return frames.length;

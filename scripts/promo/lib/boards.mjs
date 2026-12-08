@@ -61,8 +61,9 @@ export const THEMES = {
 };
 
 export const SCENE_TEXT = {
+  project: 'Алгебра, 11 класс',
   title: 'Параметры и объём',
-  subtitle: 'Урок алгебры, 11 класс',
+  subtitle: 'Урок алгебры · страница 3 из 6',
   comment: 'Параметр a меняет раствор параболы',
 };
 
@@ -70,8 +71,8 @@ function textEl(id, x, y, value, size, color, extra = {}) {
   return { id, type: 'text', x, y, text: value, size, color, font: 'Inter', ...extra };
 }
 
-function mathEl(id, x, y, latex, math, color, size) {
-  return { id, type: 'math', source: 'keyboard', x, y, w: size * 4.6, h: size, latex, math, color };
+function mathEl(id, x, y, latex, math, color, size, width, height) {
+  return { id, type: 'math', source: 'keyboard', x, y, w: width ?? size * 4.6, h: height ?? size, latex, math, color };
 }
 
 /** Две раскладки: кадр 2× для README и кадр 1280×720 для ролика. */
@@ -212,7 +213,7 @@ export async function sceneProject({ theme = 'light', viewport, params = {} } = 
 
   return {
     id: 'promo-' + theme,
-    name: SCENE_TEXT.title,
+    name: SCENE_TEXT.project,
     createdAt: 1,
     updatedAt: 2,
     pages: [
@@ -235,7 +236,7 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
   const pad = wide ? 96 : 84;
   const colW = wide ? 356 : 306;
   const colGap = wide ? 34 : 28;
-  const topY = wide ? 268 : 232;
+  const topY = wide ? 300 : 262;
   const rowH = wide ? 132 : 112;
   const rowGap = wide ? 30 : 24;
   // стикеры остаются светлыми в обеих темах: на них тёмные чернила, иначе текст не читается
@@ -245,7 +246,6 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
     theme === 'dark'
       ? { green: '#17352a', blue: '#16283f', sand: '#33290f', rose: '#361c22' }
       : notes;
-  const cardFill = (color) => color;
   const card = (id, x, y, w, h, label, fill) => ({
     id,
     type: 'shape',
@@ -255,7 +255,7 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
     w,
     h,
     color: palette.ink,
-    fill: cardFill(fill),
+    fill,
     width: 1.3,
     radius: 16,
     text: label,
@@ -276,6 +276,34 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
   const x0 = pad;
   const x1 = x0 + colW + colGap;
   const x2 = x1 + colW + colGap;
+
+  // мини-график внизу: парабола x² − 4x + 3 и прямая y = 2 — та же математика, что в стикерах
+  const mini = modules.createCoordinatePlane('mini-plane', {
+    x: wide ? x1 : x1,
+    y: wide ? 628 : 560,
+    w: wide ? 420 : 330,
+    h: wide ? 196 : 168,
+  });
+  mini.settings = {
+    ...mini.settings,
+    originX: Math.round(mini.w * 0.5),
+    originY: Math.round((4.6 / 7.2) * mini.h),
+    scaleX: mini.w / 10.4,
+    scaleY: mini.h / 7.2,
+    linkedScales: false,
+    gridOpacity: palette.plane.gridOpacity,
+    axisColor: palette.plane.axis,
+    gridColor: palette.plane.grid,
+    backgroundColor: palette.plane.background,
+    gridWidth: 0.8,
+    axisWidth: 1.4,
+  };
+  mini.graphs = [
+    { id: 'parabola', latex: 'x^{2}-4x+3', color: palette.graphs.parabola, width: 3, style: 'solid', visible: true },
+    { id: 'line', latex: '2', color: palette.graphs.line, width: 3, style: 'solid', visible: true },
+  ];
+  mini.significantPoints = { intersections: true, coordinates: true, graphs: { parabola: { roots: true, extrema: true } } };
+
   const elements = [
     textEl('title', pad, wide ? 88 : 72, 'Разбор задачи вместе', wide ? 50 : 38, palette.ink, { bold: true }),
     textEl('subtitle', pad + 2, wide ? 156 : 122, 'Илья ведёт разбор, Алина проверяет корни', wide ? 22 : 18, palette.muted),
@@ -287,12 +315,14 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
     sticky('n3', x1, topY, colW, rowH, 'Нашли точки пересечения с прямой', notes.sand),
     sticky('n4', x1, topY + rowH + rowGap, colW, rowH, 'Координаты считаем вместе', notes.rose),
     sticky('n5', x2, topY, colW, rowH, 'Проверить ответ на графике', notes.blue),
-    sticky('n6', x2, topY + rowH + rowGap, colW, rowH, 'Записать вывод в тетрадь', notes.green),
+    mini,
+    mathEl('formula', pad, wide ? 654 : 588, 'y=x^{2}-4x+3', 'y = x² − 4x + 3', palette.graphs.parabola, wide ? 34 : 28),
+    textEl('roots', pad + 4, wide ? 712 : 636, 'x₁ = 1,   x₂ = 3', wide ? 24 : 20, palette.muted),
   ];
 
   return {
     id: 'promo-collab-' + theme,
-    name: 'Разбор задачи вместе',
+    name: 'Задачи с параметром',
     createdAt: 1,
     updatedAt: 2,
     pages: [
@@ -305,8 +335,10 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
         comments: [
           {
             id: 'thread-1',
-            targetElementId: 'n3',
-            x: x1 + colW - 10,
+            // обсуждение висит на заметке в правой колонке: карточка раскрывается под ней,
+            // на свободном месте — текст соседних стикеров не перекрывается
+            targetElementId: 'n5',
+            x: x2 + colW - 10,
             y: topY + 10,
             messages: [
               {
@@ -314,7 +346,7 @@ export async function collabProject({ theme = 'light', viewport } = {}) {
                 authorId: 'promo-ilya',
                 authorName: 'Илья',
                 text: 'Проверим обе точки на графике и запишем координаты.',
-                createdAt: 1,
+                createdAt: Date.now() - 4 * 60 * 1000,
               },
             ],
           },
@@ -390,7 +422,8 @@ export async function catalogProjects({ theme = 'light', now = Date.now() } = {}
         { left: 300, top: 6, width: 244 },
       ),
       mathEl('v1', 0, 330, String.raw`V=S_{b}\cdot h`, 'V = Sосн · h', palette.ink, 32),
-      mathEl('v2', 300, 336, String.raw`V=\frac{1}{3}S_{b}\cdot h`, 'V = ⅓ Sосн · h', palette.graphs.parabola, 30),
+      // дробь выше обычной формулы: бокс выше и шире, иначе в миниатюре знаки выглядят мельче соседних
+      mathEl('v2', 300, 330, String.raw`V=\frac{1}{3}S_{b}\cdot h`, 'V = ⅓ Sосн · h', palette.graphs.parabola, 32, 220, 46),
       textEl('t1', 0, 400, 'Все рёбра призмы видны', 21, palette.muted),
       textEl('t2', 300, 400, 'Высота пирамиды внутри', 21, palette.muted),
     ],

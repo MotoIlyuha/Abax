@@ -22,6 +22,8 @@ import { startRoom } from './lib/room.mjs';
 import { GuestCursor } from './lib/room.mjs';
 
 const THEMES = (process.env.ABAX_PROMO_THEME ?? 'light,dark').split(',').filter(Boolean);
+// какие карточки снимать: ABAX_PROMO_SCENE=hero,collab,catalog (по умолчанию все)
+const SCENES = (process.env.ABAX_PROMO_SCENE ?? 'hero,collab,catalog').split(',').filter(Boolean);
 const report = [];
 
 function ensureBuild() {
@@ -48,15 +50,16 @@ async function main() {
   try {
     if (wanted('stills')) {
       for (const theme of THEMES) {
-        const hero = await shotHero(browser, { theme });
-        const collab = await shotCollab(browser, { theme });
-        const catalog = await shotCatalog(browser, { theme });
+        const hero = SCENES.includes('hero') ? await shotHero(browser, { theme }) : null;
+        const collab = SCENES.includes('collab') ? await shotCollab(browser, { theme }) : null;
+        const catalog = SCENES.includes('catalog') ? await shotCatalog(browser, { theme }) : null;
         const cards = [
           ['promo-hero', hero],
           ['promo-collab', collab],
           ['promo-catalog', catalog],
         ];
         for (const [name, shot] of cards) {
+          if (!shot) continue;
           const out = path.join(OUT_DIR, `${name}-${theme}.png`);
           await composeCard(browser, { shot, theme, out });
           report.push({ file: out, size: sizeOf(out) });
@@ -64,6 +67,7 @@ async function main() {
         }
         // кадры для README: та же композиция, но 830 px по ширине (2× → 1660)
         for (const [name, shot] of [['readme-hero', hero], ['readme-collab', collab]]) {
+          if (!shot) continue;
           const out = path.join(OUT_DIR, `${name}-${theme}.png`);
           await composeCard(browser, { shot, theme, out, width: 830, height: 560, pad: 55 });
           report.push({ file: out, size: sizeOf(out) });
@@ -77,7 +81,7 @@ async function main() {
         const project = await sceneProject({
           theme,
           viewport: { width: 1280, height: 720 },
-          params: { a: VIDEO.param.from, duration: VIDEO.param.duration, mode: 'alternate' },
+          params: { a: VIDEO.param.from, duration: VIDEO.param.duration, mode: VIDEO.param.mode },
         });
         const { server } = await startRoom({ project });
         const guest = new GuestCursor({ server, name: 'Алина', cursorId: theme === 'dark' ? 'mint' : 'coral' });

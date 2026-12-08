@@ -105,9 +105,8 @@ export async function shotCollab(browser, { theme }) {
       const comment = page.locator('.an-comment').first();
       if (await comment.count()) await comment.click({ force: true }).catch(() => {});
       await page.waitForTimeout(600);
-      // курсор ученицы — на свободном месте у стикера «Записать вывод», чтобы карточка
-      // комментария его не перекрывала
-      await guest.moveTo({ x: 1150, y: 415 }, { duration: 700 });
+      // курсор ученицы — у вершины мини-графика внизу доски, вдали от карточки обсуждения
+      await guest.moveTo({ x: 1046, y: 792 }, { duration: 700 });
       await releaseRemoteCursors(page);
       await guest.hold(320);
       await settle(page, 4);
@@ -117,14 +116,19 @@ export async function shotCollab(browser, { theme }) {
   return file;
 }
 
-/** Каталог проектов на домашней странице. */
+/**
+ * Каталог проектов на домашней странице. Внутри всегда светлая тема: превью проектов
+ * и примеры досок светлые, поэтому тёмной остаётся только студийная рамка карточки —
+ * в кадре нет смеси тёмных превью со светлыми.
+ */
 export async function shotCatalog(browser, { theme }) {
-  const projects = await catalogProjects({ theme });
+  const appTheme = 'light';
+  const projects = await catalogProjects({ theme: appTheme });
   const file = shotPath('catalog', theme);
   await withBoard(browser, {
     project: projects[0],
     extraProjects: projects.slice(1),
-    theme,
+    theme: appTheme,
     run: async ({ page, guest }) => {
       guest.send(300, 300);
       await page.locator('#btn-home').click();
