@@ -18,6 +18,7 @@
     "electron": "electron .",
     "dist": "npm run build && electron-builder --win nsis portable",
     "collab:demo": "node scripts/collab-demo.mjs",
+    "promo:capture": "node scripts/promo/capture.mjs",
     "relay": "node relay/index.cjs",
     "test": "vitest run",
     "test:watch": "vitest",

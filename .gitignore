@@ -30,3 +30,12 @@ dist-admin/
 storybook-static/
 
 /public/math-model/
+
+# тяжёлые промо-ассеты лендинга: в git только то, что рендерится в README.md
+# (readme-hero-*.png, readme-collab-*.png, readme-demo-*.gif), остальное собирается
+# в каталог деплоя через ABAX_PROMO_OUT=… npm run promo:capture
+docs/promo/promo-*.png
+docs/promo/hero-*.mp4
+docs/promo/hero-*.webm
+docs/promo/hero-*-poster.png
+docs/promo/readme-demo-*.webp
