@@ -539,7 +539,7 @@ describe('инструменты и живые объекты', () => {
     const p = (x: number, y: number) => ({ x, y, p: 0.5 });
     state.livePoly = { pts: [p(0, 0), p(10, 0), p(10, 0.5)], cursor: null };
     commitPoly(false);
-    expect(state.board.elements[0]).toMatchObject({ type: 'poly', closed: false, width: 4 * 1.1 });
+    expect(state.board.elements[0]).toMatchObject({ type: 'poly', closed: false, width: 4 });
     expect((state.board.elements[0] as { pts: unknown[] }).pts).toHaveLength(2);
 
     state.livePoly = { pts: [p(0, 0), p(10, 0), p(10, 10)], cursor: null };
@@ -563,6 +563,31 @@ describe('инструменты и живые объекты', () => {
     expect(poly).toMatchObject({ opacity: 0.5 });
     expect(state.tool).toBe('select');
     expect([...state.selection]).toEqual([poly.id]);
+  });
+
+  it('повторный выбор ломаной и уход с выделения толстого элемента не меняют толщину инструмента', () => {
+    const p = (x: number, y: number) => ({ x, y, p: 0.5 });
+    pickTool('poly');
+    state.livePoly = { pts: [p(0, 0), p(10, 0)], cursor: null };
+    commitPoly(false);
+    pickTool('poly');
+    state.livePoly = { pts: [p(0, 20), p(10, 20)], cursor: null };
+    commitPoly(false);
+    expect(state.board.elements[0]).toMatchObject({ type: 'poly', width: 4 });
+    expect(state.board.elements[1]).toMatchObject({ type: 'poly', width: 4 });
+
+    // Выделение штриха маркера (широкого) не должно переносить его толщину на «Линию»
+    setTool('highlighter');
+    beginStroke('highlighter', p(0, 0));
+    extendStroke(p(10, 0));
+    endStroke();
+    const hl = state.board.elements[2];
+    setTool('select');
+    setSelection([hl.id]);
+    expect(state.style.width).toBeCloseTo(4 * 3.2);
+    pickTool('line');
+    expect(state.style.width).toBe(4);
+    expect(state.style.color).toBe('#1f2329');
   });
 
   it('штрих наследует прозрачность стиля', () => {

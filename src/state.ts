@@ -699,11 +699,13 @@ export function pickTool(tool: ToolId, anchor?: HTMLElement): void {
 export function setTool(tool: ToolId): void {
   if (state.tool === tool) return;
   clearStickyTool(); // режим массового добавления снимается выбором другого инструмента
-  const kindChanged = presetKind(state.tool) !== presetKind(tool);
+  const prev = state.tool;
+  const kindChanged = presetKind(prev) !== presetKind(tool);
   state.tool = tool;
   state.commentHoverId = null;
   if (tool === 'pen' || tool === 'highlighter' || tool === 'handwrittenMath') state.selection = new Set();
-  if (kindChanged) state.style = { ...activePreset() };
+  // при уходе с выделения сбрасываем подхваченный у выделенного элемента стиль к пресету инструмента
+  if (kindChanged || prev === 'select') state.style = { ...activePreset() };
   state.liveStroke = null;
   state.drawingPlaneId = null;
   state.liveShape = null;
@@ -966,7 +968,7 @@ export function commitPoly(closed: boolean): void {
   while (pts.length > 1 && Math.hypot(pts[pts.length - 1].x - pts[pts.length - 2].x, pts[pts.length - 1].y - pts[pts.length - 2].y) < 1) pts.pop();
   const min = closed ? 3 : 2;
   if (pts.length < min) { update(); return; }
-  const el: Element = { id: uid(), type: 'poly', closed, color: state.style.color, width: state.style.width * 1.1, ...opacityField(state.style.opacity), pts };
+  const el: Element = { id: uid(), type: 'poly', closed, color: state.style.color, width: state.style.width, ...opacityField(state.style.opacity), pts };
   const plane = planeById(state.board.elements, lp.planeId);
   if (lp.planeId && !plane) { update(); return; }
   addElement(intoPlane(el, plane));

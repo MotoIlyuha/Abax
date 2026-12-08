@@ -989,11 +989,12 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'triangle':
       case 'line':
       case 'arrow':
+        // толщина без множителя: фигура сразу выделяется и её толщина отражается в панели
         state.drawingPlaneId = drawingPlaneAt(s.x, s.y)?.id ?? null;
         state.liveShape = {
           planeId: state.drawingPlaneId ?? undefined,
           shape: tool, ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y,
-          color: state.style.color, width: state.style.width * 1.3, ...opacityField(state.style.opacity),
+          color: state.style.color, width: state.style.width, ...opacityField(state.style.opacity),
         };
         action = { pid: e.pointerId, kind: 'shape' };
         update();

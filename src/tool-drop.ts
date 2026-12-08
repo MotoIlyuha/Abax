@@ -77,7 +77,7 @@ export function toolDropElement(
   if (tool === 'poly') {
     const pts = POLY_POINTS.map(p => ({ x: at.x + p.x / zoom, y: at.y + p.y / zoom, p: p.p }));
     const poly: PolyEl = {
-      id, type: 'poly', closed: false, color: style.color, width: style.width * 1.1,
+      id, type: 'poly', closed: false, color: style.color, width: style.width,
       ...opacityField(style.opacity), pts,
     };
     return poly;

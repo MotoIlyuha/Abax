@@ -43,7 +43,7 @@ describe('перетаскивание инструментов на холст'
 
   it('ломаная - зигзаг из иконки инструмента', () => {
     const el = toolDropElement('poly', 'p1', at, 1, style, '#ffe066');
-    expect(el).toMatchObject({ type: 'poly', closed: false, color: '#123456' });
+    expect(el).toMatchObject({ type: 'poly', closed: false, color: '#123456', width: 3 });
     if (el?.type !== 'poly') throw new Error('ожидалась ломаная');
     expect(el.pts).toHaveLength(5);
     expect(el.pts[2]).toMatchObject({ x: at.x, y: at.y + 40 });

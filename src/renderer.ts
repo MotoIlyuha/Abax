@@ -1704,7 +1704,7 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
     if (plane) { ctx.save(); clipToPlane(ctx, plane); }
     ctx.globalAlpha = state.style.opacity ?? 1;
     ctx.strokeStyle = state.style.color;
-    ctx.lineWidth = state.style.width * 1.1;
+    ctx.lineWidth = state.style.width;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     if (lp.pts.length > 1) {
