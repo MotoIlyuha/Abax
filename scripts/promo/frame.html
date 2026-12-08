@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Abax promo frame</title>
+    <style>
+      /* Студийная подложка промо-карточки: мягкий градиент, скруглённое окно, деликатная тень. */
+      :root {
+        --shot: '';
+        --w: 1600px;
+        --h: 1060px;
+        --pad: 80px;
+        --radius: 16px;
+        --stage: #eef2f7;
+        --stage2: #e2e8f1;
+        --glow: rgba(255, 255, 255, 0.85);
+        --edge: rgba(24, 39, 61, 0.12);
+        --shadow: 0 44px 90px -32px rgba(20, 33, 51, 0.42), 0 8px 24px -12px rgba(20, 33, 51, 0.24);
+        --frame-line: rgba(255, 255, 255, 0.7);
+      }
+      html.light {
+        --stage: #eff3f8;
+        --stage2: #e2e8f1;
+        --glow: rgba(255, 255, 255, 0.9);
+        --edge: rgba(24, 39, 61, 0.1);
+        --shadow: 0 40px 84px -34px rgba(23, 37, 56, 0.38), 0 10px 26px -14px rgba(23, 37, 56, 0.22);
+        --frame-line: rgba(255, 255, 255, 0.75);
+      }
+      html.dark {
+        --stage: #0d1117;
+        --stage2: #0a0e13;
+        --glow: rgba(88, 132, 214, 0.18);
+        --edge: rgba(148, 178, 220, 0.16);
+        --shadow: 0 44px 96px -36px rgba(0, 0, 0, 0.86), 0 10px 30px -16px rgba(0, 0, 0, 0.7);
+        --frame-line: rgba(160, 190, 226, 0.18);
+      }
+      * { box-sizing: border-box; }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: var(--w);
+        height: var(--h);
+        overflow: hidden;
+      }
+      body {
+        display: grid;
+        place-items: center;
+        background:
+          radial-gradient(120% 90% at 18% 0%, var(--glow) 0%, transparent 58%),
+          radial-gradient(90% 80% at 92% 100%, var(--glow) 0%, transparent 62%),
+          linear-gradient(160deg, var(--stage) 0%, var(--stage2) 100%);
+        font-family: 'Inter', system-ui, sans-serif;
+      }
+      .card {
+        position: relative;
+        width: calc(var(--w) - var(--pad) * 2);
+        height: calc(var(--h) - var(--pad) * 2);
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: #ffffff;
+        border: 1px solid var(--edge);
+        box-shadow: var(--shadow);
+        isolation: isolate;
+      }
+      .card::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        box-shadow: inset 0 0 0 1px var(--frame-line);
+        pointer-events: none;
+      }
+      .card img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top left;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card"><img id="shot" alt="" /></div>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
+      document.documentElement.classList.add(theme);
+      const w = Number(params.get('w') || 1600);
+      const h = Number(params.get('h') || 1060);
+      const pad = Number(params.get('pad') || 80);
+      document.documentElement.style.setProperty('--w', w + 'px');
+      document.documentElement.style.setProperty('--h', h + 'px');
+      document.documentElement.style.setProperty('--pad', pad + 'px');
+      const img = document.getElementById('shot');
+      img.src = decodeURIComponent(params.get('shot') || '');
+      img.decode?.().catch(() => {});
+    </script>
+  </body>
+</html>
