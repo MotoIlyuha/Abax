@@ -4,13 +4,18 @@
 реальный локальный хаб совместной работы (`electron/share.cjs`), реальные сообщения курсора по WebSocket.
 Вёрстка карточек — только рамка, тень и подложка; интерфейс внутри не подменяется.
 
+В git лежат только файлы, которые рендерятся в корневом `README.md`: `readme-hero-*.png`,
+`readme-collab-*.png` и `readme-demo-*.gif` (≈3,6 МБ). Тяжёлые кадры лендинга — `promo-*.png`
+(3200×2120), видео `hero-*.mp4/.webm`, постеры и webp — в репозиторий не попадают: их пишут
+через `ABAX_PROMO_OUT=… npm run promo:capture` прямо в каталог деплоя.
+
 ## Что лежит в каталоге
 
 ### Карточки для сайта — 1600×1060, снято в 2× (файлы 3200×2120)
 
 | файл | размер файла | что на карточке |
 | --- | --- | --- |
-| `promo-hero-light.png` | 705 КБ | светлая доска: график с подписями координат, формулы, призма с объёмом |
+| `promo-hero-light.png`¹ | 705 КБ | светлая доска: график с подписями координат, формулы, призма с объёмом |
 | `promo-hero-dark.png` | 780 КБ | то же в тёмной теме |
 | `promo-collab-light.png` | 818 КБ | совместная работа: два курсора, стикеры, карточка комментария, мини-график |
 | `promo-collab-dark.png` | 875 КБ | то же в тёмной теме |
@@ -25,6 +30,8 @@
 | `readme-hero-dark.png` | 308 КБ |
 | `readme-collab-light.png` | 327 КБ |
 | `readme-collab-dark.png` | 339 КБ |
+
+¹ все `promo-*.png` — только в деплое лендинга, в git их нет (см. «Вес репозитория»).
 
 ### Hero-ролик — 1280×720, 30 fps, ≈12,3 с, зациклен
 
@@ -79,18 +86,34 @@
 </picture>
 ```
 
-### Ролик с постером и GIF-запасным вариантом
+### Анимация для README — GIF через `<picture>`
+
+GitHub вырезает `<video>` и `<source>` из Markdown, поэтому в `README.md` стоит GIF
+(в светлой и тёмной теме он подхватывается сам):
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/promo/readme-demo-dark.gif">
+  <img src="docs/promo/readme-demo-light.gif" width="960" height="540"
+       alt="Анимация параметра и курсор ученицы на доске Abax">
+</picture>
+```
+
+### Ролик для лендинга
+
+Для обычной HTML-страницы лучше видео: оно в разы легче GIF и плавнее.
+Файлы собираются мимо репозитория (`ABAX_PROMO_OUT`) и деплоятся вместе с сайтом:
 
 ```html
 <video autoplay muted loop playsinline width="1280" height="720"
-       poster="docs/promo/hero-light-poster.png" aria-label="Анимация параметра на доске Abax">
-  <source src="docs/promo/hero-light.webm" type="video/webm">
-  <source src="docs/promo/hero-light.mp4" type="video/mp4">
-  <img src="docs/promo/readme-demo-light.gif" width="960" height="540" alt="Анимация параметра на доске Abax">
+       poster="/static/promo/hero-light-poster.png" aria-label="Анимация параметра на доске Abax">
+  <source src="/static/promo/hero-light.webm" type="video/webm">
+  <source src="/static/promo/hero-light.mp4" type="video/mp4">
+  <img src="/static/promo/readme-demo-light.gif" width="960" height="540" alt="Анимация параметра на доске Abax">
 </video>
 ```
 
-Тёмная тема — те же теги с `-dark` в именах файлов. Оба сниппета уже стоят в корневом `README.md`.
+Тёмная тема — те же теги с `-dark` в именах файлов. Карточки и GIF уже стоят в корневом `README.md`.
 
 ## Как переснять
 
@@ -113,16 +136,31 @@ ABAX_PROMO_DEBUG=1 npm run promo:capture      # отметки хрономет�
 
 ## Вес репозитория
 
-В `git` лежит около 11 МБ бинарных файлов — для первого релиза это допустимо, но при регулярных
-пересъёмках история начнёт расти. Правило на будущее:
+В git лежит только то, что рендерится в `README.md`:
 
-- в репозитории держим только то, что встроено в `README.md`: `readme-hero-*.png`,
-  `readme-collab-*.png`, `hero-*.mp4/.webm`, `hero-*-poster.png`, `readme-demo-*.gif/.webp`
-  (≈2,5 МБ);
-- тяжёлые кадры 3200×2120 для лендинга пишем сразу мимо репозитория:
-  `ABAX_PROMO_OUT=../landing/static/promo npm run promo:capture`;
-- если такие файлы уже попали в историю, убираем их из индекса:
-  `git rm --cached docs/promo/promo-*.png` и добавляем шаблон в `.gitignore`.
+| файлы | вес |
+| --- | --- |
+| `readme-hero-{light,dark}.png` | 597 КБ |
+| `readme-collab-{light,dark}.png` | 666 КБ |
+| `readme-demo-{light,dark}.gif` | 2,4 МБ |
+| **итого** | **≈3,6 МБ** |
+
+Тяжёлое (кадры сайта 3200×2120, `hero-*.mp4/.webm`, постеры, webp) в `.gitignore`
+и собирается мимо репозитория:
+
+```bash
+ABAX_PROMO_OUT=../landing/static/promo npm run promo:capture
+```
+
+Если такие файлы уже попали в историю — убрать из индекса и оставить на диске:
+
+```bash
+git rm --cached docs/promo/promo-*.png docs/promo/hero-*.mp4 docs/promo/hero-*.webm \
+  docs/promo/hero-*-poster.png docs/promo/readme-demo-*.webp
+```
+
+В README вместо `<video>` стоит `<picture>` с GIF: GitHub вырезает `<video>` и `<source>`
+при рендере Markdown. Тег `<video>` из раздела «Сниппеты» ниже — для лендинга, там он работает.
 
 ## Найденные дефекты и что с ними сделано
 
