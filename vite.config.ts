@@ -106,6 +106,7 @@ export default defineConfig(({ command }) => ({
       input: {
         board: resolve(__dirname, 'index.html'),
         contacts: resolve(__dirname, 'contacts/index.html'),
+        landing: resolve(__dirname, 'landing/index.html'),
         plans: resolve(__dirname, 'plans/index.html'),
         offer: resolve(__dirname, 'offer/index.html'),
         terms: resolve(__dirname, 'terms/index.html'),
