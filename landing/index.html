@@ -83,75 +83,264 @@
 
     <main id="main">
       <section class="hero">
-        <div class="shell">
-          <p class="pill">Без регистрации · работает в браузере, на Windows и Android</p>
-          <h1 class="hero__title">Онлайн-доска для математики, которая открывается сразу</h1>
+        <div class="hero__backdrop" aria-hidden="true">
+          <span class="hero__grid"></span>
+          <span class="hero__glow"></span>
+          <svg class="hero__curve hero__curve--left" viewBox="0 0 420 420" aria-hidden="true" focusable="false">
+            <path
+              d="M8 356c70 0 92-262 166-262s96 208 178 208"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+            <path
+              d="M8 250h404"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1"
+              stroke-dasharray="2 8"
+              opacity="0.6"
+            />
+            <circle cx="204" cy="196" r="3" fill="currentColor" />
+            <circle cx="330" cy="302" r="3" fill="currentColor" />
+          </svg>
+          <svg class="hero__curve hero__curve--right" viewBox="0 0 420 420" aria-hidden="true" focusable="false">
+            <path
+              d="M12 210c44-92 96-104 134-30s70 118 128 62 92-96 134-56"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            />
+            <path
+              d="M212 8v404"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1"
+              stroke-dasharray="2 8"
+              opacity="0.6"
+            />
+            <circle cx="146" cy="180" r="3" fill="currentColor" />
+          </svg>
+        </div>
+
+        <div class="shell hero__inner">
+          <p class="pill">
+            <span class="pill__dot" aria-hidden="true"></span>
+            <span>Без регистрации · работает в браузере, на Windows и Android</span>
+          </p>
+
+          <h1 class="hero__title">
+            Онлайн-доска для математики, которая <span class="hero__accent">открывается сразу</span>
+          </h1>
+
           <p class="hero__lead">
             Живые графики с параметрами, рукописные формулы, стереометрия и совместная работа в одном окне. Ученик
             заходит по ссылке без регистрации.
           </p>
-          <div class="hero__cta">
-            <a class="btn btn--primary" href="../">Открыть доску сейчас</a>
-            <a class="btn btn--ghost" href="https://github.com/MotoIlyuha/Abax/releases/latest" rel="noreferrer"
-              >Скачать приложение</a
-            >
-          </div>
-          <p class="hero__facts">
-            <span>Локальный режим бесплатно навсегда</span>
-            <span aria-hidden="true">·</span>
-            <span>14 дней Tutor бесплатно</span>
-            <span aria-hidden="true">·</span>
-            <span>Без автопродления</span>
-          </p>
 
-          <figure class="stage">
-            <video
-              class="stage__video"
-              id="hero-video"
-              muted
-              loop
-              playsinline
-              preload="metadata"
-              width="1280"
-              height="720"
-              poster="../promo/hero-light-poster.png"
-              data-poster-light="../promo/hero-light-poster.png"
-              data-poster-dark="../promo/hero-dark-poster.png"
-              aria-label="Запись урока на доске Abax: параметр меняет параболу, курсор ученицы переходит к точке пересечения"
+          <div class="hero__cta">
+            <a class="btn btn--primary btn--hero" href="../">
+              <span>Открыть доску сейчас</span>
+              <svg class="btn__arrow" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false">
+                <path
+                  d="M3.5 10h12M10.5 5 15.5 10l-5 5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+            <a
+              class="btn btn--ghost btn--hero"
+              href="https://github.com/MotoIlyuha/Abax/releases/latest"
+              rel="noreferrer"
             >
-              <source
-                src="../promo/hero-light.webm"
-                type="video/webm"
-                data-src-light="../promo/hero-light.webm"
-                data-src-dark="../promo/hero-dark.webm"
-              />
-              <source
-                src="../promo/hero-light.mp4"
-                type="video/mp4"
-                data-src-light="../promo/hero-light.mp4"
-                data-src-dark="../promo/hero-dark.mp4"
-              />
-            </video>
-            <figcaption class="stage__bar">
-              <span class="stage__hint"
-                >Настоящая запись: параметр a от 0,4 до 1,3, координаты пересчитываются на лету</span
+              <svg class="btn__icon" viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" focusable="false">
+                <path
+                  d="M10 3v9M6.2 8.4 10 12.2l3.8-3.8M4 15.5h12"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>Скачать приложение</span>
+            </a>
+          </div>
+
+          <ul class="hero__facts">
+            <li>
+              <svg
+                class="hero__fact-icon"
+                viewBox="0 0 16 16"
+                width="15"
+                height="15"
+                aria-hidden="true"
+                focusable="false"
               >
-              <button class="stage__toggle" type="button" data-video-toggle aria-label="Пауза">
-                <svg class="icon-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                <path
+                  d="m3.4 8.3 3 3 6.2-6.4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>Локальный режим бесплатно навсегда</span>
+            </li>
+            <li>
+              <svg
+                class="hero__fact-icon"
+                viewBox="0 0 16 16"
+                width="15"
+                height="15"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="m3.4 8.3 3 3 6.2-6.4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>14 дней Tutor бесплатно</span>
+            </li>
+            <li>
+              <svg
+                class="hero__fact-icon"
+                viewBox="0 0 16 16"
+                width="15"
+                height="15"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path
+                  d="m3.4 8.3 3 3 6.2-6.4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.9"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+              <span>Без автопродления</span>
+            </li>
+          </ul>
+
+          <div class="hero__showcase">
+            <figure class="stage">
+              <video
+                class="stage__video"
+                id="hero-video"
+                muted
+                loop
+                playsinline
+                preload="metadata"
+                width="1280"
+                height="720"
+                poster="../promo/hero-light-poster.png"
+                data-poster-light="../promo/hero-light-poster.png"
+                data-poster-dark="../promo/hero-dark-poster.png"
+                aria-label="Запись урока на доске Abax: параметр меняет параболу, курсор ученицы переходит к точке пересечения"
+              >
+                <source
+                  src="../promo/hero-light.webm"
+                  type="video/webm"
+                  data-src-light="../promo/hero-light.webm"
+                  data-src-dark="../promo/hero-dark.webm"
+                />
+                <source
+                  src="../promo/hero-light.mp4"
+                  type="video/mp4"
+                  data-src-light="../promo/hero-light.mp4"
+                  data-src-dark="../promo/hero-dark.mp4"
+                />
+              </video>
+              <figcaption class="stage__bar">
+                <span class="stage__live">
+                  <span class="stage__live-dot" aria-hidden="true"></span>
+                  Живая запись урока
+                </span>
+                <span class="stage__hint">Параметр a от 0,4 до 1,3: координаты точек пересчитываются на лету</span>
+                <button class="stage__toggle" type="button" data-video-toggle aria-label="Пауза">
+                  <svg
+                    class="icon-pause"
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M9 5v14M15 5v14"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.2"
+                      stroke-linecap="round"
+                    />
+                  </svg>
+                  <svg
+                    class="icon-play"
+                    viewBox="0 0 24 24"
+                    width="16"
+                    height="16"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" />
+                  </svg>
+                </button>
+              </figcaption>
+            </figure>
+
+            <ul class="stage__notes">
+              <li>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
                   <path
-                    d="M9 5v14M15 5v14"
+                    d="M2 13c3 0 3-9 6-9s3 9 6 9"
                     fill="none"
                     stroke="currentColor"
-                    stroke-width="2.2"
+                    stroke-width="1.6"
                     stroke-linecap="round"
                   />
                 </svg>
-                <svg class="icon-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
-                  <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" />
+                <span>Параметр a на лету</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                  <path
+                    d="M3 2.4 12.6 7l-4.2 1.5L6.6 13 3 2.4Z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linejoin="round"
+                  />
                 </svg>
-              </button>
-            </figcaption>
-          </figure>
+                <span>Курсор ученика в реальном времени</span>
+              </li>
+              <li>
+                <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                  <path
+                    d="M6.6 9.4 9.4 6.6M7 4l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9M9 12l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <span>Вход по ссылке без регистрации</span>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
 

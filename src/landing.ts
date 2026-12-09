@@ -103,6 +103,25 @@ function swapVideo(theme: Theme): void {
   );
 }
 
+/* Шапка: капсула прижимается и получает плотную тень после прокрутки */
+
+function initHeader(): void {
+  const topbar = document.querySelector<HTMLElement>('.topbar');
+  if (!topbar) return;
+
+  let frame = 0;
+  const sync = (): void => {
+    frame = 0;
+    topbar.classList.toggle('is-scrolled', window.scrollY > 6);
+  };
+  const queue = (): void => {
+    if (frame === 0) frame = window.requestAnimationFrame(sync);
+  };
+
+  window.addEventListener('scroll', queue, { passive: true });
+  sync();
+}
+
 /* Видео в hero */
 
 let manuallyPaused = false;
@@ -290,6 +309,7 @@ scheme.addEventListener('change', () => {
   if (!readStoredTheme()) applyTheme(scheme.matches ? 'dark' : 'light', false);
 });
 
+initHeader();
 initVideo();
 initTabs();
 initPricing();
