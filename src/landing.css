@@ -31,6 +31,10 @@
   --glass: rgba(255, 255, 255, 0.72);
   --glass-border: rgba(23, 41, 35, 0.09);
   --glass-shadow: 0 1px 2px rgba(23, 41, 35, 0.04), 0 18px 40px -28px rgba(23, 41, 35, 0.55);
+  --glass-shadow-scrolled:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 1px 2px rgba(23, 41, 35, 0.06), 0 26px 50px -30px rgba(23, 41, 35, 0.7);
+  --glass-shadow-flat: 0 10px 22px -20px rgba(23, 41, 35, 0.6);
+  --glass-shadow-flat-scrolled: 0 16px 32px -22px rgba(23, 41, 35, 0.75);
   --shadow-1: 0 1px 2px rgba(23, 41, 35, 0.05), 0 10px 30px -18px rgba(23, 41, 35, 0.45);
   --shadow-2: 0 2px 6px rgba(23, 41, 35, 0.05), 0 40px 80px -44px rgba(23, 41, 35, 0.55);
   --radius-sm: 10px;
@@ -70,6 +74,10 @@
     --glass: rgba(20, 27, 24, 0.62);
     --glass-border: rgba(237, 243, 239, 0.1);
     --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 18px 40px -26px rgba(0, 0, 0, 0.85);
+    --glass-shadow-scrolled:
+      inset 0 1px 0 rgba(237, 243, 239, 0.07), 0 1px 2px rgba(0, 0, 0, 0.55), 0 26px 50px -30px rgba(0, 0, 0, 0.9);
+    --glass-shadow-flat: 0 10px 22px -20px rgba(0, 0, 0, 0.8);
+    --glass-shadow-flat-scrolled: 0 16px 34px -22px rgba(0, 0, 0, 0.92);
     --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px -18px rgba(0, 0, 0, 0.8);
     --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.45), 0 40px 90px -40px rgba(0, 0, 0, 0.9);
   }
@@ -103,6 +111,10 @@
   --glass: rgba(20, 27, 24, 0.62);
   --glass-border: rgba(237, 243, 239, 0.1);
   --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 18px 40px -26px rgba(0, 0, 0, 0.85);
+  --glass-shadow-scrolled:
+    inset 0 1px 0 rgba(237, 243, 239, 0.07), 0 1px 2px rgba(0, 0, 0, 0.55), 0 26px 50px -30px rgba(0, 0, 0, 0.9);
+  --glass-shadow-flat: 0 10px 22px -20px rgba(0, 0, 0, 0.8);
+  --glass-shadow-flat-scrolled: 0 16px 34px -22px rgba(0, 0, 0, 0.92);
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px -18px rgba(0, 0, 0, 0.8);
   --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.45), 0 40px 90px -40px rgba(0, 0, 0, 0.9);
 }
@@ -349,10 +361,7 @@ ul {
 
 .topbar.is-scrolled .topbar__inner {
   border-color: color-mix(in srgb, var(--accent) 24%, var(--glass-border));
-  box-shadow:
-    inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent),
-    0 1px 2px rgba(23, 41, 35, 0.05),
-    0 26px 50px -30px rgba(23, 41, 35, 0.7);
+  box-shadow: var(--glass-shadow-scrolled);
 }
 
 .brand {
@@ -1361,7 +1370,7 @@ ul {
   }
 }
 
-@media (max-width: 1099px) {
+@media (max-width: 1279px) {
   .hero__curve {
     display: none;
   }
@@ -1391,7 +1400,12 @@ ul {
     border-width: 0 0 1px;
     border-radius: 0 0 20px 20px;
     background: color-mix(in srgb, var(--paper) 88%, transparent);
-    box-shadow: 0 14px 28px -24px rgba(23, 41, 35, 0.75);
+    box-shadow: var(--glass-shadow-flat);
+  }
+
+  .topbar.is-scrolled .topbar__inner {
+    border-color: var(--glass-border);
+    box-shadow: var(--glass-shadow-flat-scrolled);
   }
 
   .brand {
@@ -1410,7 +1424,6 @@ ul {
     padding-inline: 0.25rem;
     overflow-x: auto;
     scrollbar-width: none;
-    mask-image: linear-gradient(to right, #000 88%, transparent 100%);
   }
 
   .topnav::-webkit-scrollbar {
@@ -1613,10 +1626,6 @@ ul {
     animation-delay: 0.3s;
   }
 
-  .pill__dot {
-    animation: pill-pulse 2.8s var(--ease) infinite;
-  }
-
   .stage__live-dot {
     animation: live-pulse 2.6s var(--ease) infinite;
   }
@@ -1631,20 +1640,6 @@ ul {
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes pill-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
-  }
-
-  70% {
-    box-shadow: 0 0 0 0.42rem transparent;
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 transparent;
   }
 }
 
