@@ -363,6 +363,7 @@
 
           <div class="tabs">
             <div class="tabs__list" role="tablist" aria-label="Сценарии урока">
+              <span class="tabs__indicator" aria-hidden="true"></span>
               <button
                 class="tabs__tab"
                 role="tab"
@@ -483,52 +484,138 @@
         </div>
       </section>
 
-      <section class="section section--tight" aria-labelledby="engineering">
+      <section class="section section--tight" id="engineering" aria-labelledby="engineering-title">
         <div class="shell">
           <header class="section__head">
-            <p class="kicker">Как устроено</p>
-            <h2 id="engineering">Инженерные решения, которые заметны на уроке</h2>
+            <p class="kicker">Надёжность</p>
+            <h2 id="engineering-title">Всё, что нужно уроку, работает без сюрпризов</h2>
+            <p class="section__lead">
+              Перо отзывается мгновенно, материалы урока защищены, а занятие продолжается, даже если пропал интернет.
+            </p>
           </header>
-          <ul class="grid">
-            <li class="card">
-              <span class="card__icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+
+          <ul class="bento">
+            <li class="bento__item bento__item--graph bento__card bento__card--demo" data-reveal-item>
+              <div class="demo__head">
+                <p class="demo__kicker">Живой график с параметром</p>
+                <p class="demo__hint">Двигайте ползунок: точки пересечения пересчитываются сами</p>
+              </div>
+              <div class="demo__body">
+                <svg class="graph" viewBox="0 0 276 310" role="img" aria-labelledby="graph-title graph-desc">
+                  <title id="graph-title">Графики y = ax² - 2 и y = x + 1</title>
+                  <desc id="graph-desc">
+                    Парабола и прямая пересекаются в двух точках, положение параболы задаёт параметр a
+                  </desc>
                   <path
-                    d="M13 3 5 13.5h5L9.5 21 19 10h-5.5L13 3Z"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linejoin="round"
+                    class="graph__grid"
+                    d="M54 14V284M84 14V284M114 14V284M144 14V284M174 14V284M204 14V284M234 14V284M264 14V284M30 272H264M30 242H264M30 212H264M30 182H264M30 152H264M30 122H264M30 92H264M30 62H264M30 32H264"
                   />
+                  <path class="graph__axis" d="M30 182H264M114 14V284" />
+                  <path class="graph__curve graph__curve--line" d="M30 236L252 14" />
+                  <path
+                    class="graph__curve graph__curve--parabola"
+                    data-graph-parabola
+                    d="M36 39.2L39 54.5L42 69.2L45 83.3L48 96.8L51 109.7L54 122L57 133.7L60 144.8L63 155.3L66 165.2L69 174.5L72 183.2L75 191.3L78 198.8L81 205.7L84 212L87 217.7L90 222.8L93 227.3L96 231.2L99 234.5L102 237.2L105 239.3L108 240.8L111 241.7L114 242L117 241.7L120 240.8L123 239.3L126 237.2L129 234.5L132 231.2L135 227.3L138 222.8L141 217.7L144 212L147 205.7L150 198.8L153 191.3L156 183.2L159 174.5L162 165.2L165 155.3L168 144.8L171 133.7L174 122L177 109.7L180 96.8L183 83.3L186 69.2L189 54.5L192 39.2"
+                  />
+                  <circle class="graph__point" data-graph-point="a" cx="74.9" cy="191.1" r="4" />
+                  <circle class="graph__point" data-graph-point="b" cx="183.1" cy="82.9" r="4" />
+                  <text class="graph__tick" x="174" y="197" text-anchor="middle">2</text>
+                  <text class="graph__tick" x="106" y="126" text-anchor="end">2</text>
                 </svg>
-              </span>
-              <h3>Мгновенный вход для ученика</h3>
-              <p>Без аккаунта и оплаты: достаточно открыть ссылку на компьютере, планшете или телефоне.</p>
+                <div class="demo__controls">
+                  <label class="demo__label" for="graph-a"> Параметр <span class="demo__sym">a</span> </label>
+                  <input
+                    class="demo__range"
+                    id="graph-a"
+                    type="range"
+                    min="0.4"
+                    max="1.4"
+                    step="0.05"
+                    value="1"
+                    data-graph-a
+                    aria-describedby="graph-value"
+                  />
+                  <p class="demo__value" id="graph-value"><span>a =</span> <b data-graph-value>1,00</b></p>
+                  <dl class="demo__rows">
+                    <div>
+                      <dt>Пересечения</dt>
+                      <dd data-graph-points>(−1,30; −0,30) и (2,30; 3,30)</dd>
+                    </div>
+                    <div>
+                      <dt>Корни</dt>
+                      <dd data-graph-roots>−1,30 и 2,30</dd>
+                    </div>
+                  </dl>
+                </div>
+              </div>
             </li>
-            <li class="card">
-              <span class="card__icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
-                  <path
-                    d="M4 19c3.5 0 3.5-5.5 7-5.5S15 19 20 19"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                  />
-                  <path
-                    d="M4 11h16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                    stroke-dasharray="2 3"
-                  />
+
+            <li class="bento__item bento__item--trig bento__card bento__card--demo" data-reveal-item>
+              <div class="demo__head">
+                <p class="demo__kicker">Тригонометрическая окружность</p>
+                <p class="demo__hint">Выберите угол: проекции и значения обновятся</p>
+              </div>
+              <div class="demo__body demo__body--trig">
+                <svg class="trig" viewBox="0 0 220 220" role="img" aria-labelledby="trig-title">
+                  <title id="trig-title">Единичная окружность: угол, радиус-вектор и проекции на оси</title>
+                  <path class="trig__axis" d="M16 110H204M110 16V204" />
+                  <circle class="trig__circle" cx="110" cy="110" r="80" />
+                  <path class="trig__arc" data-trig-arc d="M136 110A26 26 0 0 0 123 87.5" />
+                  <path class="trig__proj" data-trig-sin d="M150 110V40.7" />
+                  <path class="trig__proj" data-trig-cos d="M110 40.7H150" />
+                  <path class="trig__radius" data-trig-radius d="M110 110L150 40.7" />
+                  <circle class="trig__point" data-trig-point cx="150" cy="40.7" r="4.5" />
+                  <text class="trig__angle" data-trig-angle x="149.8" y="90">π/3</text>
                 </svg>
-              </span>
-              <h3>Рукописные формулы локально</h3>
-              <p>Пишете стилусом или мышью, распознавание идёт на устройстве и превращает рукопись в чистую запись.</p>
+                <div class="demo__controls">
+                  <div class="trig__angles" role="group" aria-label="Быстрый выбор угла">
+                    <button class="trig__angle-btn" type="button" data-trig="30" aria-pressed="false">π/6</button>
+                    <button class="trig__angle-btn" type="button" data-trig="45" aria-pressed="false">π/4</button>
+                    <button class="trig__angle-btn is-active" type="button" data-trig="60" aria-pressed="true">
+                      π/3
+                    </button>
+                    <button class="trig__angle-btn" type="button" data-trig="90" aria-pressed="false">π/2</button>
+                    <button class="trig__angle-btn" type="button" data-trig="120" aria-pressed="false">2π/3</button>
+                    <button class="trig__angle-btn" type="button" data-trig="180" aria-pressed="false">π</button>
+                  </div>
+                  <output class="trig__out" data-trig-out>
+                    <span class="trig__val"><span>sin</span><b data-trig-sin-value>√3/2</b></span>
+                    <span class="trig__val"><span>cos</span><b data-trig-cos-value>1/2</b></span>
+                  </output>
+                  <p class="demo__out" data-trig-approx>60° · sin ≈ 0,87, cos ≈ 0,50</p>
+                </div>
+              </div>
             </li>
-            <li class="card">
+
+            <li class="bento__item bento__item--form bento__card bento__card--tone-1" data-reveal-item>
+              <svg class="mini" viewBox="0 0 132 40" aria-hidden="true" focusable="false">
+                <path
+                  class="mini__ink"
+                  d="M4 28c2.5-8 5-11.5 6-6s-1.6 11 1.4 10.4S16 18 18 22s.6 8 3.4 2.6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+                <path
+                  class="mini__arrow"
+                  d="M36 20h13m-4.6-4.4L49 20l-4.6 4.4"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+                <text class="mini__formula" x="56" y="26">x² − 2a</text>
+              </svg>
+              <h3>Рукописные формулы на устройстве</h3>
+              <p>
+                Пишете стилусом или мышью, а на доске остаётся аккуратная запись: распознавание идёт на вашем
+                устройстве, без облака.
+              </p>
+            </li>
+
+            <li class="bento__item bento__item--protect bento__card bento__card--tone-2" data-reveal-item>
               <span class="card__icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
                   <path
@@ -548,10 +635,11 @@
                   />
                 </svg>
               </span>
-              <h3>Защита материалов урока</h3>
-              <p>Права проверяет сервер: чужие объекты защищены от копирования и случайного редактирования.</p>
+              <h3>Материалы урока под защитой</h3>
+              <p>Права проверяет сервер: ученик не сотрёт и не скопирует ваш чертёж или условие.</p>
             </li>
-            <li class="card">
+
+            <li class="bento__item bento__item--perf bento__card bento__card--tone-3" data-reveal-item>
               <span class="card__icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
                   <path
@@ -564,52 +652,34 @@
                   <circle cx="20.5" cy="9" r="1.6" fill="currentColor" />
                 </svg>
               </span>
-              <h3>Плавность на большом холсте</h3>
-              <p>Собственный движок на Canvas 2D без тяжёлых фреймворков: перо и PDF работают отзывчиво.</p>
+              <h3>Не тормозит даже с тяжёлым PDF</h3>
+              <p>Перо отзывается сразу на большом холсте, а сборник задач в PDF листается без рывков.</p>
             </li>
-            <li class="card">
-              <span class="card__icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
-                  <path
-                    d="M7 18a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.7-1.2A3.9 3.9 0 0 1 18 18H7Z"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linejoin="round"
-                  />
-                  <path d="M4 21h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
-                </svg>
-              </span>
-              <h3>Без привязки к облаку</h3>
-              <p>
-                Локальные проекты с импортом и экспортом JSON, комната напрямую между браузерами или облачная
-                синхронизация.
-              </p>
-            </li>
-            <li class="card">
-              <span class="card__icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
-                  <rect
-                    x="3"
-                    y="4.5"
-                    width="18"
-                    height="11"
-                    rx="1.8"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                  />
-                  <path
-                    d="M9 20h6M12 15.5V20"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.7"
-                    stroke-linecap="round"
-                  />
-                </svg>
-              </span>
-              <h3>Свои приложения</h3>
-              <p>Веб-версия, десктоп для Windows на Electron и приложение для Android из одного набора кода.</p>
+
+            <li class="bento__item bento__item--offline bento__card bento__card--tone-4" data-reveal-item>
+              <div class="bento__row">
+                <span class="card__icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                    <path
+                      d="M7 18a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.7-1.2A3.9 3.9 0 0 1 18 18H7Z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linejoin="round"
+                    />
+                    <path d="M4 21h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                  </svg>
+                </span>
+                <div>
+                  <h3>Работает и без интернета</h3>
+                  <p>Урок сохраняется локально, приложения для Windows и Android открывают проект без сети.</p>
+                </div>
+              </div>
+              <ul class="bento__badges">
+                <li>Windows</li>
+                <li>Android</li>
+                <li>Браузер</li>
+              </ul>
             </li>
           </ul>
         </div>
@@ -621,32 +691,127 @@
             <p class="kicker">Abax Tutor</p>
             <h2>Кабинет преподавателя рядом с доской</h2>
             <p class="band__lead">
-              Доска соединяется с кабинетом репетитора: задания, ответы и история занятий находятся в одном месте, а не
-              в трёх вкладках и переписке.
+              Доска соединяется с кабинетом: задания, ответы, расписание и оплаты в одном месте, а не в трёх вкладках и
+              переписке.
             </p>
             <ul class="ticks ticks--band">
-              <li>Встроенный каталог заданий ОГЭ и ЕГЭ: задание добавляется на доску прямо во время урока</li>
-              <li>
-                Проверка ответов и управление показом решений: ученик видит ответ только тогда, когда вы его откроете
-              </li>
-              <li>Ученики, расписание и история занятий, привязанная к доскам</li>
+              <li>Расписание на неделю: ближайший урок и ученик всегда перед глазами</li>
+              <li>Ученики с историей занятий, привязанной к конкретным доскам</li>
+              <li>Учёт оплат: видно, кто оплатил следующий пакет, а кто ещё ждёт</li>
+              <li>Каталог заданий ОГЭ и ЕГЭ: задание добавляется на доску прямо во время урока</li>
             </ul>
-            <a class="btn btn--primary" href="../">Попробовать Tutor 14 дней бесплатно</a>
+            <a class="btn btn--primary" href="../">
+              Попробовать Tutor 14 дней бесплатно
+              <svg class="btn__arrow" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+                <path
+                  d="M4 10h11m-4.4-4.6L15.2 10l-4.6 4.6"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
           </div>
-          <ul class="band__cards">
-            <li>
-              <h3>Задание на доске</h3>
-              <p>Выбираете задачу из каталога, и условие появляется на странице урока.</p>
-            </li>
-            <li>
-              <h3>Ответ под контролем</h3>
-              <p>Решение и ответ открываются по кнопке, по умолчанию они скрыты.</p>
-            </li>
-            <li>
-              <h3>История урока</h3>
-              <p>К каждому занятию остаётся доска и записи, к ним можно вернуться.</p>
-            </li>
-          </ul>
+
+          <div class="tutor-mock" data-reveal-group>
+            <article class="task-card">
+              <p class="task-card__meta">
+                <span class="task-card__num">№ 17</span>
+                <span>ЕГЭ, профиль · параметр</span>
+              </p>
+              <p class="task-card__text">
+                При каких значениях параметра a уравнение ax² − x − 3 = 0 имеет два различных корня?
+              </p>
+              <button
+                class="task-card__toggle"
+                type="button"
+                data-answer-toggle
+                aria-expanded="false"
+                aria-controls="task-answer"
+              >
+                <span data-answer-label>Показать ответ и решение</span>
+                <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" focusable="false">
+                  <path
+                    d="M5 7.6 10 12.6l5-5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+              <div class="task-card__answer" id="task-answer" data-answer-body>
+                <div class="task-card__answer-inner">
+                  <p class="task-card__answer-line"><b>Ответ:</b> a &gt; −1/12, a ≠ 0.</p>
+                  <p class="task-card__answer-line">
+                    Уравнение квадратное при a ≠ 0. Два различных корня даёт дискриминант D = 1 + 12a &gt; 0, отсюда a
+                    &gt; −1/12.
+                  </p>
+                </div>
+              </div>
+            </article>
+
+            <article class="cabinet">
+              <header class="cabinet__head">
+                <span class="cabinet__brand">
+                  <img src="../logo.svg" width="18" height="18" alt="" />
+                  Кабинет Tutor
+                </span>
+                <span class="cabinet__tag">сегодня</span>
+              </header>
+              <ul class="cabinet__list">
+                <li class="cabinet__row">
+                  <span class="cabinet__time">18:30</span>
+                  <span class="cabinet__who">
+                    <b>Аня</b>
+                    <small>11 класс · алгебра</small>
+                  </span>
+                  <span class="cabinet__status cabinet__status--ok">оплачен</span>
+                </li>
+                <li class="cabinet__row">
+                  <span class="cabinet__time">20:00</span>
+                  <span class="cabinet__who">
+                    <b>Марк</b>
+                    <small>9 класс · геометрия</small>
+                  </span>
+                  <span class="cabinet__status">ожидает</span>
+                </li>
+              </ul>
+              <div class="cabinet__progress">
+                <span>Пакет Марка: 5 из 8 занятий</span>
+                <span class="cabinet__bar" aria-hidden="true"><span class="cabinet__bar-fill"></span></span>
+              </div>
+              <footer class="cabinet__foot">
+                <span class="cabinet__board">
+                  <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
+                    <rect
+                      x="3"
+                      y="4.5"
+                      width="18"
+                      height="12"
+                      rx="2"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                    />
+                    <path
+                      d="M4 13.5l4.4-3.8 3.4 3 3.2-2.4 4.6 3.9"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.7"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  Доска привязана
+                </span>
+                <span class="cabinet__link">урок 12</span>
+              </footer>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -661,6 +826,7 @@
           </header>
 
           <div class="switch" role="group" aria-label="Срок оплаты" data-period-switch>
+            <span class="switch__indicator" aria-hidden="true"></span>
             <button class="switch__button is-active" type="button" data-period="month" aria-pressed="true">
               <span>Месяц</span>
               <small>%ABAX_DAYS_month% дней</small>
@@ -769,57 +935,128 @@
             <h2>Что обычно спрашивают перед первым уроком</h2>
           </header>
           <div class="faq">
-            <details class="faq__item">
-              <summary>Нужно ли ученику регистрироваться или платить?</summary>
-              <p>
-                Нет. Доска открывается по ссылке: ученик сразу рисует, решает и видит ваши записи. Платная подписка
-                нужна только преподавателю и только для облачных функций.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Нужно ли привязывать карту для 14 дней Tutor?</summary>
-              <p>
-                Нет. Пробный период начинается без карты, а оплата потом разовая: вы выбираете срок и платите за него
-                один раз, автосписаний нет.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Что будет с досками, если подписка закончится?</summary>
-              <p>
-                Доски не удаляются. Локальный режим доступен всегда, а облачные функции и кабинет просто
-                приостанавливаются до следующей оплаты.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Подойдёт ли доска для планшета со стилусом?</summary>
-              <p>
-                Да. Рисование пером, настройка панели инструментов и рукописные формулы работают на iPad и на
-                графических планшетах, привязанных к компьютеру.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Есть ли встроенная видеосвязь?</summary>
-              <p>
-                Нет, и это осознанно: Abax не спорит с вашим привычным звонком. Доска живёт в соседней вкладке рядом с
-                Zoom, Telegram или Телемостом.
-              </p>
-            </details>
-            <details class="faq__item">
-              <summary>Можно ли работать без облака и хранить уроки у себя?</summary>
-              <p>
-                Да. Проекты можно держать локально, переносить через JSON и открывать в приложении для Windows или
-                Android. Облако включается только тогда, когда нужно.
-              </p>
-            </details>
+            <div class="faq__item">
+              <h3 class="faq__heading">
+                <button class="faq__toggle" type="button" id="faq-q1" aria-expanded="false" aria-controls="faq-a1">
+                  <span>Нужно ли ученику регистрироваться или платить?</span>
+                  <span class="faq__sign" aria-hidden="true"></span>
+                </button>
+              </h3>
+              <div class="faq__body" id="faq-a1" role="region">
+                <p>
+                  Нет. Доска открывается по ссылке: ученик сразу рисует, решает и видит ваши записи. Платная подписка
+                  нужна только преподавателю и только для облачных функций.
+                </p>
+              </div>
+            </div>
+            <div class="faq__item">
+              <h3 class="faq__heading">
+                <button class="faq__toggle" type="button" id="faq-q2" aria-expanded="false" aria-controls="faq-a2">
+                  <span>Нужно ли привязывать карту для 14 дней Tutor?</span>
+                  <span class="faq__sign" aria-hidden="true"></span>
+                </button>
+              </h3>
+              <div class="faq__body" id="faq-a2" role="region">
+                <p>
+                  Нет. Пробный период начинается без карты, а оплата потом разовая: вы выбираете срок и платите за него
+                  один раз, автосписаний нет.
+                </p>
+              </div>
+            </div>
+            <div class="faq__item">
+              <h3 class="faq__heading">
+                <button class="faq__toggle" type="button" id="faq-q3" aria-expanded="false" aria-controls="faq-a3">
+                  <span>Что будет с досками, если подписка закончится?</span>
+                  <span class="faq__sign" aria-hidden="true"></span>
+                </button>
+              </h3>
+              <div class="faq__body" id="faq-a3" role="region">
+                <p>
+                  Доски не удаляются. Локальный режим доступен всегда, а облачные функции и кабинет просто
+                  приостанавливаются до следующей оплаты.
+                </p>
+              </div>
+            </div>
+            <div class="faq__item">
+              <h3 class="faq__heading">
+                <button class="faq__toggle" type="button" id="faq-q4" aria-expanded="false" aria-controls="faq-a4">
+                  <span>Подойдёт ли доска для планшета со стилусом?</span>
+                  <span class="faq__sign" aria-hidden="true"></span>
+                </button>
+              </h3>
+              <div class="faq__body" id="faq-a4" role="region">
+                <p>
+                  Да. Рисование пером, настройка панели инструментов и рукописные формулы работают на iPad и на
+                  графических планшетах, привязанных к компьютеру.
+                </p>
+              </div>
+            </div>
+            <div class="faq__item">
+              <h3 class="faq__heading">
+                <button class="faq__toggle" type="button" id="faq-q5" aria-expanded="false" aria-controls="faq-a5">
+                  <span>Есть ли встроенная видеосвязь?</span>
+                  <span class="faq__sign" aria-hidden="true"></span>
+                </button>
+              </h3>
+              <div class="faq__body" id="faq-a5" role="region">
+                <p>
+                  Нет, и это осознанно: Abax не спорит с вашим привычным звонком. Доска живёт в соседней вкладке рядом с
+                  Zoom, Telegram или Телемостом.
+                </p>
+              </div>
+            </div>
+            <div class="faq__item">
+              <h3 class="faq__heading">
+                <button class="faq__toggle" type="button" id="faq-q6" aria-expanded="false" aria-controls="faq-a6">
+                  <span>Можно ли работать без облака и хранить уроки у себя?</span>
+                  <span class="faq__sign" aria-hidden="true"></span>
+                </button>
+              </h3>
+              <div class="faq__body" id="faq-a6" role="region">
+                <p>
+                  Да. Проекты можно держать локально, переносить через JSON и открывать в приложении для Windows или
+                  Android. Облако включается только тогда, когда нужно.
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
       <section class="final">
-        <div class="shell final__inner">
-          <h2>Попробуйте на следующем уроке: доска откроется за секунду</h2>
-          <p>Ссылка, браузер и ученик рядом. Всё остальное Abax уже умеет.</p>
-          <a class="btn btn--primary btn--large" href="../">Открыть Abax</a>
+        <div class="shell">
+          <div class="final__card" data-reveal-item>
+            <span class="final__grid" aria-hidden="true"></span>
+            <span class="final__glow" aria-hidden="true"></span>
+            <div class="final__body">
+              <p class="final__kicker">Первый урок</p>
+              <h2>Попробуйте на следующем уроке: доска откроется за секунду</h2>
+              <p class="final__lead">Ссылка, браузер и ученик рядом. Всё остальное Abax уже умеет.</p>
+              <div class="final__actions">
+                <a class="btn btn--final" href="../">
+                  Открыть Abax
+                  <svg
+                    class="btn__arrow"
+                    viewBox="0 0 20 20"
+                    width="16"
+                    height="16"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path
+                      d="M4 10h11m-4.4-4.6L15.2 10l-4.6 4.6"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </a>
+                <p class="final__trust">Локальный режим бесплатно · 14 дней Tutor без карты</p>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </main>
