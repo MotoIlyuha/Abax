@@ -40,7 +40,7 @@
   --bento-2: #eef2e9;
   --bento-3: #e5efe8;
   --bento-4: #eef3ea;
-  --graph-grid: rgba(23, 41, 35, 0.09);
+  --graph-grid: rgba(23, 41, 35, 0.11);
   --graph-axis: rgba(23, 41, 35, 0.3);
   --series-line: #b2623c;
   --series-parabola: #216044;
@@ -1212,8 +1212,7 @@ ul {
 .trig__circle {
   fill: none;
   stroke: var(--graph-axis);
-  stroke-width: 1.3;
-  opacity: 0.6;
+  stroke-width: 1.4;
 }
 
 .trig__radius {
