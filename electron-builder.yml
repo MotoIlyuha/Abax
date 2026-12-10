@@ -17,6 +17,7 @@ files:
   - shared/coordinate-plane-limits.json
   - shared/coordinate-plane-graph-limits.json
   - shared/coordinate-plane-parameter-limits.json
+  - shared/trigonometric-circle-limits.json
   - src/math/model-pack.json
   - src/math/LICENSE-UniMERNet.txt
   # протокол облачного ретранслятора — общий с сервером relay/, нужен electron/cloud-link.cjs

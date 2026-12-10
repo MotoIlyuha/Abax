@@ -5,6 +5,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import Module, { createRequire } from 'node:module';
+import ts from 'typescript';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
@@ -597,3 +598,128 @@ describe('адреса комнаты в локальной сети и код �
     expect(lan.newRoomCode(4, fake)).toBe('A9A9');
   });
 });
+
+describe('сборка Electron (electron-builder.yml)', () => {
+  const ROOT = path.resolve(path.dirname(MAIN), '..');
+
+  function readBuilderFiles(): string[] {
+    const lines = fs.readFileSync(path.join(ROOT, 'electron-builder.yml'), 'utf8').split(/\r?\n/);
+    const rules: string[] = [];
+    let inFiles = false;
+    for (const line of lines) {
+      if (!inFiles) {
+        if (/^files:\s*$/.test(line)) inFiles = true;
+        continue;
+      }
+      if (/^\S/.test(line)) break;
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const match = /^-\s+(.+?)\s*$/.exec(trimmed);
+      if (match) rules.push(match[1].replace(/^(['"])(.*)\1$/, '$2'));
+    }
+    return rules;
+  }
+
+  function globToRegExp(pattern: string): RegExp {
+    let re = '';
+    for (let i = 0; i < pattern.length; i++) {
+      if (pattern.startsWith('**/', i)) {
+        re += '(?:.*/)?';
+        i += 2;
+      } else if (pattern.startsWith('/**', i)) {
+        re += '(?:/.*)?';
+        i += 2;
+      } else if (pattern.startsWith('**', i)) {
+        re += '.*';
+        i += 1;
+      } else if (pattern[i] === '*') {
+        re += '[^/]*';
+      } else if (pattern[i] === '?') {
+        re += '[^/]';
+      } else {
+        re += pattern[i].replace(/[.+^${}()|[\]\\]/g, '\\$&');
+      }
+    }
+    return new RegExp(`^${re}$`);
+  }
+
+  function isPackagedFile(relPath: string, rules: string[]): boolean {
+    let included = false;
+    for (const rule of rules) {
+      const negated = rule.startsWith('!');
+      const pattern = negated ? rule.slice(1) : rule;
+      if (globToRegExp(pattern).test(relPath)) included = !negated;
+    }
+    return included;
+  }
+
+  function localRequires(absPath: string): string[] {
+    const source = ts.createSourceFile(absPath, fs.readFileSync(absPath, 'utf8'), ts.ScriptTarget.Latest, true);
+    const out: string[] = [];
+    const visit = (node: ts.Node) => {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === 'require' &&
+        node.arguments.length >= 1 &&
+        ts.isStringLiteralLike(node.arguments[0]) &&
+        node.arguments[0].text.startsWith('.')
+      ) {
+        out.push(node.arguments[0].text);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    return out;
+  }
+
+  function resolveLocalFile(fromFile: string, specifier: string): string | null {
+    const base = path.resolve(path.dirname(fromFile), specifier);
+    const candidates = [base, `${base}.cjs`, `${base}.js`, `${base}.json`, path.join(base, 'index.cjs'), path.join(base, 'index.js')];
+    return candidates.find(candidate => fs.existsSync(candidate) && fs.statSync(candidate).isFile()) ?? null;
+  }
+
+  it('все локальные модули и JSON, загружаемые из electron/, попадают в app.asar', () => {
+    const rules = readBuilderFiles();
+    expect(rules.length).toBeGreaterThan(0);
+
+    const electronDir = path.join(ROOT, 'electron');
+    const queue = fs.readdirSync(electronDir)
+      .filter(name => name.endsWith('.cjs') || name.endsWith('.js'))
+      .map(name => path.join(electronDir, name));
+    const visited = new Set<string>();
+    const missingFromDisk: string[] = [];
+    const missingFromPack: string[] = [];
+
+    while (queue.length > 0) {
+      const current = queue.pop()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const fromRel = path.relative(ROOT, current).replaceAll('\\', '/');
+      if (!isPackagedFile(fromRel, rules)) missingFromPack.push(fromRel);
+
+      for (const specifier of localRequires(current)) {
+        const resolved = resolveLocalFile(current, specifier);
+        if (!resolved) {
+          missingFromDisk.push(`${fromRel} -> ${specifier}`);
+          continue;
+        }
+        const targetRel = path.relative(ROOT, resolved).replaceAll('\\', '/');
+        if (!isPackagedFile(targetRel, rules)) missingFromPack.push(`${fromRel} -> ${targetRel}`);
+        if (resolved.endsWith('.cjs') || resolved.endsWith('.js')) queue.push(resolved);
+      }
+    }
+
+    expect(missingFromDisk).toEqual([]);
+    expect(missingFromPack).toEqual([]);
+  });
+
+  it('все явно перечисленные в electron-builder.yml исходные файлы существуют на диске', () => {
+    const rules = readBuilderFiles();
+    const missing = rules
+      .filter(rule => !rule.startsWith('!') && !/[*?]/.test(rule) && !rule.startsWith('dist/'))
+      .filter(rel => !fs.existsSync(path.join(ROOT, rel)));
+    expect(missing).toEqual([]);
+  });
+});
+
