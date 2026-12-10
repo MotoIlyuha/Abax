@@ -1197,6 +1197,45 @@ ul {
   stroke-width: 2.2;
 }
 
+.graph__root {
+  fill: var(--surface);
+  stroke: var(--series-parabola);
+  stroke-width: 2;
+}
+
+.graph__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graph__legend li {
+  display: inline-flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph__swatch {
+  flex: none;
+  width: 0.9rem;
+  height: 0.2rem;
+  border-radius: 999px;
+}
+
+.graph__swatch--parabola {
+  background: var(--series-parabola);
+}
+
+.graph__swatch--line {
+  background: var(--series-line);
+}
+
 .graph__tick {
   fill: var(--muted);
   font-family: inherit;
@@ -1247,6 +1286,10 @@ ul {
   font-family: inherit;
   font-size: 11px;
   font-weight: 660;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
 
 .demo__controls {
@@ -2055,11 +2098,18 @@ ul {
 .has-js .faq__body {
   height: 0;
   overflow: hidden;
-  transition: height 0.3s var(--ease);
+  visibility: hidden;
+  transition:
+    height 0.3s var(--ease),
+    visibility 0s linear 0.3s;
 }
 
 .has-js .faq__item.is-open .faq__body {
   height: auto;
+  visibility: visible;
+  transition:
+    height 0.3s var(--ease),
+    visibility 0s linear 0s;
 }
 
 .faq__body p {
@@ -2235,32 +2285,32 @@ ul {
 }
 
 .bento__item.reveal:nth-child(2) {
-  transition-delay: 0.05s;
+  transition-delay: 0.04s;
 }
 
 .bento__item.reveal:nth-child(3) {
-  transition-delay: 0.09s;
+  transition-delay: 0s;
 }
 
 .bento__item.reveal:nth-child(4) {
-  transition-delay: 0.13s;
+  transition-delay: 0.03s;
 }
 
 .bento__item.reveal:nth-child(5) {
-  transition-delay: 0.17s;
+  transition-delay: 0.06s;
 }
 
 .bento__item.reveal:nth-child(6) {
-  transition-delay: 0.21s;
+  transition-delay: 0s;
+}
+
+@media (max-width: 919px) {
+  .bento__item.reveal:nth-child(n) {
+    transition-delay: 0s;
+  }
 }
 
 /* Адаптив */
-
-@media (max-width: 1023px) {
-  .grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 
 @media (max-width: 919px) {
   .tabs__panel {
@@ -2364,10 +2414,6 @@ ul {
     padding: 0.62rem 0.85rem;
     border-radius: 12px;
     text-align: left;
-  }
-
-  .grid {
-    grid-template-columns: minmax(0, 1fr);
   }
 
   .switch {

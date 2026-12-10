@@ -410,6 +410,8 @@ function initGraphDemo(): void {
   const parabola = document.querySelector<SVGPathElement>('[data-graph-parabola]');
   const pointA = document.querySelector<SVGCircleElement>('[data-graph-point="a"]');
   const pointB = document.querySelector<SVGCircleElement>('[data-graph-point="b"]');
+  const rootA = document.querySelector<SVGCircleElement>('[data-graph-root="a"]');
+  const rootB = document.querySelector<SVGCircleElement>('[data-graph-root="b"]');
   const valueOut = document.querySelector<HTMLElement>('[data-graph-value]');
   const rootsOut = document.querySelector<HTMLElement>('[data-graph-roots]');
   const pointsOut = document.querySelector<HTMLElement>('[data-graph-points]');
@@ -417,24 +419,38 @@ function initGraphDemo(): void {
   const render = (a: number): void => {
     parabola?.setAttribute('d', parabolaPath(a));
 
-    const root = Math.sqrt(1 + 12 * a);
-    const first = (1 - root) / (2 * a);
-    const second = (1 + root) / (2 * a);
+    /* корни параболы из ax² − 2 = 0 */
+    const parabolaRoot = Math.sqrt(2 / a);
 
-    const place = (node: SVGCircleElement | null, x: number): void => {
+    /* точки пересечения параболы с прямой y = x + 1 */
+    const crossRoot = Math.sqrt(1 + 12 * a);
+    const first = (1 - crossRoot) / (2 * a);
+    const second = (1 + crossRoot) / (2 * a);
+
+    const placeCross = (node: SVGCircleElement | null, x: number): void => {
       if (!node) return;
       node.setAttribute('cx', graphX(x).toFixed(1));
       node.setAttribute('cy', graphY(x + 1).toFixed(1));
     };
-    place(pointA, first);
-    place(pointB, second);
+    const placeRoot = (node: SVGCircleElement | null, x: number): void => {
+      if (!node) return;
+      node.setAttribute('cx', graphX(x).toFixed(1));
+      node.setAttribute('cy', graphY(0).toFixed(1));
+    };
+    placeCross(pointA, first);
+    placeCross(pointB, second);
+    placeRoot(rootA, -parabolaRoot);
+    placeRoot(rootB, parabolaRoot);
 
     if (valueOut) valueOut.textContent = decimal(a);
-    if (rootsOut) rootsOut.textContent = `${decimal(first)} и ${decimal(second)}`;
+    if (rootsOut) rootsOut.textContent = `${decimal(-parabolaRoot)} и ${decimal(parabolaRoot)}`;
     if (pointsOut) {
       pointsOut.textContent = `(${decimal(first)}; ${decimal(first + 1)}) и (${decimal(second)}; ${decimal(second + 1)})`;
     }
-    input.setAttribute('aria-valuetext', `a равно ${decimal(a)}, корни ${decimal(first)} и ${decimal(second)}`);
+    input.setAttribute(
+      'aria-valuetext',
+      `a равно ${decimal(a)}, корни параболы ${decimal(-parabolaRoot)} и ${decimal(parabolaRoot)}, точки пересечения с прямой ${decimal(first)} и ${decimal(second)}`,
+    );
   };
 
   const initial = Number.parseFloat(input.value);
@@ -499,11 +515,13 @@ function initTrigDemo(): void {
 
     if (angleLabel) {
       const half = radians / 2;
-      const labelX = TRIG_CENTER + TRIG_LABEL_RADIUS * Math.cos(half);
+      const offset = TRIG_LABEL_RADIUS * Math.cos(half);
+      /* при 180° подпись встала бы ровно на ось Y, поэтому сдвигаем её вправо */
+      const labelX = Math.abs(offset) < 2 ? TRIG_CENTER + 12 : TRIG_CENTER + offset;
       const labelY = TRIG_CENTER - TRIG_LABEL_RADIUS * Math.sin(half);
       angleLabel.setAttribute('x', labelX.toFixed(1));
       angleLabel.setAttribute('y', (labelY + 3).toFixed(1));
-      angleLabel.setAttribute('text-anchor', degrees >= 180 ? 'middle' : 'start');
+      angleLabel.setAttribute('text-anchor', 'start');
       angleLabel.textContent = label;
     }
 
