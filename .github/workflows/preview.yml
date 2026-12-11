@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main' && inputs.operation == 'deploy'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
       commit: ${{ steps.source.outputs.commit }}
@@ -85,7 +85,7 @@ jobs:
       always() && !cancelled() && github.ref == 'refs/heads/main' &&
       ((inputs.operation == 'deploy' && needs.build.result == 'success') ||
        (inputs.operation == 'rollback' && needs.build.result == 'skipped'))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment:
       name: preview
