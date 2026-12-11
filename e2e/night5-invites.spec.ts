@@ -1,8 +1,9 @@
 // Ночь №5, блок 3: приглашения — живые права страниц прямо под гостем, «Комната заполнена» с переходом
 // к просмотру только для чтения и приглашение по почте внутри приложения.
 import { expect, test } from '@playwright/test';
+import { setPlan } from '../tests/server/helpers';
 import { Board, pickOption } from './fixtures';
-import { createInvite, device, login, openAt, shareTab, stateOf, useNight5Server, userIdOf } from './night5-helpers';
+import { createInvite, device, login, openAt, shareTab, stateOf, useNight5Server } from './night5-helpers';
 
 const env = useNight5Server();
 
@@ -58,17 +59,19 @@ test.describe('приглашения', () => {
 
   test('«Комната заполнена»: Pro-автор пускает одного гостя - второй видит «1 из 1» и открывает доску только для чтения', async ({ browser }) => {
     const { srv, base } = env.get();
-    const A = await device(browser, base, { name: 'Лемур' });
+    const owner = await login(base, 'room-limit-owner@abax.example');
+    setPlan(srv, owner.id, 'pro');
+    const A = await device(browser, base, { session: owner.token, name: 'Лемур' });
     const a = await openAt(A, `${base}/`, env.errors);
     await new Board(a).rect(400, 300, 520, 380);
-    const uid = await userIdOf(a);
-    srv.db.prepare("UPDATE users SET plan = 'pro' WHERE id = ?").run(uid);
     const link = await createInvite(a);
     const pid = await stateOf(a, s => s.project.id as string);
     await expect.poll(() => stateOf(a, s => s.collabRole), { timeout: 15000 }).toBe('host');
     await shareTab(a, 'settings');
     // максимум гостей — счётчик: Home — наименьшее значение (1)
-    await a.locator('#share-dialog [data-field="maxGuests"] [role="spinbutton"]').press('Home');
+    const maxGuests = a.locator('#share-dialog [data-field="maxGuests"]').getByRole('spinbutton');
+    await expect(maxGuests).toBeEnabled();
+    await maxGuests.press('Home');
     await expect(a.locator('#share-dialog [data-field="maxGuests"]')).toHaveAttribute('data-value', '1');
     await expect.poll(() => srv.rooms.projectOf(pid)?.permissions?.maxGuests, { timeout: 10000 }).toBe(1);
 
@@ -124,7 +127,7 @@ test.describe('приглашения', () => {
     const card = s.locator('#home .home-invites .invite-card');
     await expect(card).toHaveCount(1, { timeout: 10000 });
     await expect(card).toContainText('Проект 1');
-    await expect(s.locator('.home-profile')).toHaveClass(/has-invites/);
+    await expect(s.locator('#home .home-avatar')).toHaveClass(/has-invites/);
     await card.locator('.invite-join').click();
     await expect(s.locator('body')).toHaveClass(/collab-guest/, { timeout: 15000 });
     await expect.poll(() => stateOf(s, st => st.project.id as string)).toBe(pid);

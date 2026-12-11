@@ -56,7 +56,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     await first.locator('.ob-subject-continue').click();
     await first.locator('.ob-create').click();
     await expect.poll(async () => (await me(first)).professionalTools).toEqual({
-      subjects: ['math'], tools: ['solids', 'formulas', 'coordinate-plane'],
+      subjects: ['math'], tools: ['solids', 'formulas', 'coordinate-plane', 'trigonometric-circle'],
     });
     const token = await first.evaluate(() => localStorage.getItem('doska.session')!);
 
@@ -76,7 +76,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
       await page.locator('#btn-more-tools').click();
       await page.getByRole('button', { name: 'Убрать «Формулы»' }).click();
       await expect.poll(async () => (await me(page)).professionalTools).toEqual({
-        subjects: ['math'], tools: ['solids', 'coordinate-plane'],
+        subjects: ['math'], tools: ['solids', 'coordinate-plane', 'trigonometric-circle'],
       });
       await first.evaluate(() => window.dispatchEvent(new Event('focus')));
       await expect(first.locator('#toolbar [data-tool="handwrittenMath"]')).toHaveCount(0);
