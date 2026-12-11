@@ -1,0 +1,10 @@
+services:
+  livekit:
+    image: livekit/livekit-server:v1.14.0
+    network_mode: host
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    volumes:
+      - /etc/abax-preview/livekit.yaml:/etc/livekit.yaml:ro
+      - /etc/letsencrypt/archive/abax-preview:/etc/letsencrypt/archive/abax-preview:ro
+      - /etc/letsencrypt/live/abax-preview:/etc/letsencrypt/live/abax-preview:ro

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { BILLING_PERIODS, PAID_PLANS, PERIOD_DAYS, PRICES, formatRub } from './src/billing';
@@ -7,6 +7,8 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const defaultRelay = pkg.relayUrl === 'wss://relay.95-174-92-156.sslip.io' ? 'wss://relay.abaxboard.ru' : (pkg.relayUrl || '');
 
 // облачный сервер: apiUrl из package.json, DOSKA_API_URL перекрывает (пустая строка — облако выключено)
+const previewBuild = process.env.ABAX_PREVIEW_BUILD === '1';
+const labsBuild = previewBuild || process.env.ABAX_LABS_BUILD === '1';
 const apiUrl = (process.env.DOSKA_API_URL ?? (pkg.apiUrl || '')).trim();
 let apiOrigin = '';
 /** Внешнее имя dev-сервера за https-туннелем (для входа через Telegram/Google нужен настоящий https-домен). */
@@ -61,6 +63,16 @@ function abaxDevServer(): Plugin {
           allowedOrigins: listEnv(process.env.ALLOWED_ORIGINS),
           adminOrigin: process.env.ABAX_ADMIN_ORIGIN,
           adminAccounts: adminAccountEntries(process.env.ABAX_ADMIN_ACCOUNTS),
+          callsEnabled: truthy(process.env.ABAX_CALLS_ENABLED),
+          callsDevMode: truthy(process.env.ABAX_CALLS_DEV_MODE) && process.env.NODE_ENV !== 'production',
+          callsAllowUsers: listEnv(process.env.ABAX_CALLS_ALLOW_USERS),
+          livekitUrl: process.env.LIVEKIT_URL || null,
+          livekitInternalUrl: process.env.LIVEKIT_INTERNAL_URL || null,
+          livekitApiKey: process.env.LIVEKIT_API_KEY || null,
+          livekitApiSecret: process.env.LIVEKIT_API_SECRET || null,
+          callsTokenTtlSec: process.env.ABAX_CALLS_TOKEN_TTL_SEC ? Number(process.env.ABAX_CALLS_TOKEN_TTL_SEC) : undefined,
+          callsMaxParticipants: process.env.ABAX_CALLS_MAX_PARTICIPANTS ? Number(process.env.ABAX_CALLS_MAX_PARTICIPANTS) : undefined,
+          callsMaxActivePerHost: process.env.ABAX_CALLS_MAX_ACTIVE_PER_HOST ? Number(process.env.ABAX_CALLS_MAX_ACTIVE_PER_HOST) : undefined,
           log,
         });
         server.config.logger.info(`[abax] сервер Abax подключён к dev-серверу, данные: ${dataDir}`);
@@ -68,6 +80,21 @@ function abaxDevServer(): Plugin {
       })());
       server.middlewares.use((req, res, next) => {
         const url = req.url ?? '';
+        const pathname = url.split('?')[0] ?? '';
+        if (own && /^\/labs\/calls(?:\/|$)/.test(pathname)) {
+          const callsOn = truthy(process.env.ABAX_CALLS_ENABLED) || (truthy(process.env.ABAX_CALLS_DEV_MODE) && process.env.NODE_ENV !== 'production');
+          if (!callsOn) {
+            res.statusCode = 404;
+            res.end('Not Found');
+            return;
+          }
+        }
+        if (/^\/labs\/calls(?:\?|$)/.test(url)) {
+          const query = url.includes('?') ? url.slice(url.indexOf('?')) : '';
+          res.writeHead(302, { Location: `/labs/calls/${query}` });
+          res.end();
+          return;
+        }
         const catalog = /^\/api\/task-catalog(?:[/?]|$)/.test(url);
         const api = url.startsWith('/api/') || (url.startsWith('/j/') && String(req.headers.accept ?? '').includes('application/json'));
         if (!catalog && !(own && api)) { next(); return; }
@@ -82,6 +109,16 @@ function abaxDevServer(): Plugin {
   };
 }
 
+let livekitHttpOrigin = '';
+try {
+  if (process.env.LIVEKIT_URL) {
+    const lk = new URL(process.env.LIVEKIT_URL);
+    if (lk.protocol === 'ws:') lk.protocol = 'http:';
+    else if (lk.protocol === 'wss:') lk.protocol = 'https:';
+    if (lk.protocol === 'http:' || lk.protocol === 'https:') livekitHttpOrigin = lk.origin;
+  }
+} catch { /* неверный LIVEKIT_URL */ }
+
 export default defineConfig(({ command }) => ({
   plugins: [abaxDevServer(), {
     name: 'abax-plan-prices',
@@ -95,9 +132,25 @@ export default defineConfig(({ command }) => ({
       return html;
     },
   }, {
+    name: 'abax-preview-rnnoise',
+    generateBundle() {
+      const file = '.preview-models/rnnoise.wasm';
+      if (labsBuild && existsSync(file)) {
+        this.emitFile({ type: 'asset', fileName: 'preview-models/rnnoise.wasm', source: readFileSync(file) });
+      }
+    },
+  }, {
     // сервер на другом адресе должен быть разрешён в CSP страницы (connect-src)
     name: 'abax-csp-api',
-    transformIndexHtml: html => (apiOrigin ? html.replace("connect-src 'self'", `connect-src 'self' ${apiOrigin}`) : html),
+    transformIndexHtml(html, ctx) {
+      if (previewBuild) html = html.replace('<script src="metrika.js"></script>', '');
+      let out = apiOrigin ? html.replace("connect-src 'self'", `connect-src 'self' ${apiOrigin}`) : html;
+      const isCallsLab = /labs[\\/]calls[\\/]index\.html$/.test(ctx?.filename ?? '');
+      if (isCallsLab && livekitHttpOrigin && !out.includes(livekitHttpOrigin)) {
+        out = out.replace("connect-src 'self'", `connect-src 'self' ${livekitHttpOrigin} ${livekitHttpOrigin.replace(/^http/, 'ws')}`);
+      }
+      return out;
+    },
   }],
   base: './',
   build: {
@@ -111,12 +164,17 @@ export default defineConfig(({ command }) => ({
         offer: resolve(__dirname, 'offer/index.html'),
         terms: resolve(__dirname, 'terms/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),
+        ...(labsBuild ? {
+          callsLab: resolve(__dirname, 'labs/calls/index.html'),
+          labsAudio: resolve(__dirname, 'labs/audio/index.html'),
+        } : {}),
       },
     },
   },
   // через https-туннель (PUBLIC_API_URL=https://….ngrok-free.app) dev-сервер должен принимать его имя хоста
   server: { host: '127.0.0.1', port: 5173, strictPort: true, allowedHosts: tunnelHost ? [tunnelHost] : [] },
   define: {
+    __ABAX_PREVIEW__: JSON.stringify(previewBuild),
     __APP_VERSION__: JSON.stringify(pkg.version),
     __DEFAULT_API_URL__: JSON.stringify(apiUrl),
     // только `vite` (serve) с встроенным сервером Abax: API на том же адресе, что и страница; в сборке — false
