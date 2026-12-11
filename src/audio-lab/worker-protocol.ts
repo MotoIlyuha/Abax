@@ -6,9 +6,10 @@ import type { LatencyEstimate } from './dpdfnet-core';
 import type { ChunkTimingSummary } from './stats';
 
 export type ExecutionBackend = 'wasm' | 'webgpu';
+export type DenoiserEngineFormat = 'seq_bt_v1' | 't1_upstream' | 'rnnoise_wasm' | 'dfn3_wasm';
 
 export interface ModelInitSummary {
-  format: 'seq_bt_v1' | 't1_upstream';
+  format: DenoiserEngineFormat;
   profile: string;
   sampleRate: number;
   fixedT: number | null;
@@ -29,6 +30,13 @@ export type WorkerCommand =
       chunkFrames: number;
       backend: ExecutionBackend;
       numThreads: number;
+    }
+  | {
+      type: 'init-wasm-denoiser';
+      kind: 'rnnoise' | 'dfn3-int8' | 'dfn3-fp32';
+      wasmBuffer: ArrayBuffer;
+      weightsBuffer?: ArrayBuffer | null;
+      deviceSampleRate: number;
     }
   | { type: 'attach-worklet' }
   | { type: 'set-chunk-frames'; chunkFrames: number }

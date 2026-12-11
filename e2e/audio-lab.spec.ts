@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Экспериментальный стенд /labs/audio', () => {
-  test('открывается без нарушений CSP, не запускает микрофон автоматически и генерирует тестовый WAV', async ({
+  test('открывается без нарушений CSP, содержит 5 режимов, A/B-переключатель и не запускает микрофон автоматически', async ({
     page,
   }) => {
     const errors: string[] = [];
@@ -21,17 +21,28 @@ test.describe('Экспериментальный стенд /labs/audio', () =>
     // Прослушивание микрофона выключено по умолчанию (защита от акустической обратной связи)
     await expect(page.locator('#monitor-toggle')).not.toBeChecked();
 
-    // Доступны режимы: raw, webrtc, neural, double-test и размеры чанков 10/20/40/100 мс
-    await expect(page.locator('#mode-select option')).toHaveCount(4);
+    // Доступны все 5 режимов (+ совместный диагностический) и размеры чанков 10/20/40/100 мс
+    await expect(page.locator('#mode-select option')).toHaveCount(6);
     await expect(page.locator('#chunk-select option')).toHaveCount(4);
 
-    // Генерация локального тестового WAV работает без сети и подставляет blob-источник
+    // Доступны кнопки ленивой загрузки RNNoise WASM и DeepFilterNet3 WASM
+    await expect(page.locator('#btn-load-rnnoise')).toBeEnabled();
+    await expect(page.locator('#btn-load-dfn3-int8')).toBeEnabled();
+
+    // Синхронный A/B-переключатель содержит все 5 режимов
+    await expect(page.locator('#ab-switch-bar button')).toHaveCount(5);
+    await page.locator('#ab-btn-rnnoise').click();
+    await expect(page.locator('#ab-active-label')).toContainText('RNNoise WASM');
+    await page.locator('#ab-btn-dfn3').click();
+    await expect(page.locator('#ab-active-label')).toContainText('DeepFilterNet3 WASM');
+
+    // Генерация локального тестового WAV работает без сети и подставляет blob-источник в A/B плеер
     await page.locator('#btn-gen-wav').click();
-    const audioSrc = await page.locator('audio').nth(1).getAttribute('src');
+    const audioSrc = await page.locator('#ab-sync-player').getAttribute('src');
     expect(audioSrc).toMatch(/^blob:/);
 
     // Переключение режима обработки и размера чанка
-    await page.locator('#mode-select').selectOption('webrtc');
+    await page.locator('#mode-select').selectOption('rnnoise');
     await page.locator('#chunk-select').selectOption('40');
     await expect(page.locator('#lab-log')).toContainText('Размер чанка: 40 мс');
 

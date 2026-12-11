@@ -1,12 +1,17 @@
-# Аудиопримеры для исследования шумоподавления Abax
+# Аудиопримеры для A/B-прослушивания (все 5 режимов)
 
-Все файлы в этом каталоге имеют частоту дискретизации 16 кГц (моно, 16-бит PCM) и получены на основе разрешённого открытого набора русской речи **`Ceva-IP/DPDFNet_EvalSet` (Apache License 2.0)** с детерминированными шумами и обработкой через Chromium WebRTC NS и Fast-DPDFNet (`baseline_bt_t2_qint8`).
+Все файлы в этом каталоге получены из разрешённых открытых наборов **настоящей речи** (без синтетической имитации детского голоса) и прогнаны через все 5 режимов стенда `/labs/audio`:
+- `*_noisy.wav` — исходный зашумлённый сигнал;
+- `*_webrtc_ns.wav` — реальное шумоподавление Chromium WebRTC (`getUserMedia({ noiseSuppression: true })`);
+- `*_fast_int8.wav` — Fast-DPDFNet INT8 (`baseline_bt_t2_qint8`, 16 кГц);
+- `*_rnnoise.wav` — RNNoise WASM (`rnnoise.wasm`, 48 кГц);
+- `*_dfn3_int8.wav` — DeepFilterNet3 INT8 WASM (`dfn.wasm` + `dfn_weights_int8.pack`, 48 кГц).
 
-| Сценарий | Исходный шумный | Chromium WebRTC NS | Fast-DPDFNet INT8 |
-| --- | --- | --- | --- |
-| Клавиатура, мышь, металлические стуки/шурупы (5 с) | `keyboard_mouse_screws_noisy.wav` | `keyboard_mouse_screws_webrtc_ns.wav` | `keyboard_mouse_screws_fast_int8.wav` |
-| Вентилятор + гул 120/240 Гц (5 с) | `fan_hum_noisy.wav` | `fan_hum_webrtc_ns.wav` | `fan_hum_fast_int8.wav` |
-| Посторонние разговоры в пабе, русская речь (5 с) | `bg_voices_pub_ru_noisy.wav` | `bg_voices_pub_ru_webrtc_ns.wav` | `bg_voices_pub_ru_fast_int8.wav` |
-| Детский регистр (1.42x F0/форманты) + вентилятор (4 с) | `child_register_fan_noisy.wav` | - | `child_register_fan_fast_int8.wav` |
+| Сценарий | Источник и лицензия | Частота | Файлы |
+| --- | --- | :---: | --- |
+| Взрослая русская речь + клавиатура, мышь, стуки (5 с) | `Ceva-IP/DPDFNet_EvalSet` (Apache-2.0) | 16 кГц | `keyboard_mouse_screws_*.wav` |
+| Взрослая русская речь + посторонние голоса в пабе (5 с) | `Ceva-IP/DPDFNet_EvalSet` (Apache-2.0) | 16 кГц | `bg_voices_pub_ru_*.wav` |
+| **Настоящая детская речь** (мальчик 6 лет + девочка 7 лет) + вентилятор и клики (5 с) | `mispeech/speechocean762` (Apache-2.0) | 16 кГц | `real_child_fan_clicks_*.wav` |
+| **Полнополосная взрослая речь 48 кГц**, SNR 0 дБ (4 с) | `Rikorose/DeepFilterNet/assets` (MIT / Apache-2.0) | 48 кГц | `adult_48k_snr0_*.wav` |
 
-Лицензия исходных аудиоматериалов и модели: **Apache License 2.0** (подробности и атрибуция в `src/audio-lab/LICENSE-DPDFNet.txt`).
+Подробные лицензии и атрибуция указаны в `src/audio-lab/LICENSE-AUDIO-DENOISERS.txt` и `src/audio-lab/LICENSE-DPDFNet.txt`.

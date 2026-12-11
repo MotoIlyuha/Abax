@@ -21,10 +21,19 @@ import type { ChunkTimingSummary } from './stats';
 import type { ExecutionBackend, ModelInitSummary, WorkerCommand, WorkerEvent } from './worker-protocol';
 
 export type ProcessingMode =
-  | 'raw' // Без шумоподавления (bypass)
+  | 'raw' // Исходный звук (без шумоподавления)
   | 'webrtc' // Стандартное шумоподавление браузерного WebRTC
-  | 'neural' // Fast-DPDFNet / DPDFNet (WebRTC NS выключен)
-  | 'double-test'; // Диагностический тест: WebRTC NS + Fast-DPDFNet (не для production)
+  | 'fast-dpdfnet' // Fast-DPDFNet INT8 / FP32 (ONNX Runtime Web WASM)
+  | 'rnnoise' // RNNoise WASM (48 кГц, 132 КБ)
+  | 'dfn3' // DeepFilterNet3 WASM (48 кГц, 397 КБ + 7.6 МБ INT8 / 13.8 МБ FP32)
+  | 'double-test'; // Диагностический тест: WebRTC NS + нейросеть (не для production)
+
+export function isNeuralMode(mode: ProcessingMode): boolean {
+  return mode === 'fast-dpdfnet' || mode === 'rnnoise' || mode === 'dfn3' || mode === 'double-test';
+}
+
+export const WASM_DENOISER_CDN_PRIMARY = 'https://cdn.katana.video/carrot/denoise/v/0.0.5';
+export const WASM_DENOISER_CDN_MIRROR = 'https://cdn.longpipe.dev/models/v/0.0.5';
 
 export interface WorkletTelemetry {
   rms: number;
@@ -128,7 +137,7 @@ export class AudioLabPipeline {
   private monitorGain: GainNode | null = null;
   private limiterNode: DynamicsCompressorNode | null = null;
   private worker: Worker | null = null;
-  private workerBackend: ExecutionBackend | null = null;
+  private workerKind: 'wasm' | 'webgpu' | 'wasm-denoiser' | null = null;
   private offlineReqId = 0;
   private pendingOffline = new Map<
     number,
@@ -181,24 +190,26 @@ export class AudioLabPipeline {
     for (const fn of this.listeners) fn(snap);
   }
 
-  private async ensureWorker(backend: ExecutionBackend = 'wasm'): Promise<Worker> {
-    if (this.worker && this.workerBackend === backend) return this.worker;
+  private async ensureWorker(kind: 'wasm' | 'webgpu' | 'wasm-denoiser' = 'wasm'): Promise<Worker> {
+    if (this.worker && this.workerKind === kind) return this.worker;
     if (this.worker) {
       this.worker.terminate();
       this.worker = null;
-      this.workerBackend = null;
+      this.workerKind = null;
     }
     const WorkerCtor =
-      backend === 'webgpu'
+      kind === 'webgpu'
         ? (await import('./webgpu.worker?worker&inline')).default
-        : (await import('./inference.worker?worker&inline')).default;
-    const w = new WorkerCtor({ name: `abax-audio-ns-${backend}` });
+        : kind === 'wasm-denoiser'
+          ? (await import('./wasm-denoiser.worker?worker&inline')).default
+          : (await import('./inference.worker?worker&inline')).default;
+    const w = new WorkerCtor({ name: `abax-audio-ns-${kind}` });
     w.onmessage = (event: MessageEvent<WorkerEvent>) => this.onWorkerEvent(event.data);
     w.onerror = (ev) => {
       this.triggerFallback(`Сбой Worker: ${ev.message || 'неизвестная ошибка'}`);
     };
     this.worker = w;
-    this.workerBackend = backend;
+    this.workerKind = kind;
     this.bridgeWorkletToWorker();
     return w;
   }
@@ -286,7 +297,7 @@ export class AudioLabPipeline {
         worker.terminate();
         if (this.worker === worker) {
           this.worker = null;
-          this.workerBackend = null;
+          this.workerKind = null;
         }
         reject(new Error(`Таймаут инициализации бэкенда ${backend} (15 с)`));
       }, 15_000);
@@ -310,6 +321,102 @@ export class AudioLabPipeline {
       };
       worker.postMessage(cmd, [copy, wasmBinary]);
     });
+  }
+
+  /** Инициализация лёгкого WASM-шумоподавителя (RNNoise WASM или DeepFilterNet3 WASM) в отдельном Worker без ORT. */
+  async loadWasmDenoiserFromBuffers(
+    kind: 'rnnoise' | 'dfn3-int8' | 'dfn3-fp32',
+    wasmBuffer: ArrayBuffer,
+    weightsBuffer?: ArrayBuffer | null,
+  ): Promise<ModelInitSummary> {
+    this.publish({ modelLoading: true, modelError: null, fallbackActive: false });
+    const worker = await this.ensureWorker('wasm-denoiser');
+    const sr = this.ctx?.sampleRate ?? 48000;
+
+    return new Promise<ModelInitSummary>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        prevUnsub();
+        worker.terminate();
+        if (this.worker === worker) {
+          this.worker = null;
+          this.workerKind = null;
+        }
+        const msg = `Таймаут инициализации ${kind} (15 с)`;
+        this.triggerFallback(msg);
+        reject(new Error(msg));
+      }, 15_000);
+
+      const prevUnsub = this.subscribe((snap) => {
+        if (!snap.modelLoading) {
+          clearTimeout(timer);
+          prevUnsub();
+          if (snap.modelSummary && !snap.modelError) resolve(snap.modelSummary);
+          else reject(new Error(snap.modelError || `Не удалось инициализировать ${kind}`));
+        }
+      });
+
+      const wasmCopy = wasmBuffer.slice(0);
+      const weightsCopy = weightsBuffer ? weightsBuffer.slice(0) : null;
+      const transfer: Transferable[] = [wasmCopy];
+      if (weightsCopy) transfer.push(weightsCopy);
+
+      const cmd: WorkerCommand = {
+        type: 'init-wasm-denoiser',
+        kind,
+        wasmBuffer: wasmCopy,
+        weightsBuffer: weightsCopy,
+        deviceSampleRate: sr,
+      };
+      worker.postMessage(cmd, transfer);
+    });
+  }
+
+  /** Скачивание с кэшированием в IndexedDB и запуск RNNoise WASM или DeepFilterNet3 WASM. */
+  async loadWasmDenoiserFromCdn(
+    kind: 'rnnoise' | 'dfn3-int8' | 'dfn3-fp32',
+    baseUrl = WASM_DENOISER_CDN_PRIMARY,
+  ): Promise<ModelInitSummary> {
+    this.publish({ modelLoading: true, modelError: null, fallbackActive: false });
+
+    const fetchCached = async (filename: string): Promise<ArrayBuffer> => {
+      const key = `wasm-asset:${filename}`;
+      const cached = await getCachedModel(key);
+      if (cached) return cached;
+      const urls = [
+        `${baseUrl.replace(/\/$/, '')}/${filename}`,
+        `${WASM_DENOISER_CDN_MIRROR}/${filename}`,
+      ];
+      let lastErr = '';
+      for (const u of urls) {
+        try {
+          const resp = await fetch(u);
+          if (!resp.ok) {
+            lastErr = `HTTP ${resp.status} (${u})`;
+            continue;
+          }
+          const bytes = await resp.arrayBuffer();
+          await putCachedModel(key, bytes);
+          return bytes;
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : String(err);
+        }
+      }
+      throw new Error(`Не удалось загрузить ${filename}: ${lastErr}`);
+    };
+
+    try {
+      if (kind === 'rnnoise') {
+        const wasmBytes = await fetchCached('rnnoise.wasm');
+        return await this.loadWasmDenoiserFromBuffers('rnnoise', wasmBytes, null);
+      }
+      const weightsName = kind === 'dfn3-int8' ? 'dfn_weights_int8.pack' : 'dfn_weights.pack';
+      const [wasmBytes, weightsBytes] = await Promise.all([fetchCached('dfn.wasm'), fetchCached(weightsName)]);
+      return await this.loadWasmDenoiserFromBuffers(kind, wasmBytes, weightsBytes);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.triggerFallback(msg);
+      throw err;
+    }
   }
 
   /** Ленивая инициализация модели ONNX из ArrayBuffer в Dedicated Worker (с автооткатом WebGPU -> WASM). */
@@ -458,7 +565,8 @@ export class AudioLabPipeline {
     };
 
     // Прямой канал AudioWorklet <-> Dedicated Worker (минуя main thread)
-    await this.ensureWorker(this.workerBackend ?? 'wasm');
+    const defaultWorkerKind = mode === 'rnnoise' || mode === 'dfn3' ? 'wasm-denoiser' : 'wasm';
+    await this.ensureWorker(this.workerKind ?? defaultWorkerKind);
     this.bridgeWorkletToWorker();
 
     this.publish({
@@ -546,7 +654,7 @@ export class AudioLabPipeline {
     chunkMs: number,
   ): Promise<{ samples: Float32Array; sampleRate: number; timing: ChunkTimingSummary; totalMs: number }> {
     if (!this.worker || !this.state.modelSummary) {
-      throw new Error('Сначала загрузите ONNX-модель');
+      throw new Error('Сначала загрузите модель шумоподавления');
     }
     const requestId = ++this.offlineReqId;
     const copy = new Float32Array(samples);
@@ -590,7 +698,7 @@ export class AudioLabPipeline {
   private syncWorkletConfig(): void {
     if (!this.workletNode) return;
     const wantNeural =
-      (this.state.mode === 'neural' || this.state.mode === 'double-test') &&
+      isNeuralMode(this.state.mode) &&
       Boolean(this.state.modelSummary) &&
       !this.state.fallbackActive;
     this.workletNode.port.postMessage({

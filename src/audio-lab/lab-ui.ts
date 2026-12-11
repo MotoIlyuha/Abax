@@ -1,5 +1,11 @@
 /**
  * Технический интерфейс стенда `/labs/audio` (без фреймворков, без innerHTML, строгий CSP).
+ * Поддерживает 5 режимов обработки:
+ * 1. Исходный звук (bypass)
+ * 2. Стандартное шумоподавление WebRTC
+ * 3. Fast-DPDFNet INT8 / FP32 (ONNX Runtime Web WASM)
+ * 4. RNNoise WASM (48 кГц)
+ * 5. DeepFilterNet3 WASM (48 кГц)
  */
 
 import { AudioLabPipeline, type PipelineSnapshot, type ProcessingMode } from './audio-pipeline';
@@ -34,6 +40,50 @@ const HF_PRESETS: readonly HfPreset[] = [
   },
 ];
 
+type AbTrackKey = 'raw' | 'webrtc' | 'fast-dpdfnet' | 'rnnoise' | 'dfn3';
+
+const AB_TRACK_LABELS: readonly [AbTrackKey, string][] = [
+  ['raw', 'Исходный звук'],
+  ['webrtc', 'WebRTC NS'],
+  ['fast-dpdfnet', 'Fast-DPDFNet INT8'],
+  ['rnnoise', 'RNNoise WASM'],
+  ['dfn3', 'DeepFilterNet3 WASM'],
+];
+
+interface BuiltinAbSample {
+  id: string;
+  label: string;
+  note: string;
+  prefix: string;
+}
+
+const BUILTIN_AB_SAMPLES: readonly BuiltinAbSample[] = [
+  {
+    id: 'keyboard_mouse_screws',
+    label: 'Взрослая русская речь + клавиатура, мышь, стуки (16 кГц, Apache-2.0)',
+    note: 'Реальная русская речь Ceva-IP/DPDFNet_EvalSet + резкие импульсные щелчки и стуки.',
+    prefix: 'keyboard_mouse_screws',
+  },
+  {
+    id: 'bg_voices_pub_ru',
+    label: 'Взрослая русская речь + посторонние голоса в пабе (16 кГц, Apache-2.0)',
+    note: 'Реальная русская речь Ceva-IP/DPDFNet_EvalSet на фоне оживлённого гула и чужих разговоров.',
+    prefix: 'bg_voices_pub_ru',
+  },
+  {
+    id: 'real_child_fan_clicks',
+    label: 'Настоящая детская речь (6-7 лет, SpeechOcean762) + вентилятор и клики (16 кГц, Apache-2.0)',
+    note: 'Настоящие записи детей (мальчик 6 лет и девочка 7 лет, Apache-2.0) без синтетического pitch-shift.',
+    prefix: 'real_child_fan_clicks',
+  },
+  {
+    id: 'adult_48k_snr0',
+    label: 'Полнополосная взрослая речь 48 кГц, SNR 0 дБ (DeepFilterNet assets, MIT/Apache-2.0)',
+    note: 'Настоящая запись 48 кГц: позволяет услышать разницу между 48 кГц (RNNoise/DFN3) и 16 кГц (Fast-DPDFNet).',
+    prefix: 'adult_48k_snr0',
+  },
+];
+
 interface LoadedSlot {
   name: string;
   buffer: ArrayBuffer;
@@ -57,7 +107,9 @@ function fmtMs(v: number | undefined): string {
 }
 
 function fmtMb(bytes: number | undefined): string {
-  return bytes !== undefined ? `${(bytes / 1_048_576).toFixed(2)} МБ` : '-';
+  if (bytes === undefined) return '-';
+  if (bytes < 512 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / 1_048_576).toFixed(2)} МБ`;
 }
 
 function initLabUi(root: HTMLElement): void {
@@ -65,9 +117,15 @@ function initLabUi(root: HTMLElement): void {
 
   let fp32Slot: LoadedSlot | null = null;
   let int8Slot: LoadedSlot | null = null;
-  let activePrecision: 'fp32' | 'int8' | 'hf' = 'fp32';
+  let wasmFileSlot: LoadedSlot | null = null;
+  let dfnWeightsSlot: LoadedSlot | null = null;
+  let activeModelTag = 'none';
   let currentWav: { name: string; samples: Float32Array; sampleRate: number } | null = null;
   const objectUrls: string[] = [];
+
+  // Карта активных URL дорожек для синхронного A/B-прослушивания
+  const abUrls: Partial<Record<AbTrackKey, string>> = {};
+  let activeAbKey: AbTrackKey = 'raw';
 
   const trackUrl = (blob: Blob): string => {
     const url = URL.createObjectURL(blob);
@@ -77,10 +135,10 @@ function initLabUi(root: HTMLElement): void {
 
   // Заголовок
   const header = el('section', { className: 'lab-card' }, [
-    el('h1', { text: 'Abax Audio Lab: стенд локального шумоподавления Fast-DPDFNet / DPDFNet' }),
+    el('h1', { text: 'Abax Audio Lab: сравнение локального шумоподавления (5 режимов)' }),
     el('p', {
       className: 'lab-note',
-      text: 'Все вычисления выполняются локально в браузере (AudioWorklet + Dedicated Web Worker + onnxruntime-web). Аудио не отправляется на сторонние серверы.',
+      text: 'Все вычисления выполняются локально в браузере (AudioWorklet + Dedicated Web Worker, без отправки аудио на сервер). Режимы: исходный звук, WebRTC NS, Fast-DPDFNet INT8/FP32, RNNoise WASM и DeepFilterNet3 WASM.',
     }),
   ]);
 
@@ -95,7 +153,7 @@ function initLabUi(root: HTMLElement): void {
     logBox.textContent = `[${stamp}] ${line}\n${logBox.textContent ?? ''}`.slice(0, 6000);
   };
 
-  // Секция 1: Микрофон, режим обработки, защита от обратной связи
+  // Секция 1: Микрофон, режим обработки (все 5 режимов), защита от обратной связи
   const micSelect = el('select', { id: 'mic-select' });
   micSelect.append(el('option', { text: 'Микрофон по умолчанию' }));
   const btnRefreshMics = el('button', { text: 'Обновить устройства' });
@@ -109,10 +167,12 @@ function initLabUi(root: HTMLElement): void {
 
   const modeSelect = el('select', { id: 'mode-select' });
   const modeItems: [ProcessingMode, string][] = [
-    ['raw', 'Без обработки (исходный сигнал)'],
-    ['webrtc', 'Стандартное шумоподавление WebRTC'],
-    ['neural', 'Fast-DPDFNet / DPDFNet (WebRTC NS выключен)'],
-    ['double-test', 'Совместный тест: WebRTC NS + Fast-DPDFNet (не рекомендуется)'],
+    ['raw', '1. Исходный звук (без шумоподавления)'],
+    ['webrtc', '2. Стандартное шумоподавление WebRTC'],
+    ['fast-dpdfnet', '3. Fast-DPDFNet INT8 / FP32 (WebRTC NS выключен)'],
+    ['rnnoise', '4. RNNoise WASM 48 кГц (WebRTC NS выключен)'],
+    ['dfn3', '5. DeepFilterNet3 WASM 48 кГц (WebRTC NS выключен)'],
+    ['double-test', 'Диагностика: WebRTC NS + нейросеть (не рекомендуется)'],
   ];
   for (const [val, text] of modeItems) {
     const opt = el('option', { text });
@@ -139,8 +199,11 @@ function initLabUi(root: HTMLElement): void {
   const meterText = el('span', { text: '-Inf dBFS (пик 0.00)' });
 
   const micSection = el('section', { className: 'lab-card' }, [
-    el('h2', { text: '1. Микрофон и режим обработки' }),
-    el('div', { className: 'lab-warn', text: 'Защита от акустической обратной связи: прямой мониторинг выключен по умолчанию и проходит через лимитер. Используйте наушники или запись фрагмента 4 с.' }),
+    el('h2', { text: '1. Микрофон и переключение 5 режимов обработки' }),
+    el('div', {
+      className: 'lab-warn',
+      text: 'Защита от акустической обратной связи: прямой мониторинг выключен по умолчанию и проходит через лимитер. Используйте наушники или запись фрагмента 4 с.',
+    }),
     el('div', { className: 'lab-row' }, [
       el('div', { className: 'lab-field' }, [el('label', { text: 'Микрофон' }), micSelect]),
       el('div', { className: 'lab-field' }, [el('label', { text: 'Режим обработки' }), modeSelect]),
@@ -157,7 +220,27 @@ function initLabUi(root: HTMLElement): void {
     ]),
   ]);
 
-  // Секция 2: Модель ONNX (FP32 / INT8), бэкенд, размер чанка
+  // Секция 2: Ленивая загрузка моделей (RNNoise WASM, DeepFilterNet3 WASM, Fast-DPDFNet INT8/FP32)
+  const btnLoadRnnoise = el('button', {
+    className: 'is-primary',
+    text: 'Загрузить RNNoise WASM (132 КБ)',
+    id: 'btn-load-rnnoise',
+  });
+  btnLoadRnnoise.type = 'button';
+
+  const btnLoadDfn3Int8 = el('button', {
+    className: 'is-primary',
+    text: 'Загрузить DeepFilterNet3 INT8 WASM (8 МБ)',
+    id: 'btn-load-dfn3-int8',
+  });
+  btnLoadDfn3Int8.type = 'button';
+
+  const btnLoadDfn3Fp32 = el('button', {
+    text: 'Загрузить DeepFilterNet3 FP32 WASM (14.2 МБ)',
+    id: 'btn-load-dfn3-fp32',
+  });
+  btnLoadDfn3Fp32.type = 'button';
+
   const fp32FileInput = document.createElement('input');
   fp32FileInput.type = 'file';
   fp32FileInput.accept = '.onnx';
@@ -167,6 +250,16 @@ function initLabUi(root: HTMLElement): void {
   int8FileInput.type = 'file';
   int8FileInput.accept = '.onnx';
   int8FileInput.id = 'file-int8';
+
+  const wasmFileInput = document.createElement('input');
+  wasmFileInput.type = 'file';
+  wasmFileInput.accept = '.wasm';
+  wasmFileInput.id = 'file-wasm';
+
+  const dfnPackInput = document.createElement('input');
+  dfnPackInput.type = 'file';
+  dfnPackInput.accept = '.pack,.bin';
+  dfnPackInput.id = 'file-dfn-pack';
 
   const hfSelect = el('select', { id: 'hf-preset' });
   for (const p of HF_PRESETS) {
@@ -193,13 +286,16 @@ function initLabUi(root: HTMLElement): void {
     chunkSelect.append(opt);
   }
 
-  const btnLoadFp32 = el('button', { text: 'Активировать FP32', id: 'btn-activate-fp32' });
+  const btnLoadFp32 = el('button', { text: 'Активировать ONNX FP32', id: 'btn-activate-fp32' });
   btnLoadFp32.type = 'button';
   btnLoadFp32.disabled = true;
-  const btnLoadInt8 = el('button', { text: 'Активировать INT8', id: 'btn-activate-int8' });
+  const btnLoadInt8 = el('button', { text: 'Активировать ONNX INT8', id: 'btn-activate-int8' });
   btnLoadInt8.type = 'button';
   btnLoadInt8.disabled = true;
-  const btnLoadHf = el('button', { text: 'Скачать и запустить с HuggingFace', id: 'btn-load-hf' });
+  const btnLoadLocalWasm = el('button', { text: 'Активировать локальный WASM', id: 'btn-activate-wasm' });
+  btnLoadLocalWasm.type = 'button';
+  btnLoadLocalWasm.disabled = true;
+  const btnLoadHf = el('button', { text: 'Скачать DPDFNet с HuggingFace', id: 'btn-load-hf' });
   btnLoadHf.type = 'button';
 
   const modelStatusLine = el('p', {
@@ -209,42 +305,75 @@ function initLabUi(root: HTMLElement): void {
   });
 
   const modelSection = el('section', { className: 'lab-card' }, [
-    el('h2', { text: '2. Модель Fast-DPDFNet / DPDFNet (сравнение FP32 и INT8)' }),
+    el('h2', { text: '2. Загрузка движков: RNNoise WASM, DeepFilterNet3 WASM и Fast-DPDFNet' }),
+    el('div', { className: 'lab-row' }, [btnLoadRnnoise, btnLoadDfn3Int8, btnLoadDfn3Fp32]),
     el('div', { className: 'lab-row' }, [
-      el('div', { className: 'lab-field' }, [el('label', { text: 'Локальный ONNX FP32' }), fp32FileInput]),
-      el('div', { className: 'lab-field' }, [el('label', { text: 'Локальный ONNX INT8' }), int8FileInput]),
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Локальный Fast-DPDFNet FP32 (.onnx)' }), fp32FileInput]),
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Локальный Fast-DPDFNet INT8 (.onnx)' }), int8FileInput]),
       el('div', { className: 'lab-field' }, [el('label', { text: 'Бэкенд ONNX Runtime Web' }), backendSelect]),
-      el('div', { className: 'lab-field' }, [el('label', { text: 'Размер чанка' }), chunkSelect]),
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Размер чанка (DPDFNet)' }), chunkSelect]),
     ]),
     el('div', { className: 'lab-row' }, [
       btnLoadFp32,
       btnLoadInt8,
-      el('div', { className: 'lab-field' }, [el('label', { text: 'Или ленивая загрузка с HuggingFace' }), hfSelect]),
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Или DPDFNet с HuggingFace' }), hfSelect]),
       btnLoadHf,
+    ]),
+    el('div', { className: 'lab-row' }, [
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Локальный RNNoise / DFN3 (.wasm)' }), wasmFileInput]),
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Веса DeepFilterNet3 (.pack, опц.)' }), dfnPackInput]),
+      btnLoadLocalWasm,
     ]),
     modelStatusLine,
   ]);
 
-  // Секция 3: Загрузка и сравнение тестового WAV (исходный / FP32 / INT8)
+  // Секция 3: Синхронное A/B-прослушивание всех 5 режимов на одинаковых записях
+  const abPresetSelect = el('select', { id: 'ab-preset-select' });
+  for (const s of BUILTIN_AB_SAMPLES) {
+    const opt = el('option', { text: s.label });
+    opt.value = s.id;
+    abPresetSelect.append(opt);
+  }
+  const customOpt = el('option', { text: 'Пользовательский WAV (загруженный ниже)' });
+  customOpt.value = 'custom';
+  abPresetSelect.append(customOpt);
+
+  const abPresetNote = el('p', { className: 'lab-note', id: 'ab-preset-note' });
+  const abPlayer = document.createElement('audio');
+  abPlayer.controls = true;
+  abPlayer.id = 'ab-sync-player';
+  abPlayer.className = 'lab-ab-player';
+
+  const abButtons = new Map<AbTrackKey, HTMLButtonElement>();
+  const abBar = el('div', { className: 'lab-row lab-ab-bar', id: 'ab-switch-bar' });
+  for (const [key, label] of AB_TRACK_LABELS) {
+    const btn = el('button', { className: 'lab-ab-btn', text: label, id: `ab-btn-${key}` });
+    btn.type = 'button';
+    btn.dataset.abKey = key;
+    abButtons.set(key, btn);
+    abBar.append(btn);
+  }
+
+  const abActiveLabel = el('p', { className: 'lab-note', id: 'ab-active-label', text: 'Активная дорожка: Исходный звук' });
+
   const wavFileInput = document.createElement('input');
   wavFileInput.type = 'file';
   wavFileInput.accept = '.wav,audio/wav';
   wavFileInput.id = 'wav-input';
 
-  const btnGenWav = el('button', { text: 'Сгенерировать локальный тестовый WAV (5 с)', id: 'btn-gen-wav' });
+  const btnGenWav = el('button', { text: 'Сгенерировать синтетический WAV (5 с)', id: 'btn-gen-wav' });
   btnGenWav.type = 'button';
-  const btnRunWav = el('button', { className: 'is-primary', text: 'Обработать WAV активной моделью', id: 'btn-run-wav' });
+  const btnRunWav = el('button', { className: 'is-primary', text: 'Обработать WAV активным движком', id: 'btn-run-wav' });
   btnRunWav.type = 'button';
-  const btnCompareFpInt8 = el('button', { text: 'Сравнить FP32 vs INT8 на этом WAV', id: 'btn-compare-fp-int8' });
+  const btnRunAllWasm = el('button', {
+    text: 'Прогнать WAV через RNNoise и DeepFilterNet3',
+    id: 'btn-run-all-wasm',
+  });
+  btnRunAllWasm.type = 'button';
+  const btnCompareFpInt8 = el('button', { text: 'Сравнить ONNX FP32 vs INT8', id: 'btn-compare-fp-int8' });
   btnCompareFpInt8.type = 'button';
 
-  const wavInfo = el('p', { className: 'lab-note', text: 'WAV не выбран.' });
-  const origAudio = document.createElement('audio');
-  origAudio.controls = true;
-  const procAudio = document.createElement('audio');
-  procAudio.controls = true;
-  const procInt8Audio = document.createElement('audio');
-  procInt8Audio.controls = true;
+  const wavInfo = el('p', { className: 'lab-note', text: 'Выберите встроенную запись выше или загрузите свой WAV.' });
 
   const cmpTableBody = el('tbody');
   const cmpTable = el('table', { className: 'lab-table' }, [
@@ -263,14 +392,16 @@ function initLabUi(root: HTMLElement): void {
   ]);
 
   const wavSection = el('section', { className: 'lab-card' }, [
-    el('h2', { text: '3. Тестовый WAV: прослушивание и сравнение FP32 / INT8' }),
-    el('div', { className: 'lab-row' }, [wavFileInput, btnGenWav, btnRunWav, btnCompareFpInt8]),
-    wavInfo,
-    el('div', { className: 'lab-grid' }, [
-      el('div', { className: 'lab-audio-slot' }, [el('strong', { text: 'Исходный сигнал (WAV)' }), origAudio]),
-      el('div', { className: 'lab-audio-slot' }, [el('strong', { text: 'Обработанный (активная / FP32)' }), procAudio]),
-      el('div', { className: 'lab-audio-slot' }, [el('strong', { text: 'Обработанный (INT8)' }), procInt8Audio]),
+    el('h2', { text: '3. A/B-прослушивание одинаковых записей во всех 5 режимах' }),
+    el('div', { className: 'lab-row' }, [
+      el('div', { className: 'lab-field' }, [el('label', { text: 'Набор записей для A/B-сравнения' }), abPresetSelect]),
     ]),
+    abPresetNote,
+    abBar,
+    abActiveLabel,
+    abPlayer,
+    el('div', { className: 'lab-row' }, [wavFileInput, btnGenWav, btnRunWav, btnRunAllWasm, btnCompareFpInt8]),
+    wavInfo,
     cmpTable,
   ]);
 
@@ -304,6 +435,73 @@ function initLabUi(root: HTMLElement): void {
   ]);
 
   root.append(header, micSection, modelSection, wavSection, metricsSection);
+
+  // Синхронное переключение A/B-дорожек с сохранением позиции и состояния воспроизведения
+  function updateAbButtons(): void {
+    for (const [key, btn] of abButtons) {
+      const hasTrack = Boolean(abUrls[key]);
+      btn.disabled = !hasTrack;
+      btn.classList.toggle('is-active', key === activeAbKey && hasTrack);
+    }
+    const label = AB_TRACK_LABELS.find(([k]) => k === activeAbKey)?.[1] ?? activeAbKey;
+    abActiveLabel.textContent = abUrls[activeAbKey]
+      ? `Активная дорожка A/B: ${label} (позиция сохраняется при переключении)`
+      : `Дорожка "${label}" пока не сформирована`;
+  }
+
+  function switchAbTrack(key: AbTrackKey, preservePlayback = true): void {
+    const url = abUrls[key];
+    if (!url) return;
+    const prevTime = preservePlayback && Number.isFinite(abPlayer.currentTime) ? abPlayer.currentTime : 0;
+    const wasPlaying = preservePlayback && !abPlayer.paused && !abPlayer.ended;
+    activeAbKey = key;
+    if (abPlayer.src !== url) {
+      abPlayer.src = url;
+      const restore = () => {
+        if (prevTime > 0 && Number.isFinite(abPlayer.duration) && prevTime < abPlayer.duration) {
+          abPlayer.currentTime = prevTime;
+        }
+        if (wasPlaying) {
+          void abPlayer.play().catch(() => {});
+        }
+      };
+      abPlayer.addEventListener('loadedmetadata', restore, { once: true });
+      abPlayer.load();
+    } else if (wasPlaying) {
+      void abPlayer.play().catch(() => {});
+    }
+    updateAbButtons();
+  }
+
+  for (const [key, btn] of abButtons) {
+    btn.addEventListener('click', () => switchAbTrack(key, true));
+  }
+
+  function loadBuiltinAbSample(sampleId: string): void {
+    const sample = BUILTIN_AB_SAMPLES.find((s) => s.id === sampleId);
+    if (!sample) return;
+    abPresetNote.textContent = sample.note;
+    const base = new URL('./samples/', window.location.href).href;
+    abUrls.raw = `${base}${sample.prefix}_noisy.wav`;
+    abUrls.webrtc = `${base}${sample.prefix}_webrtc_ns.wav`;
+    abUrls['fast-dpdfnet'] = `${base}${sample.prefix}_fast_int8.wav`;
+    abUrls.rnnoise = `${base}${sample.prefix}_rnnoise.wav`;
+    abUrls.dfn3 = `${base}${sample.prefix}_dfn3_int8.wav`;
+    switchAbTrack('raw', false);
+  }
+
+  abPresetSelect.addEventListener('change', () => {
+    if (abPresetSelect.value === 'custom') {
+      abPresetNote.textContent = 'Пользовательский режим: загрузите WAV и нажмите обработку нужным движком.';
+      updateAbButtons();
+      return;
+    }
+    loadBuiltinAbSample(abPresetSelect.value);
+    pushLog(`Выбран встроенный набор A/B: ${abPresetSelect.value}`);
+  });
+
+  // Инициализация первого встроенного набора A/B
+  loadBuiltinAbSample(BUILTIN_AB_SAMPLES[0].id);
 
   // Обновление списка микрофонов
   async function refreshDevices(): Promise<void> {
@@ -388,6 +586,47 @@ function initLabUi(root: HTMLElement): void {
     pushLog('Счётчики статистики сброшены');
   });
 
+  // Ленивая загрузка RNNoise WASM и DeepFilterNet3 WASM
+  btnLoadRnnoise.addEventListener('click', () => {
+    activeModelTag = 'rnnoise';
+    pushLog('Загрузка RNNoise WASM (132 КБ, кэш IndexedDB)...');
+    void pipeline
+      .loadWasmDenoiserFromCdn('rnnoise')
+      .then((summary) => {
+        modeSelect.value = 'rnnoise';
+        void pipeline.setMode('rnnoise', micSelect.value || undefined);
+        pushLog(`RNNoise WASM готов: ${fmtMb(summary.modelBytes)}, init=${summary.initMs.toFixed(1)} мс`);
+      })
+      .catch((err: unknown) => pushLog(`Ошибка RNNoise WASM: ${err instanceof Error ? err.message : String(err)}`));
+  });
+
+  btnLoadDfn3Int8.addEventListener('click', () => {
+    activeModelTag = 'dfn3-int8';
+    pushLog('Загрузка DeepFilterNet3 INT8 WASM (397 КБ + 7.6 МБ, кэш IndexedDB)...');
+    void pipeline
+      .loadWasmDenoiserFromCdn('dfn3-int8')
+      .then((summary) => {
+        modeSelect.value = 'dfn3';
+        void pipeline.setMode('dfn3', micSelect.value || undefined);
+        pushLog(`DeepFilterNet3 INT8 WASM готов: ${fmtMb(summary.modelBytes)}, init=${summary.initMs.toFixed(1)} мс`);
+      })
+      .catch((err: unknown) => pushLog(`Ошибка DeepFilterNet3 INT8: ${err instanceof Error ? err.message : String(err)}`));
+  });
+
+  btnLoadDfn3Fp32.addEventListener('click', () => {
+    activeModelTag = 'dfn3-fp32';
+    pushLog('Загрузка DeepFilterNet3 FP32 WASM (397 КБ + 13.8 МБ, кэш IndexedDB)...');
+    void pipeline
+      .loadWasmDenoiserFromCdn('dfn3-fp32')
+      .then((summary) => {
+        modeSelect.value = 'dfn3';
+        void pipeline.setMode('dfn3', micSelect.value || undefined);
+        pushLog(`DeepFilterNet3 FP32 WASM готов: ${fmtMb(summary.modelBytes)}, init=${summary.initMs.toFixed(1)} мс`);
+      })
+      .catch((err: unknown) => pushLog(`Ошибка DeepFilterNet3 FP32: ${err instanceof Error ? err.message : String(err)}`));
+  });
+
+  // Локальные файлы ONNX / WASM
   fp32FileInput.addEventListener('change', () => {
     const file = fp32FileInput.files?.[0];
     if (!file) return;
@@ -408,12 +647,51 @@ function initLabUi(root: HTMLElement): void {
     });
   });
 
+  wasmFileInput.addEventListener('change', () => {
+    const file = wasmFileInput.files?.[0];
+    if (!file) return;
+    void file.arrayBuffer().then((buffer) => {
+      wasmFileSlot = { name: file.name, buffer };
+      btnLoadLocalWasm.disabled = false;
+      pushLog(`Выбран локальный WASM: ${file.name} (${fmtMb(buffer.byteLength)})`);
+    });
+  });
+
+  dfnPackInput.addEventListener('change', () => {
+    const file = dfnPackInput.files?.[0];
+    if (!file) return;
+    void file.arrayBuffer().then((buffer) => {
+      dfnWeightsSlot = { name: file.name, buffer };
+      pushLog(`Выбраны локальные веса DFN3: ${file.name} (${fmtMb(buffer.byteLength)})`);
+    });
+  });
+
+  btnLoadLocalWasm.addEventListener('click', () => {
+    if (!wasmFileSlot) return;
+    const isDfn = Boolean(dfnWeightsSlot) || wasmFileSlot.name.toLowerCase().includes('dfn');
+    const isInt8 = dfnWeightsSlot?.name.toLowerCase().includes('int8') ?? true;
+    const kind = isDfn ? (isInt8 ? 'dfn3-int8' : 'dfn3-fp32') : 'rnnoise';
+    activeModelTag = kind;
+    pushLog(`Инициализация локального WASM (${kind})...`);
+    void pipeline
+      .loadWasmDenoiserFromBuffers(kind, wasmFileSlot.buffer, dfnWeightsSlot?.buffer ?? null)
+      .then((summary) => {
+        const nextMode: ProcessingMode = kind === 'rnnoise' ? 'rnnoise' : 'dfn3';
+        modeSelect.value = nextMode;
+        void pipeline.setMode(nextMode, micSelect.value || undefined);
+        pushLog(`Локальный WASM готов: ${summary.profile}, init=${summary.initMs.toFixed(1)} мс`);
+      })
+      .catch((err: unknown) => pushLog(`Ошибка локального WASM: ${err instanceof Error ? err.message : String(err)}`));
+  });
+
   async function activateSlot(slot: LoadedSlot, tag: 'fp32' | 'int8'): Promise<void> {
     const backend = backendSelect.value as ExecutionBackend;
     const chunkMs = Number(chunkSelect.value);
-    activePrecision = tag;
+    activeModelTag = `fast-dpdfnet-${tag}`;
     pushLog(`Инициализация ${slot.name} (${backend}, ${chunkMs} мс)...`);
     const summary = await pipeline.loadModelFromBuffer(slot.buffer, { backend, chunkMs, numThreads: 1 });
+    modeSelect.value = 'fast-dpdfnet';
+    void pipeline.setMode('fast-dpdfnet', micSelect.value || undefined);
     pushLog(
       `Модель готова: ${summary.format}, ${summary.sampleRate} Гц, EP=${summary.backendActive}, init=${summary.initMs.toFixed(1)} мс` +
         (summary.fallbackReason ? ` (откат: ${summary.fallbackReason})` : ''),
@@ -439,11 +717,13 @@ function initLabUi(root: HTMLElement): void {
     if (!preset) return;
     const backend = backendSelect.value as ExecutionBackend;
     const chunkMs = Number(chunkSelect.value);
-    activePrecision = 'hf';
+    activeModelTag = 'fast-dpdfnet-hf';
     pushLog(`Загрузка ${preset.label} с HuggingFace...`);
     void pipeline
       .loadModelFromUrl(preset.url, preset.id, { backend, chunkMs, numThreads: 1 })
       .then((summary) => {
+        modeSelect.value = 'fast-dpdfnet';
+        void pipeline.setMode('fast-dpdfnet', micSelect.value || undefined);
         pushLog(
           `Готово: ${summary.profile}, ${fmtMb(summary.modelBytes)}, EP=${summary.backendActive}, init=${summary.initMs.toFixed(1)} мс`,
         );
@@ -456,7 +736,14 @@ function initLabUi(root: HTMLElement): void {
     const dur = samples.length / sampleRate;
     wavInfo.textContent = `Загружен WAV: ${name} (${sampleRate} Гц, ${dur.toFixed(2)} с, ${samples.length} отсчётов)`;
     const wavBuf = encodeWav16(samples, sampleRate);
-    origAudio.src = trackUrl(new Blob([wavBuf], { type: 'audio/wav' }));
+    abPresetSelect.value = 'custom';
+    abPresetNote.textContent = `Пользовательский файл: ${name}. Нажмите обработку, чтобы заполнить дорожки A/B.`;
+    abUrls.raw = trackUrl(new Blob([wavBuf], { type: 'audio/wav' }));
+    delete abUrls.webrtc;
+    delete abUrls['fast-dpdfnet'];
+    delete abUrls.rnnoise;
+    delete abUrls.dfn3;
+    switchAbTrack('raw', false);
   }
 
   wavFileInput.addEventListener('change', () => {
@@ -475,7 +762,7 @@ function initLabUi(root: HTMLElement): void {
   btnGenWav.addEventListener('click', () => {
     const { noisy } = generateSyntheticTestSignal(48000, 5);
     setCurrentWav('synthetic_fan_clicks_48k.wav', noisy, 48000);
-    pushLog('Сгенерирован локальный тестовый сигнал (речь с паузами + вентилятор + щелчки клавиш, 48 кГц)');
+    pushLog('Сгенерирован синтетический сигнал (речь с паузами + вентилятор + щелчки клавиш, 48 кГц)');
   });
 
   function appendComparisonRow(
@@ -497,6 +784,12 @@ function initLabUi(root: HTMLElement): void {
     );
   }
 
+  function mapFormatToAbKey(format: string): AbTrackKey {
+    if (format === 'rnnoise_wasm') return 'rnnoise';
+    if (format === 'dfn3_wasm') return 'dfn3';
+    return 'fast-dpdfnet';
+  }
+
   btnRunWav.addEventListener('click', () => {
     if (!currentWav) {
       pushLog('Сначала выберите или сгенерируйте тестовый WAV');
@@ -504,20 +797,20 @@ function initLabUi(root: HTMLElement): void {
     }
     const snap = pipeline.snapshot();
     if (!snap.modelSummary) {
-      pushLog('Сначала загрузите ONNX-модель');
+      pushLog('Сначала загрузите движок шумоподавления в разделе 2');
       return;
     }
-    const chunkMs = Number(chunkSelect.value);
-    pushLog(`Обработка WAV (${currentWav.name}) чанками ${chunkMs} мс...`);
+    const chunkMs = snap.modelSummary.fixedT ? snap.modelSummary.fixedT * 10 : Number(chunkSelect.value);
+    pushLog(`Обработка WAV (${currentWav.name}) движком ${snap.modelSummary.profile}...`);
     void pipeline
       .enhanceOfflineAudio(currentWav.samples, currentWav.sampleRate, chunkMs)
       .then((res) => {
         const wavBlob = new Blob([encodeWav16(res.samples, res.sampleRate)], { type: 'audio/wav' });
-        const url = trackUrl(wavBlob);
-        if (activePrecision === 'int8') procInt8Audio.src = url;
-        else procAudio.src = url;
+        const key = mapFormatToAbKey(snap.modelSummary!.format);
+        abUrls[key] = trackUrl(wavBlob);
+        switchAbTrack(key, false);
         appendComparisonRow(
-          `${snap.modelSummary!.profile} (${activePrecision.toUpperCase()}, ${chunkMs} мс, ${snap.modelSummary!.backendActive})`,
+          `${snap.modelSummary!.profile} (${activeModelTag}, ${chunkMs} мс)`,
           snap.modelSummary!.modelBytes,
           snap.modelSummary!.initMs,
           res.timing,
@@ -527,13 +820,48 @@ function initLabUi(root: HTMLElement): void {
       .catch((err: unknown) => pushLog(`Ошибка обработки WAV: ${err instanceof Error ? err.message : String(err)}`));
   });
 
+  btnRunAllWasm.addEventListener('click', () => {
+    if (!currentWav) {
+      pushLog('Сначала выберите или сгенерируйте тестовый WAV');
+      return;
+    }
+    const wav = currentWav;
+    void (async () => {
+      cmpTableBody.replaceChildren();
+      for (const [kind, abKey, label] of [
+        ['rnnoise', 'rnnoise', 'RNNoise WASM (48 кГц)'],
+        ['dfn3-int8', 'dfn3', 'DeepFilterNet3 INT8 WASM (48 кГц)'],
+      ] as const) {
+        pushLog(`Прогон ${label} на ${wav.name}...`);
+        const summary = await pipeline.loadWasmDenoiserFromCdn(kind);
+        const res = await pipeline.enhanceOfflineAudio(wav.samples, wav.sampleRate, 10);
+        abUrls[abKey] = trackUrl(new Blob([encodeWav16(res.samples, res.sampleRate)], { type: 'audio/wav' }));
+        appendComparisonRow(label, summary.modelBytes, summary.initMs, res.timing);
+      }
+      if (int8Slot) {
+        const summary = await pipeline.loadModelFromBuffer(int8Slot.buffer, {
+          backend: 'wasm',
+          chunkMs: Number(chunkSelect.value),
+          numThreads: 1,
+        });
+        const effMs = summary.fixedT ? summary.fixedT * 10 : Number(chunkSelect.value);
+        const res = await pipeline.enhanceOfflineAudio(wav.samples, wav.sampleRate, effMs);
+        abUrls['fast-dpdfnet'] = trackUrl(new Blob([encodeWav16(res.samples, res.sampleRate)], { type: 'audio/wav' }));
+        appendComparisonRow(`Fast-DPDFNet INT8 (${effMs} мс)`, summary.modelBytes, summary.initMs, res.timing);
+      }
+      updateAbButtons();
+      switchAbTrack('dfn3', false);
+      pushLog('Пакетный прогон A/B завершён');
+    })().catch((err: unknown) => pushLog(`Ошибка пакетного прогона: ${err instanceof Error ? err.message : String(err)}`));
+  });
+
   btnCompareFpInt8.addEventListener('click', () => {
     if (!currentWav) {
       pushLog('Сначала выберите или сгенерируйте тестовый WAV');
       return;
     }
     if (!fp32Slot || !int8Slot) {
-      pushLog('Для автоматического сравнения выберите оба локальных файла: FP32 и INT8');
+      pushLog('Для сравнения выберите оба локальных ONNX-файла: FP32 и INT8');
       return;
     }
     const wav = currentWav;
@@ -542,14 +870,14 @@ function initLabUi(root: HTMLElement): void {
 
     void (async () => {
       cmpTableBody.replaceChildren();
-      for (const [label, slot, targetAudio] of [
-        ['FP32', fp32Slot!, procAudio],
-        ['INT8', int8Slot!, procInt8Audio],
+      for (const [label, slot] of [
+        ['FP32', fp32Slot!],
+        ['INT8', int8Slot!],
       ] as const) {
         const summary = await pipeline.loadModelFromBuffer(slot.buffer, { backend, chunkMs, numThreads: 1 });
         const effMs = summary.fixedT ? summary.fixedT * 10 : chunkMs;
         const res = await pipeline.enhanceOfflineAudio(wav.samples, wav.sampleRate, effMs);
-        targetAudio.src = trackUrl(new Blob([encodeWav16(res.samples, res.sampleRate)], { type: 'audio/wav' }));
+        abUrls['fast-dpdfnet'] = trackUrl(new Blob([encodeWav16(res.samples, res.sampleRate)], { type: 'audio/wav' }));
         appendComparisonRow(
           `${label}: ${slot.name} (${effMs} мс, ${summary.backendActive})`,
           summary.modelBytes,
@@ -557,7 +885,8 @@ function initLabUi(root: HTMLElement): void {
           res.timing,
         );
       }
-      pushLog('Сравнение FP32 vs INT8 завершено');
+      updateAbButtons();
+      pushLog('Сравнение ONNX FP32 vs INT8 завершено');
     })().catch((err: unknown) => pushLog(`Ошибка сравнения: ${err instanceof Error ? err.message : String(err)}`));
   });
 

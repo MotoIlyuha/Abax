@@ -267,3 +267,40 @@ describe('audio-lab: WAV и RollingChunkStats', () => {
     expect(s.meanMs).toBeCloseTo(50.5, 5);
   });
 });
+
+describe('audio-lab: 5 режимов и адаптер под PR #71 (AudioTrackProcessor / ExternalDenoiserSpec)', () => {
+  it('корректно классифицирует нейросетевые режимы и формирует ленивые ExternalDenoiserSpec', async () => {
+    const { isNeuralMode } = await import('../../src/audio-lab/audio-pipeline');
+    const {
+      DEEPFILTERNET3_INT8_DENOISER_SPEC,
+      RNNOISE_DENOISER_SPEC,
+      createExternalDenoiserSpec,
+    } = await import('../../src/audio-lab/calls-adapter');
+
+    expect(isNeuralMode('raw')).toBe(false);
+    expect(isNeuralMode('webrtc')).toBe(false);
+    expect(isNeuralMode('fast-dpdfnet')).toBe(true);
+    expect(isNeuralMode('rnnoise')).toBe(true);
+    expect(isNeuralMode('dfn3')).toBe(true);
+    expect(isNeuralMode('double-test')).toBe(true);
+
+    expect(RNNOISE_DENOISER_SPEC.id).toBe('rnnoise-wasm');
+    expect(RNNOISE_DENOISER_SPEC.workletModuleUrl).toBeTruthy();
+    const rnProc = await RNNOISE_DENOISER_SPEC.loader();
+    expect(rnProc.id).toBe('rnnoise-wasm');
+    expect(typeof rnProc.create).toBe('function');
+
+    expect(DEEPFILTERNET3_INT8_DENOISER_SPEC.id).toBe('dfn3-int8-wasm');
+    const dfnProc = await DEEPFILTERNET3_INT8_DENOISER_SPEC.loader();
+    expect(dfnProc.id).toBe('dfn3-int8-wasm');
+
+    const custom = createExternalDenoiserSpec({
+      kind: 'dfn3-fp32',
+      id: 'custom-dfn3',
+      label: 'Тестовый DFN3',
+    });
+    expect(custom.id).toBe('custom-dfn3');
+    expect((await custom.loader()).label).toBe('Тестовый DFN3');
+  });
+});
+

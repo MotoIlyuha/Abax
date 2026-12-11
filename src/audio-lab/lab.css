@@ -204,3 +204,19 @@ audio {
   overflow: auto;
   white-space: pre-wrap;
 }
+
+.lab-ab-bar {
+  gap: 8px;
+}
+
+.lab-ab-btn.is-active {
+  background: #1d4ed8;
+  color: #ffffff;
+  border-color: #1d4ed8;
+  font-weight: 600;
+}
+
+.lab-ab-player {
+  width: 100%;
+  margin: 6px 0 12px;
+}
