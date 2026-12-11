@@ -46,6 +46,26 @@ export interface ResolvedOptions {
   roomSaveMs: number;
   /** Через сколько после ухода последнего участника комната выгружается из памяти. */
   roomIdleMs: number;
+  /** Серверный Feature Flag экспериментальных звонков (по умолчанию выключен). */
+  callsEnabled: boolean;
+  /** Локальный тестовый режим звонков (отключён в NODE_ENV=production). */
+  callsDevMode: boolean;
+  /** Разрешённые учётные записи (id, email, tg:<id>) для создания звонков. */
+  callsAllowUsers: string[];
+  /** Публичный ws(s):// адрес LiveKit для клиентов. */
+  livekitUrl: string | null;
+  /** Внутренний http(s):// адрес LiveKit для серверных вызовов Twirp API. */
+  livekitInternalUrl: string | null;
+  /** Ключ API LiveKit (только на сервере). */
+  livekitApiKey: string | null;
+  /** Секрет API LiveKit (только на сервере). */
+  livekitApiSecret: string | null;
+  /** Время жизни выдаваемых токенов участников (сек). */
+  callsTokenTtlSec: number;
+  /** Максимум участников в одном звонке. */
+  callsMaxParticipants: number;
+  /** Максимум одновременных активных звонков на одного хоста. */
+  callsMaxActivePerHost: number;
 }
 
 /**

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeImage, clipboard, session, systemPreferences } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fss = require('fs');
@@ -6,6 +6,56 @@ const { createShareServer, MAX_EDITORS } = require('./share.cjs');
 const { createCloudLink, normalizeRelayUrl, cloudGuestUrl } = require('./cloud-link.cjs');
 
 const isDev = !app.isPackaged;
+const TRUSTED_MEDIA_HOSTS = new Set(['board.abaxboard.ru', 'abaxboard.ru', 'tutor.abaxboard.ru']);
+
+function isTrustedMediaOrigin(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  if (rawUrl.startsWith('file://')) return true;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol === 'https:' && TRUSTED_MEDIA_HOSTS.has(u.hostname)) return true;
+    if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function configureMediaPermissions() {
+  const defaultSession = session?.defaultSession;
+  if (!defaultSession) return;
+  if (typeof defaultSession.setPermissionCheckHandler === 'function') {
+    defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+      if (permission !== 'media') return false;
+      return isTrustedMediaOrigin(requestingOrigin);
+    });
+  }
+  if (typeof defaultSession.setPermissionRequestHandler === 'function') {
+    defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+      if (permission !== 'media') {
+        callback(false);
+        return;
+      }
+      const originUrl = details?.requestingUrl || webContents?.getURL?.() || '';
+      if (!isTrustedMediaOrigin(originUrl)) {
+        callback(false);
+        return;
+      }
+      if (process.platform === 'darwin' && typeof systemPreferences?.askForMediaAccess === 'function') {
+        const types = Array.isArray(details?.mediaTypes) && details.mediaTypes.length > 0 ? details.mediaTypes : ['audio'];
+        const asks = [];
+        if (types.includes('audio')) asks.push(systemPreferences.askForMediaAccess('microphone'));
+        if (types.includes('video')) asks.push(systemPreferences.askForMediaAccess('camera'));
+        Promise.all(asks).then(
+          (results) => callback(results.every(Boolean)),
+          () => callback(false),
+        );
+        return;
+      }
+      callback(true);
+    });
+  }
+}
 
 // Схема ссылки abax:// — кнопка «Открыть в приложении» на сайте запускает установленную
 // Abax (или поднимает уже открытое окно). Схему регистрирует установщик (electron-builder.yml)
@@ -344,6 +394,7 @@ ipcMain.handle('export:png', async (_e, { dataUrl, name }) => {
 
 if (primaryInstance) {
   app.whenReady().then(async () => {
+    configureMediaPermissions();
     registerProtocol();
     await createWindow();
     if (pendingLink) handleProtocolUrl(pendingLink);

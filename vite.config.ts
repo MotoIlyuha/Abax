@@ -61,6 +61,16 @@ function abaxDevServer(): Plugin {
           allowedOrigins: listEnv(process.env.ALLOWED_ORIGINS),
           adminOrigin: process.env.ABAX_ADMIN_ORIGIN,
           adminAccounts: adminAccountEntries(process.env.ABAX_ADMIN_ACCOUNTS),
+          callsEnabled: truthy(process.env.ABAX_CALLS_ENABLED),
+          callsDevMode: truthy(process.env.ABAX_CALLS_DEV_MODE) && process.env.NODE_ENV !== 'production',
+          callsAllowUsers: listEnv(process.env.ABAX_CALLS_ALLOW_USERS),
+          livekitUrl: process.env.LIVEKIT_URL || null,
+          livekitInternalUrl: process.env.LIVEKIT_INTERNAL_URL || null,
+          livekitApiKey: process.env.LIVEKIT_API_KEY || null,
+          livekitApiSecret: process.env.LIVEKIT_API_SECRET || null,
+          callsTokenTtlSec: process.env.ABAX_CALLS_TOKEN_TTL_SEC ? Number(process.env.ABAX_CALLS_TOKEN_TTL_SEC) : undefined,
+          callsMaxParticipants: process.env.ABAX_CALLS_MAX_PARTICIPANTS ? Number(process.env.ABAX_CALLS_MAX_PARTICIPANTS) : undefined,
+          callsMaxActivePerHost: process.env.ABAX_CALLS_MAX_ACTIVE_PER_HOST ? Number(process.env.ABAX_CALLS_MAX_ACTIVE_PER_HOST) : undefined,
           log,
         });
         server.config.logger.info(`[abax] сервер Abax подключён к dev-серверу, данные: ${dataDir}`);
@@ -68,6 +78,21 @@ function abaxDevServer(): Plugin {
       })());
       server.middlewares.use((req, res, next) => {
         const url = req.url ?? '';
+        const pathname = url.split('?')[0] ?? '';
+        if (own && /^\/labs\/calls(?:\/|$)/.test(pathname)) {
+          const callsOn = truthy(process.env.ABAX_CALLS_ENABLED) || (truthy(process.env.ABAX_CALLS_DEV_MODE) && process.env.NODE_ENV !== 'production');
+          if (!callsOn) {
+            res.statusCode = 404;
+            res.end('Not Found');
+            return;
+          }
+        }
+        if (/^\/labs\/calls(?:\?|$)/.test(url)) {
+          const query = url.includes('?') ? url.slice(url.indexOf('?')) : '';
+          res.writeHead(302, { Location: `/labs/calls/${query}` });
+          res.end();
+          return;
+        }
         const catalog = /^\/api\/task-catalog(?:[/?]|$)/.test(url);
         const api = url.startsWith('/api/') || (url.startsWith('/j/') && String(req.headers.accept ?? '').includes('application/json'));
         if (!catalog && !(own && api)) { next(); return; }
@@ -81,6 +106,16 @@ function abaxDevServer(): Plugin {
     },
   };
 }
+
+let livekitHttpOrigin = '';
+try {
+  if (process.env.LIVEKIT_URL) {
+    const lk = new URL(process.env.LIVEKIT_URL);
+    if (lk.protocol === 'ws:') lk.protocol = 'http:';
+    else if (lk.protocol === 'wss:') lk.protocol = 'https:';
+    if (lk.protocol === 'http:' || lk.protocol === 'https:') livekitHttpOrigin = lk.origin;
+  }
+} catch { /* неверный LIVEKIT_URL */ }
 
 export default defineConfig(({ command }) => ({
   plugins: [abaxDevServer(), {
@@ -97,7 +132,14 @@ export default defineConfig(({ command }) => ({
   }, {
     // сервер на другом адресе должен быть разрешён в CSP страницы (connect-src)
     name: 'abax-csp-api',
-    transformIndexHtml: html => (apiOrigin ? html.replace("connect-src 'self'", `connect-src 'self' ${apiOrigin}`) : html),
+    transformIndexHtml(html, ctx) {
+      let out = apiOrigin ? html.replace("connect-src 'self'", `connect-src 'self' ${apiOrigin}`) : html;
+      const isCallsLab = /labs[\\/]calls[\\/]index\.html$/.test(ctx?.filename ?? '');
+      if (isCallsLab && livekitHttpOrigin && !out.includes(livekitHttpOrigin)) {
+        out = out.replace("connect-src 'self'", `connect-src 'self' ${livekitHttpOrigin}`);
+      }
+      return out;
+    },
   }],
   base: './',
   build: {
@@ -111,6 +153,7 @@ export default defineConfig(({ command }) => ({
         offer: resolve(__dirname, 'offer/index.html'),
         terms: resolve(__dirname, 'terms/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),
+        callsLab: resolve(__dirname, 'labs/calls/index.html'),
       },
     },
   },

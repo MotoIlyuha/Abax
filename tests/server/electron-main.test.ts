@@ -63,6 +63,9 @@ let userData: string;
 const appData = path.join(os.tmpdir(), 'appdata-fake');
 let isPackaged = false;
 let ready: Promise<void>;
+let permissionCheckHandler: ((wc: unknown, permission: string, origin: string) => boolean) | null = null;
+let permissionRequestHandler: ((wc: unknown, permission: string, cb: (ok: boolean) => void, details?: Record<string, unknown>) => void) | null = null;
+
 const fakeElectron = {
   app: {
     get isPackaged() { return isPackaged; },
@@ -80,6 +83,12 @@ const fakeElectron = {
   ipcMain: { handle: (ch: string, fn: Handler) => { handlers.set(ch, fn); } },
   dialog,
   shell: { openExternal: vi.fn() },
+  session: {
+    defaultSession: {
+      setPermissionCheckHandler: (fn: typeof permissionCheckHandler) => { permissionCheckHandler = fn; },
+      setPermissionRequestHandler: (fn: typeof permissionRequestHandler) => { permissionRequestHandler = fn; },
+    },
+  },
   contextBridge: { exposeInMainWorld: vi.fn() },
   nativeImage: {
     createFromDataURL: (url: string) => ({ url, isEmpty: () => url.endsWith(',') }),
@@ -720,6 +729,29 @@ describe('сборка Electron (electron-builder.yml)', () => {
       .filter(rule => !rule.startsWith('!') && !/[*?]/.test(rule) && !rule.startsWith('dist/'))
       .filter(rel => !fs.existsSync(path.join(ROOT, rel)));
     expect(missing).toEqual([]);
+  });
+
+  it('разрешает media только для доверенных источников Abax и блокирует сторонние сайты', async () => {
+    permissionCheckHandler = null;
+    permissionRequestHandler = null;
+    await loadMain();
+    expect(permissionCheckHandler).toBeTypeOf('function');
+    expect(permissionRequestHandler).toBeTypeOf('function');
+
+    expect(permissionCheckHandler!({}, 'media', 'file:///app/dist/index.html')).toBe(true);
+    expect(permissionCheckHandler!({}, 'media', 'http://localhost:5173/labs/calls/')).toBe(true);
+    expect(permissionCheckHandler!({}, 'media', 'https://board.abaxboard.ru/')).toBe(true);
+    expect(permissionCheckHandler!({}, 'media', 'https://evil.example/')).toBe(false);
+    expect(permissionCheckHandler!({}, 'geolocation', 'https://board.abaxboard.ru/')).toBe(false);
+
+    const ask = (permission: string, requestingUrl: string) =>
+      new Promise<boolean>((resolve) => {
+        permissionRequestHandler!({}, permission, resolve, { requestingUrl, mediaTypes: ['audio', 'video'] });
+      });
+
+    expect(await ask('media', 'https://board.abaxboard.ru/labs/calls/')).toBe(true);
+    expect(await ask('media', 'https://evil.example/')).toBe(false);
+    expect(await ask('notifications', 'https://board.abaxboard.ru/')).toBe(false);
   });
 });
 
