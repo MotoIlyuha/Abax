@@ -7825,6 +7825,9 @@ body.no-ui-anim .math-model-popup { animation: none; }
 .math-keyboard-preview figcaption { padding-inline: 4px; color: var(--fg-secondary); font-size: 11px; }
 .math-keyboard-preview img { max-height: 44px; }
 .math-keyboard-editor .math-input-actions { justify-content: end; }
+.math-keyboard-editor .math-keyboard-shortcuts { justify-content: start; }
+.math-keyboard-shortcuts button { min-width: 44px; font: 18px Cambria, Georgia, serif; }
+.math-keyboard-shortcuts button:hover, .math-keyboard-shortcuts button:focus-visible { background: var(--accent-soft); }
 .math-keyboard-editor button[aria-pressed="true"] { background: var(--accent-soft); }
 /* MathLive учитывает системную тему даже при светлой схеме документа. */
 body .ML__keyboard {
