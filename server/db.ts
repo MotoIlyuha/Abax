@@ -169,6 +169,28 @@ export interface AssetRow {
   created_at: number;
 }
 
+export interface CallRoomRow {
+  id: string;
+  room_name: string;
+  kind: string;
+  project_id: string | null;
+  host_user_id: string;
+  title: string;
+  join_token: string;
+  max_participants: number;
+  status: string;
+  created_at: number;
+  updated_at: number;
+  ended_at: number | null;
+}
+
+export interface CallFeatureAccessRow {
+  user_id: string;
+  granted_by: string | null;
+  note: string;
+  created_at: number;
+}
+
 const SCHEMA_V1 = `
 CREATE TABLE users (
   id TEXT PRIMARY KEY,
@@ -408,9 +430,35 @@ CREATE INDEX idx_admin_audit_operation ON admin_audit(operation, id);
 CREATE INDEX idx_admin_audit_admin ON admin_audit(admin_id, id);
 `;
 
+const SCHEMA_CALLS = `
+CREATE TABLE call_rooms (
+  id TEXT PRIMARY KEY,
+  room_name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL DEFAULT 'lab',
+  project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  host_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL DEFAULT '',
+  join_token TEXT NOT NULL UNIQUE,
+  max_participants INTEGER NOT NULL DEFAULT 6,
+  status TEXT NOT NULL DEFAULT 'active',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  ended_at INTEGER
+);
+CREATE INDEX idx_call_rooms_host ON call_rooms(host_user_id, status, created_at);
+CREATE INDEX idx_call_rooms_project ON call_rooms(project_id, status);
+
+CREATE TABLE call_feature_access (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  granted_by TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+`;
+
 const MIGRATIONS: (string | ((db: Db) => void))[] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, tutorSchema,
   'ALTER TABLE tutor_lessons ADD COLUMN removed_at INTEGER', migrateTaskCatalog, migrateCatalogTaskSubjects, migrateCatalogKes,
-  'ALTER TABLE users ADD COLUMN professional_tools TEXT'];
+  'ALTER TABLE users ADD COLUMN professional_tools TEXT', SCHEMA_CALLS];
 
 /** target — до какой версии (по умолчанию — до последней; меньше — только в тестах миграций). */
 export function migrate(db: Db, target = MIGRATIONS.length): void {

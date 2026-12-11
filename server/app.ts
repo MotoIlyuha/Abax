@@ -24,6 +24,9 @@ import { isAdminHost, requireAdmin } from './admin-auth';
 import { registerAdminRoutes } from './admin';
 import { registerTaskCatalog } from './task-catalog';
 import { openLocalFipiCatalog } from './local-fipi-catalog';
+import { registerCallRoutes, resolveCallsDevMode } from './calls';
+import { normalizeLiveKitClientUrl, normalizeLiveKitInternalUrl } from './livekit';
+import { CALL_DEFAULT_MAX_ACTIVE_PER_HOST, CALL_DEFAULT_MAX_PARTICIPANTS, CALL_TOKEN_TTL_SEC, clampMaxParticipants, clampTokenTtlSec } from '../shared/calls';
 
 export interface AppOptions {
   /** Файл базы или ':memory:'. */
@@ -63,6 +66,16 @@ export interface AppOptions {
   anonRateWindowMs?: number;
   roomSaveMs?: number;
   roomIdleMs?: number;
+  callsEnabled?: boolean;
+  callsDevMode?: boolean;
+  callsAllowUsers?: string[];
+  livekitUrl?: string | null;
+  livekitInternalUrl?: string | null;
+  livekitApiKey?: string | null;
+  livekitApiSecret?: string | null;
+  callsTokenTtlSec?: number;
+  callsMaxParticipants?: number;
+  callsMaxActivePerHost?: number;
   assetBackend?: AssetStorageBackend;
   now?: () => number;
   log?: (msg: string) => void;
@@ -124,6 +137,7 @@ function resolveOptions(o: AppOptions): ResolvedOptions {
     const email = normalizeEmail(value);
     if (id && email) adminAccounts.set(id, email);
   }
+  const livekitUrl = normalizeLiveKitClientUrl(o.livekitUrl);
   return {
     jwtSecret: o.jwtSecret,
     telegramBotToken: o.telegramBotToken || null,
@@ -149,6 +163,18 @@ function resolveOptions(o: AppOptions): ResolvedOptions {
     anonRateWindowMs: o.anonRateWindowMs ?? 3600_000,
     roomSaveMs: o.roomSaveMs ?? 500,
     roomIdleMs: o.roomIdleMs ?? 60_000,
+    callsEnabled: o.callsEnabled === true,
+    callsDevMode: resolveCallsDevMode(o.callsDevMode),
+    callsAllowUsers: (o.callsAllowUsers ?? []).map(s => s.trim()).filter(Boolean),
+    livekitUrl,
+    livekitInternalUrl: normalizeLiveKitInternalUrl(livekitUrl, o.livekitInternalUrl),
+    livekitApiKey: (o.livekitApiKey ?? '').trim() || null,
+    livekitApiSecret: (o.livekitApiSecret ?? '').trim() || null,
+    callsTokenTtlSec: clampTokenTtlSec(o.callsTokenTtlSec, CALL_TOKEN_TTL_SEC),
+    callsMaxParticipants: clampMaxParticipants(o.callsMaxParticipants, CALL_DEFAULT_MAX_PARTICIPANTS),
+    callsMaxActivePerHost: typeof o.callsMaxActivePerHost === 'number' && Number.isInteger(o.callsMaxActivePerHost) && o.callsMaxActivePerHost >= 1
+      ? Math.min(20, o.callsMaxActivePerHost)
+      : CALL_DEFAULT_MAX_ACTIVE_PER_HOST,
   };
 }
 
@@ -198,6 +224,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   registerEmailInviteRoutes(router);
   registerBillingRoutes(router);
   registerAdminRoutes(router, app);
+  registerCallRoutes(router);
   let localFipi;
   if (options.localFipiDir) {
     try { localFipi = openLocalFipiCatalog(db, options.localFipiDir); }
@@ -247,9 +274,37 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
       if (reply && !reply.next) { send(res, method, reply, privateResponse); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not-found');
       if ((method === 'GET' || method === 'HEAD') && app.opts.staticDir) {
+        if (/^\/labs\/calls(?:\/|$)/.test(url.pathname) && !app.opts.callsEnabled && !app.opts.callsDevMode) {
+          throw new HttpError(404, 'not-found');
+        }
+        if (url.pathname === '/labs/calls') {
+          send(res, method, { status: 308, headers: { Location: '/labs/calls/' + url.search } });
+          return;
+        }
         if (url.pathname === '/tutor/') { send(res, method, { status:308, headers:{Location:'/tutor' + url.search} }); return; }
         const file = await serveStatic(app.opts.staticDir, /^\/tutor\/?$/.test(url.pathname) ? '/index.html' : url.pathname);
-        if (file) { send(res, method, file); return; }
+        if (file) {
+          if (url.pathname === '/labs/calls/' || url.pathname === '/labs/calls/index.html') {
+            const lkHttp = normalizeLiveKitInternalUrl(app.opts.livekitUrl);
+            const html = Buffer.isBuffer(file.body) ? file.body.toString('utf8') : String(file.body ?? '');
+            const patched = lkHttp && !html.includes(lkHttp)
+              ? html.replace("connect-src 'self'", `connect-src 'self' ${lkHttp}`)
+              : html;
+            send(res, method, {
+              ...file,
+              body: patched,
+              headers: {
+                ...file.headers,
+                'Cache-Control': 'no-store',
+                'Referrer-Policy': 'no-referrer',
+                'Permissions-Policy': 'microphone=(self), camera=(self)',
+              },
+            });
+            return;
+          }
+          send(res, method, file);
+          return;
+        }
       }
       throw new HttpError(404, 'not-found');
     } catch (e) {
