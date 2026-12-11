@@ -14,6 +14,8 @@ turn:
   udp_port: 3478
   cert_file: /etc/letsencrypt/live/turn.abaxboard.ru/fullchain.pem
   key_file: /etc/letsencrypt/live/turn.abaxboard.ru/privkey.pem
+room:
+  auto_create: false
 keys:
   # Сгенерируйте уникальный ключ и 32+ символьный секрет: openssl rand -hex 24
   abax_prod_key_replace_me: replace_with_openssl_rand_hex_32_secret

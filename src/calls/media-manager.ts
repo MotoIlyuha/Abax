@@ -40,12 +40,16 @@ export function defaultAudioSettings(): AudioProcessingSettings {
   };
 }
 
-function buildAudioConstraints(deviceId: string | undefined, settings: AudioProcessingSettings): MediaTrackConstraints {
+function buildAudioConstraints(
+  deviceId: string | undefined,
+  settings: AudioProcessingSettings,
+  processor: AudioProcessorId,
+): MediaTrackConstraints {
   return {
     ...(deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : {}),
-    noiseSuppression: settings.noiseSuppression,
-    echoCancellation: settings.echoCancellation,
-    autoGainControl: settings.autoGainControl,
+    noiseSuppression: processor !== 'raw' && processor !== 'rnnoise-wasm' && settings.noiseSuppression,
+    echoCancellation: processor !== 'raw' && settings.echoCancellation,
+    autoGainControl: processor !== 'raw' && settings.autoGainControl,
   };
 }
 
@@ -86,10 +90,22 @@ export function createMediaManager(opts: MediaManagerOptions = {}): MediaManager
     opts.pipeline ??
     createAudioPipelineManager({
       onTrackFallback: (track, reason) => {
+        requestedProcessorId = 'standard';
         activeMicTrack = track;
-        opts.onProcessorFallback?.(track, reason);
+        void applyModeConstraints(track, 'standard').then(() => {
+          if (rawMicTrack === track) opts.onProcessorFallback?.(track, reason);
+        });
       },
     });
+
+  async function applyModeConstraints(track: MediaStreamTrack, processor: AudioProcessorId): Promise<void> {
+    await track
+      .applyConstraints?.({
+        ...track.getConstraints?.(),
+        ...buildAudioConstraints(undefined, audioSettings, processor),
+      })
+      .catch(() => {});
+  }
 
   function ensureMediaDevices(): MediaDevices {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -183,7 +199,7 @@ export function createMediaManager(opts: MediaManagerOptions = {}): MediaManager
     let stream: MediaStream;
     try {
       stream = await mediaDevices.getUserMedia({
-        audio: buildAudioConstraints(deviceId, audioSettings),
+        audio: buildAudioConstraints(deviceId, audioSettings, requestedProcessorId),
         video: false,
       });
     } catch (err) {
@@ -205,6 +221,11 @@ export function createMediaManager(opts: MediaManagerOptions = {}): MediaManager
       opts.onTrackEnded?.('audio');
     };
     const res = await pipeline.apply(newRaw, requestedProcessorId);
+    if (rawMicTrack !== newRaw) throw describeCallError('device-not-found');
+    if (res.fallbackReason) {
+      requestedProcessorId = 'standard';
+      await applyModeConstraints(newRaw, 'standard');
+    }
     activeMicTrack = res.track ?? newRaw;
     startMeter(newRaw);
     return activeMicTrack;
@@ -266,7 +287,7 @@ export function createMediaManager(opts: MediaManagerOptions = {}): MediaManager
     async setAudioSettings(next, deviceId) {
       audioSettings = { ...audioSettings, ...next };
       if (!rawMicTrack) return null;
-      const constraints = buildAudioConstraints(deviceId, audioSettings);
+      const constraints = buildAudioConstraints(deviceId, audioSettings, requestedProcessorId);
       try {
         if (typeof rawMicTrack.applyConstraints === 'function') {
           await rawMicTrack.applyConstraints(constraints);
@@ -287,7 +308,12 @@ export function createMediaManager(opts: MediaManagerOptions = {}): MediaManager
 
     async setAudioProcessor(id) {
       requestedProcessorId = id;
-      const res = await pipeline.apply(rawMicTrack, id);
+      const source = rawMicTrack;
+      const res = await pipeline.apply(source, id);
+      if (source !== rawMicTrack || id !== requestedProcessorId) return { ...res, track: null };
+      if (res.fallbackReason) requestedProcessorId = 'standard';
+      if (source) await applyModeConstraints(source, res.activeId);
+      if (source !== rawMicTrack) return { ...res, track: null };
       activeMicTrack = res.track ?? rawMicTrack;
       if (activeMicTrack) activeMicTrack.enabled = !micMuted;
       return res;

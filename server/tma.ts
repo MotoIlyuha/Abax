@@ -43,7 +43,7 @@ export function registerMiniAppAuth(router: Router): void {
   router.post('/api/auth/session', (ctx) => {
     if (!ctx.user) throw new HttpError(401, 'unauthorized');
     return {
-      json: { token: sessionTokenOf(ctx.req), ...meResponse(ctx.user, ctx.app.now(), ctx.app.opts.enforceLimits) },
+      json: { token: sessionTokenOf(ctx.req, ctx.app.opts.preview), ...meResponse(ctx.user, ctx.app.now(), ctx.app.opts.enforceLimits) },
     };
   });
 

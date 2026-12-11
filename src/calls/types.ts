@@ -54,7 +54,7 @@ export interface AudioProcessingSettings {
   autoGainControl: boolean;
 }
 
-export type AudioProcessorId = 'standard' | 'voice-highpass';
+export type AudioProcessorId = 'standard' | 'voice-highpass' | 'raw' | 'rnnoise-wasm';
 
 export type VideoQualityPreset = 'auto' | '360p' | '480p' | '720p';
 

@@ -101,9 +101,10 @@ function main(): void {
   if (!root) return;
 
   const query = new URLSearchParams(window.location.search);
-  const initialCallId = query.get('call') ?? '';
-  const initialJoin = query.get('join') ?? '';
-  const initialInvite = query.get('invite') ?? '';
+  const initialCallId = new URLSearchParams(location.hash.slice(1)).get('call') ?? query.get('call') ?? '';
+  const fragment = new URLSearchParams(location.hash.slice(1));
+  const initialJoin = fragment.get('join') ?? query.get('join') ?? '';
+  const initialInvite = fragment.get('invite') ?? query.get('invite') ?? '';
   const initialName = query.get('name') ?? '';
 
   // Сразу убираем секреты join/invite из адресной строки после чтения
@@ -111,19 +112,39 @@ function main(): void {
     const clean = new URL(window.location.href);
     clean.searchParams.delete('join');
     clean.searchParams.delete('invite');
+    if (fragment.has('join') || fragment.has('invite')) clean.hash = '';
     window.history.replaceState(null, '', clean.toString());
   }
 
   const rawApi = resolveLabApiClient();
   const callsApi = createCallsApiClient({ api: rawApi });
   const controller = createCallController({ api: callsApi });
+  controller.registerAudioProcessor({
+    id: 'rnnoise-wasm',
+    label: 'RNNoise WASM',
+    async create(track, context) {
+      const { createWasmAudioTrackProcessor } = await import('../../src/audio-lab/calls-adapter');
+      const processor = createWasmAudioTrackProcessor({
+        kind: 'rnnoise',
+        async loadAssets() {
+          const response = await fetch('/preview-models/rnnoise.wasm');
+          if (!response.ok) throw new Error('Модель RNNoise недоступна');
+          return { wasmBuffer: await response.arrayBuffer() };
+        },
+      });
+      const handle = await processor.create(track, context);
+      return { ...handle, id: 'rnnoise-wasm' };
+    },
+  });
 
   let config: CallConfigResponse | null = null;
   let me: MeResponse | null = null;
   let activeJoinUrl =
     initialCallId && initialJoin
-      ? `${window.location.origin}/labs/calls/?call=${encodeURIComponent(initialCallId)}&join=${encodeURIComponent(initialJoin)}`
+      ? `${window.location.origin}/labs/calls/#call=${encodeURIComponent(initialCallId)}&join=${encodeURIComponent(initialJoin)}`
       : '';
+  let ownedCallId = '';
+  let switchingProcessor = false;
   let statusNotice: { tone: 'ok' | 'warn' | 'danger' | 'neutral'; text: string } | null = null;
   let emailOpen = false;
   let emailStep: 'email' | 'code' = 'email';
@@ -156,6 +177,11 @@ function main(): void {
   connBadge.dataset.testid = 'connection-state';
   badges.append(flagBadge, authBadge, connBadge);
   header.append(titleGroup, badges);
+  if (__ABAX_PREVIEW__) {
+    const build = el('p', 'cl-subtitle');
+    titleGroup.append(build);
+    void import('../preview-version').then(({ showPreviewVersion }) => showPreviewVersion(build));
+  }
 
   const globalBanner = el('div', 'cl-banner');
   globalBanner.hidden = true;
@@ -326,7 +352,8 @@ function main(): void {
   audioProcSelect.dataset.testid = 'audio-processor-select';
   audioProcSelect.append(
     new Option('Стандартный WebRTC', 'standard'),
-    new Option('Фильтр речи (Web Audio highpass 85 Гц)', 'voice-highpass'),
+    new Option('Исходный звук', 'raw'),
+    new Option('RNNoise WASM', 'rnnoise-wasm'),
   );
   audioProcField.append(audioProcLabel, audioProcSelect);
 
@@ -493,6 +520,7 @@ function main(): void {
       const created = await callsApi.createCall({
         title: roomTitleInput.value.trim() || 'Тестовое занятие Abax',
       });
+      ownedCallId = created.call.id;
       callIdInput.value = created.call.id;
       joinCodeInput.value = created.call.joinCode ?? '';
       activeJoinUrl = created.joinUrl.startsWith('http')
@@ -513,7 +541,7 @@ function main(): void {
     const code = joinCodeInput.value.trim();
     const url =
       activeJoinUrl ||
-      `${window.location.origin}/labs/calls/?call=${encodeURIComponent(id)}&join=${encodeURIComponent(code)}`;
+      `${window.location.origin}/labs/calls/#call=${encodeURIComponent(id)}&join=${encodeURIComponent(code)}`;
     const ok = await copyTextSafe(url);
     copyLinkBtn.textContent = ok ? 'Ссылка скопирована' : 'Скопируйте из поля ниже';
     setTimeout(() => {
@@ -524,15 +552,19 @@ function main(): void {
   endRoomBtn.addEventListener('click', async () => {
     const id = latestSnapshot.call?.id || callIdInput.value.trim();
     if (!id) return;
-    if (
-      latestSnapshot.call?.id === id &&
-      (latestSnapshot.state === 'connected' || latestSnapshot.state === 'reconnecting')
-    ) {
-      await controller.endCall();
-    } else {
-      await callsApi.endCall(id).catch(() => {});
+    try {
+      if (latestSnapshot.call?.id === id && latestSnapshot.call.isHost) {
+        await controller.endCall();
+      } else {
+        await callsApi.endCall(id);
+      }
+      ownedCallId = '';
+      activeJoinUrl = '';
+      joinCodeInput.value = '';
+      statusNotice = { tone: 'neutral', text: 'Комната завершена.' };
+    } catch (error) {
+      statusNotice = { tone: 'danger', text: 'Завершение комнаты не подтверждено. Повторите попытку.' };
     }
-    statusNotice = { tone: 'neutral', text: 'Комната завершена.' };
     render(controller.getSnapshot());
   });
 
@@ -584,8 +616,15 @@ function main(): void {
   outSelect.addEventListener('change', () => {
     void controller.selectAudioOutput(outSelect.value);
   });
-  audioProcSelect.addEventListener('change', () => {
-    void controller.setAudioProcessor(audioProcSelect.value as AudioProcessorId);
+  audioProcSelect.addEventListener('change', async () => {
+    switchingProcessor = true;
+    audioProcSelect.disabled = true;
+    try {
+      await controller.setAudioProcessor(audioProcSelect.value as AudioProcessorId);
+    } finally {
+      switchingProcessor = false;
+      render(controller.getSnapshot());
+    }
   });
   videoQualitySelect.addEventListener('change', () => {
     void controller.setVideoQualityPreset(videoQualitySelect.value as VideoQualityPreset);
@@ -761,8 +800,11 @@ function main(): void {
     joinMicBtn.disabled = !config?.enabled || active;
     joinNoMicBtn.disabled = !config?.enabled || active;
     leaveBtn.hidden = !active;
-    endRoomBtn.hidden = !(snap.call?.isHost && snap.call.status === 'active') && !activeJoinUrl;
-    endRoomBtn.disabled = !(snap.call?.isHost || (activeJoinUrl && config?.canCreate));
+    const canEnd =
+      (snap.call?.isHost && snap.call.status === 'active' && snap.call.id === callIdInput.value.trim()) ||
+      (ownedCallId && ownedCallId === callIdInput.value.trim());
+    endRoomBtn.hidden = !canEnd;
+    endRoomBtn.disabled = !canEnd;
 
     const hasLink = Boolean(activeJoinUrl || (snap.call?.isHost && snap.call.joinCode));
     copyLinkBtn.hidden = !hasLink;
@@ -770,7 +812,7 @@ function main(): void {
     if (hasLink) {
       linkPreview.value =
         activeJoinUrl ||
-        `${window.location.origin}/labs/calls/?call=${encodeURIComponent(snap.call!.id)}&join=${encodeURIComponent(snap.call!.joinCode!)}`;
+        `${window.location.origin}/labs/calls/#call=${encodeURIComponent(snap.call!.id)}&join=${encodeURIComponent(snap.call!.joinCode!)}`;
     }
 
     // Кнопки медиа
@@ -798,11 +840,17 @@ function main(): void {
       ? 'Выбор устройства вывода поддерживается браузером.'
       : 'Выбор устройства вывода (setSinkId) не поддерживается этим браузером.';
 
-    audioProcSelect.value = snap.audioProcessorId;
+    audioProcSelect.disabled = switchingProcessor;
+    if (!switchingProcessor) audioProcSelect.value = snap.audioProcessorId;
     videoQualitySelect.value = snap.videoQualityPreset;
-    nsCheck.cb.checked = snap.audioSettings.noiseSuppression;
-    ecCheck.cb.checked = snap.audioSettings.echoCancellation;
-    agcCheck.cb.checked = snap.audioSettings.autoGainControl;
+    const raw = snap.audioProcessorId === 'raw';
+    const customNoiseSuppression = snap.audioProcessorId === 'rnnoise-wasm';
+    nsCheck.cb.disabled = switchingProcessor || raw || customNoiseSuppression;
+    ecCheck.cb.disabled = switchingProcessor || raw;
+    agcCheck.cb.disabled = switchingProcessor || raw;
+    nsCheck.cb.checked = !raw && !customNoiseSuppression && snap.audioSettings.noiseSuppression;
+    ecCheck.cb.checked = !raw && snap.audioSettings.echoCancellation;
+    agcCheck.cb.checked = !raw && snap.audioSettings.autoGainControl;
 
     syncMediaElements(snap.participants, snap.devices.activeAudioOutputId, snap.devices.sinkIdSupported);
 
@@ -917,11 +965,12 @@ function main(): void {
   void controller.refreshEnvironment();
   void loadConfigAndIdentity();
 
-  (window as unknown as { __abaxCallsLab?: unknown }).__abaxCallsLab = {
-    getSnapshot: () => controller.getSnapshot(),
-    exportReport: () => controller.exportReport(),
-    collectDiagnosticsNow: () => controller.collectDiagnosticsNow(),
-  };
+  if (!__ABAX_PREVIEW__)
+    (window as unknown as { __abaxCallsLab?: unknown }).__abaxCallsLab = {
+      getSnapshot: () => controller.getSnapshot(),
+      exportReport: () => controller.exportReport(),
+      collectDiagnosticsNow: () => controller.collectDiagnosticsNow(),
+    };
 }
 
 main();

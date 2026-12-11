@@ -154,6 +154,8 @@ export function createLiveKitTransport(): CallTransport {
     emitParticipants();
   });
   room.on(RoomEvent.Disconnected, (reason) => {
+    localAudio = null;
+    localVideo = null;
     const mapped = intentionalDisconnect
       ? ({ reason: 'client-initiated', message: 'Отключено пользователем.' } satisfies TransportDisconnectEvent)
       : mapDisconnectReason(reason);

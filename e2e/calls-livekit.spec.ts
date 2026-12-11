@@ -119,8 +119,9 @@ test.describe('Реальный аудио/видеозвонок через Doc
 
       // Гость (без аккаунта и не в allowlist) открывает ссылку подключения
       const parsedJoin = new URL(joinUrl);
-      const guestUrl = `${base}${parsedJoin.pathname}${parsedJoin.search}&name=${encodeURIComponent('Ученик')}`;
-      await guestPage.goto(guestUrl);
+      const guestUrl = new URL(parsedJoin.pathname + parsedJoin.hash, base);
+      guestUrl.searchParams.set('name', 'Ученик');
+      await guestPage.goto(guestUrl.href);
       // Секрет join должен быть убран из адресной строки
       await expect.poll(() => guestPage.url()).not.toContain('join=');
       await guestPage.getByTestId('join-with-mic-btn').click();
@@ -217,9 +218,11 @@ test.describe('Реальный аудио/видеозвонок через Doc
       }
 
       // Смена аудиопроцессора без переподключения
-      await hostPage.getByTestId('audio-processor-select').selectOption('voice-highpass');
-      await expect.poll(async () => (await snapshotOf(hostPage)).audioProcessorId).toBe('voice-highpass');
+      await hostPage.getByTestId('audio-processor-select').selectOption('rnnoise-wasm');
+      await expect.poll(async () => (await snapshotOf(hostPage)).audioProcessorId).toBe('rnnoise-wasm');
       expect((await snapshotOf(hostPage)).reconnectCount).toBe(0);
+      await hostPage.getByTestId('audio-processor-select').selectOption('raw');
+      await expect.poll(async () => (await snapshotOf(hostPage)).audioProcessorId).toBe('raw');
       await hostPage.getByTestId('audio-processor-select').selectOption('standard');
       await expect.poll(async () => (await snapshotOf(hostPage)).audioProcessorId).toBe('standard');
 
@@ -296,7 +299,9 @@ test.describe('Реальный аудио/видеозвонок через Doc
       await expect(hostPage.getByTestId('connection-state')).toContainText('Connected', { timeout: 15_000 });
 
       const parsed = new URL(joinUrl);
-      await ffPage.goto(`${base}${parsed.pathname}${parsed.search}&name=GuestFirefox`);
+      const guestUrl = new URL(parsed.pathname + parsed.hash, base);
+      guestUrl.searchParams.set('name', 'GuestFirefox');
+      await ffPage.goto(guestUrl.href);
       await ffPage.getByTestId('join-with-mic-btn').click();
       await expect(ffPage.getByTestId('connection-state')).toContainText('Connected', { timeout: 15_000 });
 

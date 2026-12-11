@@ -10,6 +10,12 @@ import { consoleMailer, mailerFromEnv } from './mailer';
 
 async function main(): Promise<void> {
   const env = process.env;
+  const preview = truthy(env.ABAX_PREVIEW);
+  if (preview && (
+    env.NODE_ENV !== 'production' || env.HOST !== '127.0.0.1' || !env.DATA_DIR || !env.STATIC_DIR ||
+    (env.JWT_SECRET?.length ?? 0) < 32 || env.COOKIE_DOMAIN ||
+    env.PUBLIC_WEB_URL !== 'https://preview.abaxboard.ru' || env.PUBLIC_API_URL !== env.PUBLIC_WEB_URL
+  )) throw new Error('Для Preview нужны отдельные данные и секрет, HTTPS-origin Preview и локальный порт');
   const dataDir = resolve(env.DATA_DIR || '.data');
   // S3-совместимое хранилище, если заданы адрес и бакет; иначе файлы в DATA_DIR/assets
   const assetBackend = env.S3_ENDPOINT && env.S3_BUCKET
@@ -41,6 +47,7 @@ async function main(): Promise<void> {
     ...(env.ABAX_PRETTY_LINKS !== undefined ? { prettyLinks: env.ABAX_PRETTY_LINKS === '1' } : {}),
     trustProxy: truthy(env.TRUST_PROXY),
     cookieDomain: env.COOKIE_DOMAIN,
+    preview,
     secureCookies: env.NODE_ENV === 'production',
     adminOrigin: env.ABAX_ADMIN_ORIGIN,
     adminAccounts: adminAccountEntries(env.ABAX_ADMIN_ACCOUNTS),

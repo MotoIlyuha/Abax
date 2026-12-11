@@ -955,5 +955,11 @@ function initLabUi(root: HTMLElement): void {
   };
 }
 
+if (__ABAX_PREVIEW__) {
+  const build = document.createElement('p');
+  document.body.prepend(build);
+  void import('../../labs/preview-version').then(({ showPreviewVersion }) => showPreviewVersion(build));
+}
+
 const rootEl = document.getElementById('audio-lab-root');
 if (rootEl) initLabUi(rootEl);

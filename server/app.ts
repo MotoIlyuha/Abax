@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { registerTutorBoards } from './tutor-boards';
 import { registerCalendar } from './tutor-calendar';
 import { registerStudents } from './tutor-students';
@@ -24,7 +25,7 @@ import { isAdminHost, requireAdmin } from './admin-auth';
 import { registerAdminRoutes } from './admin';
 import { registerTaskCatalog } from './task-catalog';
 import { openLocalFipiCatalog } from './local-fipi-catalog';
-import { registerCallRoutes, resolveCallsDevMode } from './calls';
+import { registerCallRoutes, resolveCallsDevMode, startCallMaintenance } from './calls';
 import { normalizeLiveKitClientUrl, normalizeLiveKitInternalUrl } from './livekit';
 import { CALL_DEFAULT_MAX_ACTIVE_PER_HOST, CALL_DEFAULT_MAX_PARTICIPANTS, CALL_TOKEN_TTL_SEC, clampMaxParticipants, clampTokenTtlSec } from '../shared/calls';
 
@@ -60,6 +61,7 @@ export interface AppOptions {
   trustProxy?: boolean;
   secureCookies?: boolean;
   cookieDomain?: string;
+  preview?: boolean;
   adminOrigin?: string;
   adminAccounts?: [string, string][];
   anonRateMax?: number;
@@ -155,8 +157,9 @@ function resolveOptions(o: AppOptions): ResolvedOptions {
     staticDir: o.staticDir ?? null,
     prettyLinks: o.prettyLinks ?? !!o.staticDir,
     trustProxy: o.trustProxy === true,
-    secureCookies: o.secureCookies === true,
-    cookieDomain: o.cookieDomain === '.abaxboard.ru' ? o.cookieDomain : '',
+    secureCookies: o.preview || o.secureCookies === true,
+    cookieDomain: !o.preview && o.cookieDomain === '.abaxboard.ru' ? o.cookieDomain : '',
+    preview: o.preview === true,
     adminOrigin: adminOrigin(o.adminOrigin, o.secureCookies === true),
     adminAccounts,
     anonRateMax: o.anonRateMax ?? 30,
@@ -236,6 +239,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   const upgradeHandlers: Parameters<AppServer['onUpgrade']>[0][] = [];
   const closers: (() => void | Promise<void>)[] = [];
   if (localFipi) closers.push(localFipi.close);
+  closers.push(startCallMaintenance(app));
 
   async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = (req.method ?? 'GET').toUpperCase();
@@ -274,8 +278,17 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
       if (reply && !reply.next) { send(res, method, reply, privateResponse); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not-found');
       if ((method === 'GET' || method === 'HEAD') && app.opts.staticDir) {
-        if (/^\/labs\/calls(?:\/|$)/.test(url.pathname) && !app.opts.callsEnabled && !app.opts.callsDevMode) {
+        let staticPath: string;
+        try { staticPath = posix.normalize(decodeURIComponent(url.pathname).replaceAll('\\', '/')); }
+        catch { throw new HttpError(404, 'not-found'); }
+        const experimentalLab = /^\/labs\/calls(?:\/|$)/.test(staticPath) ||
+          (app.opts.preview && /^\/labs\/audio(?:\/|$)/.test(staticPath));
+        if (experimentalLab && !app.opts.callsEnabled && !app.opts.callsDevMode) {
           throw new HttpError(404, 'not-found');
+        }
+        if (url.pathname === '/labs/audio') {
+          send(res, method, { status: 308, headers: { Location: '/labs/audio/' } });
+          return;
         }
         if (url.pathname === '/labs/calls') {
           send(res, method, { status: 308, headers: { Location: '/labs/calls/' + url.search } });
@@ -284,11 +297,11 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
         if (url.pathname === '/tutor/') { send(res, method, { status:308, headers:{Location:'/tutor' + url.search} }); return; }
         const file = await serveStatic(app.opts.staticDir, /^\/tutor\/?$/.test(url.pathname) ? '/index.html' : url.pathname);
         if (file) {
-          if (url.pathname === '/labs/calls/' || url.pathname === '/labs/calls/index.html') {
+          if (staticPath === '/labs/calls/' || staticPath === '/labs/calls/index.html') {
             const lkHttp = normalizeLiveKitInternalUrl(app.opts.livekitUrl);
             const html = Buffer.isBuffer(file.body) ? file.body.toString('utf8') : String(file.body ?? '');
             const patched = lkHttp && !html.includes(lkHttp)
-              ? html.replace("connect-src 'self'", `connect-src 'self' ${lkHttp}`)
+              ? html.replace("connect-src 'self'", `connect-src 'self' ${lkHttp} ${lkHttp.replace(/^http/, 'ws')}`)
               : html;
             send(res, method, {
               ...file,

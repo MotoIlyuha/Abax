@@ -66,6 +66,105 @@ describe('Серверная инфраструктура звонков и бе
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it('использует отдельную host-only cookie и пропускает гостя только с действующим приглашением', async () => {
+    const lk = fakeLiveKitFetch();
+    const app = await makeApp({
+      preview: true,
+      cookieDomain: '.abaxboard.ru',
+      callsEnabled: true,
+      livekitUrl: 'wss://calls.abaxboard.ru',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: lk.fetch,
+    });
+    const host = await call(app, 'POST', '/api/auth/anon', {
+      deviceToken: 'preview-host-device-token-000000000000000000',
+    });
+    const cookie = host.headers.get('set-cookie')!;
+    expect(cookie).toMatch(/^__Host-abax_preview=/);
+    expect(cookie).toContain('; Secure');
+    expect(cookie).not.toContain('Domain=');
+    grantCallAccess(app.db, host.body.user.id, null, '', app.clock.t);
+    const token = host.body.token;
+    expect(
+      (await call(app, 'POST', '/api/calls', {}, { token, headers: { Cookie: 'abax_session=' + token } })).status,
+    ).toBe(401);
+    const created = await call(app, 'POST', '/api/calls', {}, { headers: { Cookie: cookie.split(';')[0] } });
+    expect(created.status).toBe(201);
+    expect(new URL(created.body.joinUrl).search).toBe('');
+    expect(new URL(created.body.joinUrl).hash).toContain('join=');
+    const { id, joinCode } = created.body.call;
+    expect((await call(app, 'POST', `/api/calls/${id}/info`, { joinToken: joinCode })).status).toBe(200);
+    expect((await call(app, 'POST', `/api/calls/${id}/token`, {})).status).toBe(403);
+    revokeCallAccess(app.db, host.body.user.id);
+    expect((await call(app, 'POST', `/api/calls/${id}/token`, { joinToken: joinCode })).status).toBe(410);
+  });
+
+  it('резервирует лимит при параллельном создании и повторяет закрытие после сбоя', async () => {
+    const lk = fakeLiveKitFetch();
+    let release!: () => void;
+    let entered!: () => void;
+    const creating = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let failDeletion = true;
+    const app = await makeApp({
+      callsEnabled: true,
+      callsMaxActivePerHost: 1,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      async fetch(input, init) {
+        if (String(input).endsWith('/CreateRoom')) {
+          entered();
+          await wait;
+        }
+        if (failDeletion && String(input).endsWith('/DeleteRoom')) return new Response('', { status: 503 });
+        return lk.fetch(input, init);
+      },
+    });
+    const host = await anon(app);
+    grantCallAccess(app.db, host.id, null, '', app.clock.t);
+    const first = call(app, 'POST', '/api/calls', {}, { token: host.token });
+    await creating;
+    try {
+      expect((await call(app, 'POST', '/api/calls', {}, { token: host.token })).status).toBe(409);
+    } finally {
+      release();
+    }
+    const { body } = await first;
+    const { id, roomName, joinCode } = body.call;
+    const path = `/api/calls/${id}`;
+    expect((await call(app, 'POST', path + '/end', {}, { token: host.token })).status).toBe(503);
+    expect((await call(app, 'POST', path + '/token', { joinToken: joinCode })).status).toBe(410);
+    expect(lk.rooms.has(roomName)).toBe(true);
+    failDeletion = false;
+    expect((await call(app, 'POST', path + '/end', {}, { token: host.token })).status).toBe(200);
+    expect(lk.rooms.has(roomName)).toBe(false);
+  });
+
+  it('освобождает слот после истечения комнаты в LiveKit', async () => {
+    const lk = fakeLiveKitFetch();
+    const app = await makeApp({
+      callsEnabled: true,
+      callsMaxActivePerHost: 1,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: lk.fetch,
+    });
+    const host = await anon(app);
+    grantCallAccess(app.db, host.id, null, '', app.clock.t);
+    const created = await call(app, 'POST', '/api/calls', {}, { token: host.token });
+    lk.rooms.delete(created.body.call.roomName);
+    const path = `/api/calls/${created.body.call.id}/token`;
+    expect((await call(app, 'POST', path, {}, { token: host.token })).status).toBe(410);
+    expect((await call(app, 'POST', '/api/calls', {}, { token: host.token })).status).toBe(201);
+  });
+
   it('dev-режим звонков принудительно заблокирован в NODE_ENV=production', () => {
     expect(resolveCallsDevMode(true, 'development')).toBe(true);
     expect(resolveCallsDevMode(true, 'production')).toBe(false);
@@ -140,6 +239,7 @@ describe('Серверная инфраструктура звонков и бе
       canPublish: true,
       canSubscribe: true,
       canPublishData: false,
+      canPublishSources: ['microphone', 'camera'],
     });
     expect(claims!.exp - Math.floor(app.clock.t / 1000)).toBe(600);
 

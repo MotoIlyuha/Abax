@@ -6,6 +6,8 @@ rtc:
   port_range_start: 50000
   port_range_end: 50100
   use_external_ip: false
+room:
+  auto_create: false
 keys:
   abax_local_key: abax_local_secret_dev_only_32_chars_minimum_length
 logging:

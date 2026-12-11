@@ -26,6 +26,8 @@ import { findByTelegram, getUser } from './users';
 
 const GUEST_IDENTITY_RE = /^g:[0-9a-f]{16}$/;
 const TOKEN_MIN_REFRESH_MS = 15_000;
+const CALL_MAX_AGE_MS = 90 * 60_000;
+const CALL_RECONCILE_MS = 15_000;
 
 export function newCallJoinToken(): string {
   return randomBytes(18).toString('base64url');
@@ -110,7 +112,7 @@ function configResponse(app: AppContext, user: UserRow | null): CallConfigRespon
 
 function callJoinUrl(app: AppContext, callId: string, joinToken: string): string {
   const base = app.opts.publicWebUrl ? app.opts.publicWebUrl.replace(/\/+$/, '') : '';
-  return `${base}/labs/calls/?call=${encodeURIComponent(callId)}&join=${encodeURIComponent(joinToken)}`;
+  return `${base}/labs/calls/#call=${encodeURIComponent(callId)}&join=${encodeURIComponent(joinToken)}`;
 }
 
 function roomInfo(row: CallRoomRow, isHost: boolean): CallRoomInfo {
@@ -225,6 +227,88 @@ export function listCallAccess(
     .all() as Array<CallFeatureAccessRow & { display_name: string; email: string | null; tg_id: string | null }>;
 }
 
+function markEnded(app: AppContext, row: CallRoomRow): void {
+  const now = app.now();
+  app.db
+    .prepare("UPDATE call_rooms SET status = 'ended', ended_at = ?, updated_at = ? WHERE id = ? AND status != 'ended'")
+    .run(now, now, row.id);
+}
+
+async function closeMediaRoom(app: AppContext, row: CallRoomRow): Promise<void> {
+  await livekitService(app).deleteRoom(row.room_name);
+  app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+}
+
+function roomAccessExpired(app: AppContext, row: CallRoomRow): boolean {
+  const host = getUser(app.db, row.host_user_id);
+  return (
+    app.now() - row.created_at >= CALL_MAX_AGE_MS ||
+    !host ||
+    !evaluateCallsAccess(app, host).canCreate ||
+    (row.kind === 'project' && (!row.project_id || !getActiveProject(app, row.project_id)))
+  );
+}
+
+function assertRoomActive(app: AppContext, row: CallRoomRow): void {
+  if (row.status === 'creating') throw new HttpError(409, 'call-creating');
+  if (row.status !== 'active' || roomAccessExpired(app, row)) {
+    markEnded(app, row);
+    throw new HttpError(410, 'call-ended');
+  }
+}
+
+/** Сверяет SQLite с медиасервером и повторяет незавершённое закрытие комнат. */
+export function startCallMaintenance(app: AppContext): () => Promise<void> {
+  if (!hasMediaConfig(app)) return async () => {};
+  // После аварийного перезапуска ни один процесс уже не завершит эти создания.
+  app.db.prepare("UPDATE call_rooms SET status = 'ended', ended_at = ? WHERE status = 'creating'").run(app.now());
+  let pending: Promise<void> | null = null;
+  let stopped = false;
+  function reconcile(): void {
+    if (pending || stopped) return;
+    pending = (async () => {
+      const rows = app.db
+        .prepare("SELECT * FROM call_rooms WHERE status = 'active' OR (status = 'ended' AND media_closed_at IS NULL)")
+        .all() as CallRoomRow[];
+      for (const row of rows) {
+        if (stopped) return;
+        try {
+          if (row.status === 'ended' || roomAccessExpired(app, row)) {
+            markEnded(app, row);
+            await closeMediaRoom(app, row);
+          } else if (!(await livekitService(app).listParticipants(row.room_name))) {
+            markEnded(app, row);
+            app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+          }
+        } catch {
+          app.log('Не удалось сверить состояние звонка с медиасервером');
+        }
+      }
+    })()
+      .catch(() => app.log('Не удалось обновить состояние звонков'))
+      .finally(() => {
+        pending = null;
+      });
+  }
+  app.onAccessChanged(({ projectId }) => {
+    const now = app.now();
+    app.db
+      .prepare(
+        "UPDATE call_rooms SET status = 'ended', ended_at = ?, updated_at = ? WHERE project_id = ? AND status IN ('active', 'creating')",
+      )
+      .run(now, now, projectId);
+    reconcile();
+  });
+  reconcile();
+  const timer = setInterval(reconcile, CALL_RECONCILE_MS);
+  timer.unref();
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await pending;
+  };
+}
+
 export function registerCallRoutes(router: Router): void {
   router.get('/api/calls/config', (ctx) => ({
     json: configResponse(ctx.app, ctx.user),
@@ -261,6 +345,7 @@ export function registerCallRoutes(router: Router): void {
     let projectId: string | null = null;
     let kind: CallKind = 'lab';
     if (body.projectId !== undefined && body.projectId !== null && body.projectId !== '') {
+      if (app.opts.preview) throw new HttpError(403, 'project-calls-disabled');
       if (typeof body.projectId !== 'string') throw new HttpError(400, 'bad-project-id');
       const project = getActiveProject(app, body.projectId);
       if (!project) throw new HttpError(404, 'project-not-found');
@@ -271,6 +356,10 @@ export function registerCallRoutes(router: Router): void {
       const existing = app.db
         .prepare("SELECT * FROM call_rooms WHERE project_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
         .get(projectId) as CallRoomRow | undefined;
+      const creating = app.db
+        .prepare("SELECT id FROM call_rooms WHERE project_id = ? AND status = 'creating'")
+        .get(projectId);
+      if (creating) throw new HttpError(409, 'call-creating');
       if (existing) {
         const result: CallCreateResponse = {
           call: roomInfo(existing, true),
@@ -282,7 +371,7 @@ export function registerCallRoutes(router: Router): void {
 
     const activeCount = (
       app.db
-        .prepare("SELECT COUNT(*) AS n FROM call_rooms WHERE host_user_id = ? AND status = 'active'")
+        .prepare("SELECT COUNT(*) AS n FROM call_rooms WHERE host_user_id = ? AND status IN ('creating', 'active')")
         .get(user.id) as { n: number }
     ).n;
     if (activeCount >= app.opts.callsMaxActivePerHost) {
@@ -299,19 +388,27 @@ export function registerCallRoutes(router: Router): void {
     const now = app.now();
 
     const lk = livekitService(app);
-    await lk.createRoom({
-      name: roomName,
-      maxParticipants,
-      emptyTimeoutSec: 300,
-      departureTimeoutSec: 20,
-    });
-
     app.db
       .prepare(
         `INSERT INTO call_rooms (id, room_name, kind, project_id, host_user_id, title, join_token, max_participants, status, created_at, updated_at, ended_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, NULL)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'creating', ?, ?, NULL)`,
       )
       .run(id, roomName, kind, projectId, user.id, title, joinToken, maxParticipants, now, now);
+
+    try {
+      await lk.createRoom({ name: roomName, maxParticipants, emptyTimeoutSec: 300, departureTimeoutSec: 90 });
+      const activated = app.db
+        .prepare("UPDATE call_rooms SET status = 'active' WHERE id = ? AND status = 'creating'")
+        .run(id);
+      if (!activated.changes) throw new HttpError(410, 'call-ended');
+    } catch (error) {
+      const failed = getCallRow(app.db, id)!;
+      markEnded(app, failed);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = NULL WHERE id = ?').run(id);
+      // Даже при таймауте запрос создания мог быть принят LiveKit.
+      await closeMediaRoom(app, failed).catch(() => {});
+      throw error;
+    }
 
     const row = getCallRow(app.db, id)!;
     const result: CallCreateResponse = {
@@ -324,6 +421,7 @@ export function registerCallRoutes(router: Router): void {
   router.get('/api/projects/:id/call', (ctx) => {
     const app = ctx.app;
     assertGlobalCallsReady(app);
+    if (app.opts.preview) throw new HttpError(403, 'project-calls-disabled');
     const project = getActiveProject(app, ctx.params.id);
     if (!project) throw new HttpError(404, 'project-not-found');
     const isOwner = !!ctx.user && ctx.user.id === project.owner_id;
@@ -346,17 +444,31 @@ export function registerCallRoutes(router: Router): void {
     };
   });
 
-  router.get('/api/calls/:id', (ctx) => {
+  function getCallHandler(ctx: Ctx, creds: { joinToken?: unknown; invite?: unknown }) {
     const app = ctx.app;
     assertGlobalCallsReady(app);
     if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
     const row = getCallRow(app.db, ctx.params.id);
     if (!row) throw new HttpError(404, 'call-not-found');
-    const auth = authorizeRoomAccess(app, row, ctx.user, {
-      joinToken: ctx.query.get('joinToken'),
-      invite: ctx.query.get('invite'),
-    });
+    const auth = authorizeRoomAccess(app, row, ctx.user, creds);
+    if (row.status === 'creating') throw new HttpError(409, 'call-creating');
     return { json: { call: roomInfo(row, auth.isHost) } };
+  }
+
+  router.get('/api/calls/:id', (ctx) =>
+    getCallHandler(
+      ctx,
+      ctx.app.opts.preview
+        ? {}
+        : {
+            joinToken: ctx.query.get('joinToken'),
+            invite: ctx.query.get('invite'),
+          },
+    ),
+  );
+  router.post('/api/calls/:id/info', async (ctx) => {
+    const body = (await ctx.body()) as { joinToken?: unknown; invite?: unknown } | null;
+    return getCallHandler(ctx, body ?? {});
   });
 
   router.post('/api/calls/:id/token', async (ctx) => {
@@ -370,14 +482,10 @@ export function registerCallRoutes(router: Router): void {
       throw new HttpError(400, 'bad-request');
     }
     const body = rawBody ?? {};
-    const auth = authorizeRoomAccess(app, row, ctx.user, {
-      joinToken: body.joinToken,
-      invite: body.invite,
-    });
-    if (row.status !== 'active') throw new HttpError(410, 'call-ended');
-
-    const rateKey = `call-token:${ctx.user ? ctx.user.id : ctx.ip}:${row.id}`;
-    if (!app.rateLimit(rateKey, 30, 10 * 60_000)) throw new HttpError(429, 'rate-limited');
+    const rateKey = `call-token:${ctx.user ? ctx.user.id : ctx.ip}`;
+    if (!app.rateLimit(rateKey, 60, 10 * 60_000)) throw new HttpError(429, 'rate-limited');
+    const auth = authorizeRoomAccess(app, row, ctx.user, body);
+    assertRoomActive(app, row);
 
     let identity: string;
     let displayName: string;
@@ -394,6 +502,15 @@ export function registerCallRoutes(router: Router): void {
 
     const lk = livekitService(app);
     const participants = await lk.listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    authorizeRoomAccess(app, current, ctx.user, body);
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
     const alreadyInRoom = participants.some((p) => p.identity === identity);
     if (!alreadyInRoom && participants.length >= row.max_participants) {
       throw new HttpError(409, 'call-full');
@@ -413,6 +530,7 @@ export function registerCallRoutes(router: Router): void {
         roomJoin: true,
         room: row.room_name,
         canPublish: true,
+        canPublishSources: ['microphone', 'camera'],
         canSubscribe: true,
         canPublishData: false,
       },
@@ -443,18 +561,9 @@ export function registerCallRoutes(router: Router): void {
     const row = getCallRow(app.db, ctx.params.id);
     if (!row) throw new HttpError(404, 'call-not-found');
     if (row.host_user_id !== user.id) throw new HttpError(403, 'call-host-only');
-    const now = app.now();
-    if (row.status !== 'ended') {
-      app.db
-        .prepare("UPDATE call_rooms SET status = 'ended', ended_at = ?, updated_at = ? WHERE id = ?")
-        .run(now, now, row.id);
-      try {
-        await livekitService(app).deleteRoom(row.room_name);
-      } catch (err) {
-        if (!(err instanceof HttpError && err.code === 'media-server-unavailable')) throw err;
-        app.log(`Не удалось удалить комнату LiveKit ${row.room_name} при завершении звонка`);
-      }
-    }
+    if (row.status === 'creating') throw new HttpError(409, 'call-creating');
+    markEnded(app, row);
+    if (row.media_closed_at === null) await closeMediaRoom(app, row);
     const updated = getCallRow(app.db, row.id)!;
     return { json: { ok: true, call: roomInfo(updated, true) } };
   };

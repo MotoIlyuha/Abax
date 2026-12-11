@@ -39,3 +39,6 @@ docs/promo/hero-*.mp4
 docs/promo/hero-*.webm
 docs/promo/hero-*-poster.png
 docs/promo/readme-demo-*.webp
+
+# Preview: RNNoise build asset
+/.preview-models/

@@ -182,6 +182,7 @@ export interface CallRoomRow {
   created_at: number;
   updated_at: number;
   ended_at: number | null;
+  media_closed_at: number | null;
 }
 
 export interface CallFeatureAccessRow {
@@ -458,7 +459,8 @@ CREATE TABLE call_feature_access (
 
 const MIGRATIONS: (string | ((db: Db) => void))[] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, tutorSchema,
   'ALTER TABLE tutor_lessons ADD COLUMN removed_at INTEGER', migrateTaskCatalog, migrateCatalogTaskSubjects, migrateCatalogKes,
-  'ALTER TABLE users ADD COLUMN professional_tools TEXT', SCHEMA_CALLS];
+  'ALTER TABLE users ADD COLUMN professional_tools TEXT', SCHEMA_CALLS,
+  'ALTER TABLE call_rooms ADD COLUMN media_closed_at INTEGER'];
 
 /** target — до какой версии (по умолчанию — до последней; меньше — только в тестах миграций). */
 export function migrate(db: Db, target = MIGRATIONS.length): void {

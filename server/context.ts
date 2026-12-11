@@ -37,6 +37,7 @@ export interface ResolvedOptions {
   /** Помечать cookie сессии как Secure. */
   secureCookies: boolean;
   cookieDomain: string;
+  preview: boolean;
   adminOrigin: URL | null;
   adminAccounts: ReadonlyMap<string, string>;
   /** Сколько новых анонимов с одного адреса в окне. */

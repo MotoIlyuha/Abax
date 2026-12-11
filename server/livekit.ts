@@ -5,6 +5,7 @@ export interface LiveKitVideoGrant {
   roomJoin?: boolean;
   room?: string;
   canPublish?: boolean;
+  canPublishSources?: Array<'microphone' | 'camera'>;
   canSubscribe?: boolean;
   canPublishData?: boolean;
   roomCreate?: boolean;
@@ -50,7 +51,7 @@ export interface LiveKitService {
     emptyTimeoutSec?: number;
     departureTimeoutSec?: number;
   }): Promise<void>;
-  listParticipants(room: string): Promise<LiveKitParticipantInfo[]>;
+  listParticipants(room: string): Promise<LiveKitParticipantInfo[] | null>;
   deleteRoom(room: string): Promise<void>;
   removeParticipant(room: string, identity: string): Promise<void>;
 }
@@ -194,7 +195,7 @@ export function createLiveKitService(deps: {
       /* не JSON */
     }
     if (!res.ok) {
-      if (res.status === 404 || parsed.code === 'not_found') return { ok: false, notFound: true };
+      if (parsed.code === 'not_found') return { ok: false, notFound: true };
       throw new HttpError(503, 'media-server-unavailable');
     }
     return { ok: true, data: parsed as T };
@@ -221,7 +222,7 @@ export function createLiveKitService(deps: {
         { room },
         { roomAdmin: true, room },
       );
-      if (!res.ok) return [];
+      if (!res.ok) return null;
       return Array.isArray(res.data.participants) ? res.data.participants : [];
     },
 

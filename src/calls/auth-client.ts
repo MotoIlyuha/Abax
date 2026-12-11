@@ -39,18 +39,9 @@ export function createCallsApiClient(opts: { api?: ApiClient | null; apiBaseUrl?
     },
 
     getCall(callId, creds = {}) {
-      const q = new URLSearchParams();
-      if (creds.joinToken) q.set('joinToken', creds.joinToken);
-      if (creds.invite) q.set('invite', creds.invite);
-      const suffix = q.toString() ? `?${q.toString()}` : '';
-      return api().request<{ call: CallRoomInfo }>(
-        'GET',
-        `/api/calls/${encodeURIComponent(callId)}${suffix}`,
-        undefined,
-        {
-          optionalAuth: true,
-        },
-      );
+      return api().request<{ call: CallRoomInfo }>('POST', `/api/calls/${encodeURIComponent(callId)}/info`, creds, {
+        optionalAuth: true,
+      });
     },
 
     issueToken(callId, body = {}) {

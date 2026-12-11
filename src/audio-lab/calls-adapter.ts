@@ -7,12 +7,7 @@
  */
 
 import denoiserWorkletUrl from './denoiser-worklet.js?url';
-import {
-  WASM_DENOISER_CDN_MIRROR,
-  WASM_DENOISER_CDN_PRIMARY,
-  getCachedModel,
-  putCachedModel,
-} from './audio-pipeline';
+import { WASM_DENOISER_CDN_MIRROR, WASM_DENOISER_CDN_PRIMARY, getCachedModel, putCachedModel } from './audio-pipeline';
 import type { WorkerCommand, WorkerEvent } from './worker-protocol';
 
 /** Структурно совместимо с `AudioProcessorContext` из PR #71 (`src/calls/audio-pipeline.ts`). */
@@ -115,11 +110,6 @@ export function createWasmAudioTrackProcessor(options: WasmDenoiserAdapterOption
         await audioCtx.resume().catch(() => {});
       }
 
-      // Исключаем двойное шумоподавление, сохраняя эхоподавление (если браузер поддерживает applyConstraints)
-      if (typeof sourceTrack.applyConstraints === 'function') {
-        await sourceTrack.applyConstraints({ noiseSuppression: false }).catch(() => {});
-      }
-
       const assets = options.loadAssets
         ? await options.loadAssets()
         : options.kind === 'rnnoise'
@@ -135,7 +125,7 @@ export function createWasmAudioTrackProcessor(options: WasmDenoiserAdapterOption
       const workletHref = new URL(denoiserWorkletUrl, document.baseURI).href;
       await audioCtx.audioWorklet.addModule(workletHref);
 
-      const WorkerCtor = (await import('./wasm-denoiser.worker?worker&inline')).default;
+      const WorkerCtor = (await import('./wasm-denoiser.worker?worker')).default;
       const worker = new WorkerCtor({ name: `abax-calls-${id}` });
 
       let disposed = false;
@@ -180,6 +170,9 @@ export function createWasmAudioTrackProcessor(options: WasmDenoiserAdapterOption
           } satisfies WorkerCommand,
           transfer,
         );
+      }).catch((error: unknown) => {
+        worker.terminate();
+        throw error;
       });
 
       worker.onerror = (ev) => failAsync(new Error(ev.message || `Сбой Worker ${label}`));

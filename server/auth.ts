@@ -13,6 +13,7 @@ import { cleanProfessionalPreferences } from '../shared/pro-tools';
 // Сессии (JWT HS256 на node:crypto), анонимный вход по токену устройства и проверка Telegram Login Widget.
 
 export const SESSION_COOKIE = 'abax_session';
+const PREVIEW_SESSION_COOKIE = '__Host-abax_preview';
 export const SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
 /** Вход через Telegram действителен, пока auth_date не старше суток. */
 export const TELEGRAM_MAX_AGE_SEC = 24 * 3600;
@@ -63,7 +64,8 @@ function cookieValue(header: string | undefined, name: string): string | null {
 }
 
 /** Токен сессии из заголовка Authorization: Bearer … или cookie. */
-export function sessionTokenOf(req: IncomingMessage): string | null {
+export function sessionTokenOf(req: IncomingMessage, preview = false): string | null {
+  if (preview) return cookieValue(req.headers.cookie, PREVIEW_SESSION_COOKIE);
   const auth = req.headers.authorization;
   if (typeof auth === 'string' && /^Bearer\s+\S+$/i.test(auth)) return auth.replace(/^Bearer\s+/i, '');
   return cookieValue(req.headers.cookie, SESSION_COOKIE);
@@ -71,18 +73,18 @@ export function sessionTokenOf(req: IncomingMessage): string | null {
 
 /** Пользователь запроса; null — сессии нет или она недействительна. */
 export function authenticate(app: AppContext, req: IncomingMessage): UserRow | null {
-  const token = sessionTokenOf(req);
+  const token = sessionTokenOf(req, app.opts.preview);
   if (!token) return null;
   const s = verifySession(app.opts.jwtSecret, token, app.now());
   return s ? getUser(app.db, s.sub) : null;
 }
 
 export function sessionCookie(app: AppContext, token: string): string {
-  return `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${app.opts.secureCookies ? '; Secure' : ''}${app.opts.cookieDomain ? '; Domain=' + app.opts.cookieDomain : ''}`;
+  return `${app.opts.preview ? PREVIEW_SESSION_COOKIE : SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}${app.opts.secureCookies ? '; Secure' : ''}${app.opts.cookieDomain ? '; Domain=' + app.opts.cookieDomain : ''}`;
 }
 
 const clearedCookie = (app: AppContext): string =>
-  `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${app.opts.secureCookies ? '; Secure' : ''}${app.opts.cookieDomain ? '; Domain=' + app.opts.cookieDomain : ''}`;
+  `${app.opts.preview ? PREVIEW_SESSION_COOKIE : SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${app.opts.secureCookies ? '; Secure' : ''}${app.opts.cookieDomain ? '; Domain=' + app.opts.cookieDomain : ''}`;
 
 /** Пользователь запроса или 401. */
 export function requireUser(ctx: Ctx): UserRow {

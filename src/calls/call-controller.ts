@@ -628,23 +628,10 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       emit();
 
       try {
-        const [{ call }, tokenRes] = await Promise.all([
-          api.getCall(options.callId, { joinToken: options.joinToken, invite: options.invite }),
-          api.issueToken(options.callId, {
-            displayName: options.displayName,
-            joinToken: options.joinToken,
-            invite: options.invite,
-            guestResumeToken,
-          }),
-        ]);
+        const { call } = await api.getCall(options.callId, { joinToken: options.joinToken, invite: options.invite });
         if (disposed || epoch !== sessionEpoch) return;
         if (call.status !== 'active') throw describeCallError('call-ended');
         callInfo = call;
-        localIdentity = tokenRes.identity;
-        role = tokenRes.role;
-        tokenExpiresAt = tokenRes.expiresAt;
-        if (tokenRes.guestResumeToken) guestResumeToken = tokenRes.guestResumeToken;
-
         let micTrack: MediaStreamTrack | null = null;
         if (options.withMicrophone) {
           try {
@@ -679,6 +666,17 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
           return;
         }
 
+        const tokenRes = await api.issueToken(options.callId, {
+          displayName: options.displayName,
+          joinToken: options.joinToken,
+          invite: options.invite,
+          guestResumeToken,
+        });
+        if (disposed || epoch !== sessionEpoch) return;
+        localIdentity = tokenRes.identity;
+        role = tokenRes.role;
+        tokenExpiresAt = tokenRes.expiresAt;
+        if (tokenRes.guestResumeToken) guestResumeToken = tokenRes.guestResumeToken;
         await transport.connect(tokenRes.url, tokenRes.token);
         if (disposed || epoch !== sessionEpoch) {
           media.disposeAll();
@@ -738,12 +736,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
 
     async endCall() {
       const id = callInfo?.id;
-      if (id && role === 'host') {
-        await api.endCall(id).catch((err) => {
-          recordError(normalizeCallError(err));
-        });
-        if (callInfo) callInfo = { ...callInfo, status: 'ended', endedAt: now() };
-      }
+      if (!id || role !== 'host') return;
+      callInfo = (await api.endCall(id)).call;
       await this.leave('Организатор завершил звонок.');
     },
 

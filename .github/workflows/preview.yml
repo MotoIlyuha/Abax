@@ -1,0 +1,122 @@
+name: Abax Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Действие
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      source:
+        description: Имя ветки или PR в формате pr/123. Для отката оставить пустым.
+        type: string
+      commit:
+        description: Полный SHA проверенного коммита. Для отката оставить пустым.
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: abax-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'deploy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - id: source
+        name: Проверка выбранного коммита
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+          EXPECTED: ${{ inputs.commit }}
+          REPO: MotoIlyuha/Abax
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$SOURCE" =~ ^pr/([1-9][0-9]*)$ ]]; then
+            pr=$(gh api "repos/$REPO/pulls/${BASH_REMATCH[1]}")
+            actual=$(jq -er --arg repo "$REPO" 'select(.head.repo.full_name == $repo and .state == "open") | .head.sha' <<< "$pr")
+            branch=$(jq -er .head.ref <<< "$pr")
+            label="$SOURCE ($branch)"
+          else
+            git check-ref-format "refs/heads/$SOURCE"
+            escaped=$(jq -nr --arg branch "$SOURCE" '$branch | @uri')
+            actual=$(gh api "repos/$REPO/branches/$escaped" --jq .commit.sha)
+            label="$SOURCE"
+          fi
+          [[ "$actual" == "$EXPECTED" ]]
+          printf 'commit=%s\nref=%s\n' "$actual" "$label" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          path: control
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: MotoIlyuha/Abax
+          ref: ${{ steps.source.outputs.commit }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Сборка Preview без секретов выкладки
+        working-directory: candidate
+        env:
+          COMMIT: ${{ steps.source.outputs.commit }}
+          REF_LABEL: ${{ steps.source.outputs.ref }}
+        run: bash ../control/deploy/preview/build.sh "$COMMIT" "$REF_LABEL" "$RUNNER_TEMP/preview.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abax-preview
+          path: ${{ runner.temp }}/preview.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      ((inputs.operation == 'deploy' && needs.build.result == 'success') ||
+       (inputs.operation == 'rollback' && needs.build.result == 'skipped'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: preview
+      url: https://preview.abaxboard.ru/labs/calls/
+    steps:
+      - uses: actions/download-artifact@v4
+        if: inputs.operation == 'deploy'
+        with:
+          name: abax-preview
+          path: ${{ runner.temp }}/preview-release
+      - name: Выкладка или откат по ограниченному SSH-ключу
+        env:
+          KEY: ${{ secrets.ABAX_PREVIEW_DEPLOY_SSH_KEY }}
+          KNOWN_HOST: ${{ vars.ABAX_PREVIEW_KNOWN_HOST }}
+          OPERATION: ${{ inputs.operation }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY" && test -n "$KNOWN_HOST"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$KEY" > "$ssh_dir/key"
+          printf '%s\n' "$KNOWN_HOST" > "$ssh_dir/known_hosts"
+          opts=(-a -T -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=10)
+          host=abax-preview-deploy@preview.abaxboard.ru
+          if [[ "$OPERATION" == deploy ]]; then
+            [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+            ssh "${opts[@]}" "$host" "deploy $COMMIT" < "$RUNNER_TEMP/preview-release/preview.tar.gz"
+          else
+            ssh "${opts[@]}" "$host" rollback </dev/null
+          fi

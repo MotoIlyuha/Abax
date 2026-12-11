@@ -136,6 +136,17 @@ export interface AudioPipelineOptions {
 export function createAudioPipelineManager(opts: AudioPipelineOptions = {}): AudioPipelineManager {
   const registry = new Map<AudioProcessorId, AudioTrackProcessor>([
     [STANDARD_PROCESSOR.id, STANDARD_PROCESSOR],
+    [
+      'raw',
+      {
+        ...STANDARD_PROCESSOR,
+        id: 'raw',
+        label: 'Исходный звук',
+        async create(track, context) {
+          return { ...(await STANDARD_PROCESSOR.create(track, context)), id: 'raw' };
+        },
+      },
+    ],
     [VOICE_HIGHPASS_PROCESSOR.id, VOICE_HIGHPASS_PROCESSOR],
   ]);
 
@@ -144,6 +155,7 @@ export function createAudioPipelineManager(opts: AudioPipelineOptions = {}): Aud
   let currentSource: MediaStreamTrack | null = null;
   let activeId: AudioProcessorId = 'standard';
   let fallbackReason: string | null = null;
+  let generation = 0;
 
   function ensureAudioContext(): AudioContext {
     if (audioCtx) return audioCtx;
@@ -175,11 +187,12 @@ export function createAudioPipelineManager(opts: AudioPipelineOptions = {}): Aud
     sourceTrack: MediaStreamTrack | null,
     requestedId: AudioProcessorId,
   ): Promise<AudioPipelineApplyResult> {
+    const request = ++generation;
     currentSource = sourceTrack;
-    releaseHandle();
     fallbackReason = null;
 
     if (!sourceTrack) {
+      releaseHandle();
       activeId = registry.has(requestedId) ? requestedId : 'standard';
       return { track: null, activeId, fallbackReason: null };
     }
@@ -196,17 +209,25 @@ export function createAudioPipelineManager(opts: AudioPipelineOptions = {}): Aud
           });
         },
       });
+      if (request !== generation) {
+        handle.dispose();
+        return { track: activeHandle?.track ?? null, activeId, fallbackReason };
+      }
+      releaseHandle();
       activeHandle = handle;
       activeId = handle.id;
       return { track: handle.track, activeId, fallbackReason: null };
     } catch (err) {
       const reason = err instanceof Error && err.message ? err.message : 'Не удалось запустить аудиопроцессор';
-      fallbackReason = reason;
-      activeId = 'standard';
+      if (request !== generation) return { track: activeHandle?.track ?? null, activeId, fallbackReason };
       const fallbackHandle = await STANDARD_PROCESSOR.create(sourceTrack, {
         ensureAudioContext,
         onRuntimeError: () => {},
       });
+      if (request !== generation) return { track: activeHandle?.track ?? null, activeId, fallbackReason };
+      releaseHandle();
+      fallbackReason = reason;
+      activeId = 'standard';
       activeHandle = fallbackHandle;
       opts.onFallback?.(requestedId, reason);
       return { track: fallbackHandle.track, activeId: 'standard', fallbackReason: reason };
@@ -222,6 +243,7 @@ export function createAudioPipelineManager(opts: AudioPipelineOptions = {}): Aud
     getFallbackReason: () => fallbackReason,
     apply,
     dispose() {
+      generation++;
       currentSource = null;
       releaseHandle();
       if (audioCtx) {

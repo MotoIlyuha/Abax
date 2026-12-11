@@ -1,0 +1,23 @@
+[Unit]
+Description=Abax Preview
+After=network.target
+
+[Service]
+Type=simple
+User=abax-preview
+Group=abax-preview
+WorkingDirectory=/opt/abax-preview/current
+EnvironmentFile=/etc/abax-preview/server.env
+ExecStart=/usr/bin/node /opt/abax-preview/current/dist-server/index.mjs
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=abax-preview
+StateDirectoryMode=0700
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
