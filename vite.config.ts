@@ -111,6 +111,7 @@ export default defineConfig(({ command }) => ({
         offer: resolve(__dirname, 'offer/index.html'),
         terms: resolve(__dirname, 'terms/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),
+        labsAudio: resolve(__dirname, 'labs/audio/index.html'),
       },
     },
   },
