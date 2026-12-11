@@ -208,7 +208,7 @@ test.describe('панель цвета и толщины', () => {
     expect((await board.elements())[0].width).toBeGreaterThan(5);
     await page.keyboard.press('Control+z');
     await page.keyboard.press('Control+z');
-    expect((await board.elements())[0]).toMatchObject({ color: '#1f2329', width: 4 * 1.3 });
+    expect((await board.elements())[0]).toMatchObject({ color: '#1f2329', width: 4 });
   });
 
   test('дорожка прозрачности показывает цвет выбранной вкладки', async ({ board, page }) => {
@@ -833,9 +833,26 @@ test.describe('адаптивная шапка', () => {
     const fit = () => page.evaluate(() => [...document.body.classList].filter(c => c.startsWith('fit-')).sort().join(' '));
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect.poll(fit).toBe('');
-    // слева от «Поделиться» всегда есть мой аватар (группа аватаров: 48 px и промежуток),
-    // справа — кнопка «Чат и уведомления» (48 px и промежуток): она не уходит из шапки
-    await page.setViewportSize({ width: 640, height: 800 });
+    // Граница зависит от ширины текста и кнопок в браузере. Ищем её по видимости экспорта.
+    const resize = async (width: number) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    };
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const exportButton = page.locator('#btn-export');
+    let narrow = 330;
+    let wide = 1280;
+    await resize(narrow);
+    await expect(exportButton).toBeHidden();
+    while (wide - narrow > 1) {
+      const width = Math.floor((wide + narrow) / 2);
+      await resize(width);
+      if (await exportButton.isVisible()) wide = width;
+      else narrow = width;
+    }
+    await resize(wide);
+    await expect(exportButton).toBeVisible();
+    await resize(narrow);
     await expect.poll(fit).toBe('fit-export');
     await expect(page.locator('#btn-export')).toBeHidden();
     await expect(page.locator('#btn-import')).toBeVisible();

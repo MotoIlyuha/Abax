@@ -1,6 +1,7 @@
 // Ночь №6, ссылки (SPEC_NIGHT6 §5): чистая /j/<токен>, пауза и включение той же ссылки, сброс, именной адрес
 // (вход, переименование — старый ведёт туда же, освобождение), просмотр по ссылке на доску выключается.
 import { expect, test, type Browser } from '@playwright/test';
+import { setPlan } from '../tests/server/helpers';
 import { Board } from './fixtures';
 import { createInvite, device, login, openAt, shareTab, stateOf, useNight5Server } from './night5-helpers';
 
@@ -53,8 +54,9 @@ test.describe('ссылки', () => {
   });
 
   test('именной адрес: вход, переименование - старый ведёт туда же, освобождение - «больше не используется»', async ({ browser }) => {
-    const { base } = env.get();
+    const { srv, base } = env.get();
     const teacher = await login(base, 'teacher-alias@abax.example');
+    setPlan(srv, teacher.id, 'pro');
     const A = await device(browser, base, { session: teacher.token, name: 'Лемур' });
     const a = await openAt(A, `${base}/`, env.errors);
     await new Board(a).rect(400, 300, 520, 380);

@@ -6,6 +6,8 @@ import { skipOnboarding } from './fixtures';
 
 test.afterEach(closeApps);
 const button = (p: Page, name: string) => p.getByRole('button', { name, exact: true });
+const calendarMode = (p: Page, name: string) =>
+  p.getByRole('radiogroup', { name: 'Вид календаря' }).getByRole('radio', { name, exact: true });
 async function addStudent(p: Page, name: string, price: string, color: string, schedule = false) {
   await button(p, 'Ученики').click();
   await button(p, 'Добавить ученика').click();
@@ -31,23 +33,24 @@ for (const width of [390, 1440]) {
     await addStudent(page, 'Саша', '3200', 'Зелёный');
     await button(page, 'Календарь').click();
     for (const mode of ['День', 'Неделя', 'Месяц', 'Список']) {
-      await button(page, mode).click();
+      await calendarMode(page, mode).click();
       await expect(page.locator('.tu-lesson').first()).toContainText('Лена');
       expect(await page.locator('.tu-main').evaluate((n) => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(1);
     }
     await page.locator('.tu-lesson').first().click();
     await button(page, 'Начать занятие').click();
     await expect(page.locator('#page-name')).toHaveValue(/Занятие #1/);
-    await page.getByRole('link', { name: '← В кабинет Tutor' }).click();
-    await button(page, 'Список').click();
+    await page.getByRole('link', { name: 'В кабинет Tutor', exact: true }).click();
+    await calendarMode(page, 'Список').click();
     await page.locator('[data-status=current]').first().click();
     await button(page, 'Завершить занятие').click();
     await button(page, 'Доход').click();
     await expect(page.locator('.tu-kpi-feature')).toContainText('0 ₽');
     await button(page, 'Список должников').click();
     await button(page, 'Оплачено').click();
+    const analytics = page.getByRole('radiogroup', { name: 'Период аналитики' });
     for (const period of ['День', 'Неделя', 'Месяц']) {
-      await button(page, period).click();
+      await analytics.getByRole('radio', { name: period, exact: true }).click();
       await expect(page.locator('rect[data-series=fact]').first()).toHaveAttribute('fill', '#9463a9');
       await expect(page.locator('[data-chart=income-share] circle[data-student]')).toHaveCount(1);
     }
@@ -108,7 +111,7 @@ test('Telegram Mini App входит в облачный кабинет, чит�
   view.project.pages[0].elements = [taskEl({ markedHard: true })];
   await call(a, 'PUT', '/api/projects/' + board, { project: view.project, expectedRev: view.rev }, { token });
   await page.reload();
-  await button(page, 'Список').click();
+  await calendarMode(page, 'Список').click();
   for (const st of ['scheduled', 'current', 'unpaid', 'paid', 'rescheduled', 'cancelled'])
     await expect(page.locator('.tu-lesson[data-status=' + st + ']')).toBeVisible();
   await button(page, 'Ученики').click();

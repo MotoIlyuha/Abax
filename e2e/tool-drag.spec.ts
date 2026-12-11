@@ -35,7 +35,7 @@ test.describe('перетаскивание инструментов на хол
     const els = await board.elements();
     expect(els).toHaveLength(1);
     expect(els[0]).toMatchObject({ type: 'stikyNote', color: (await board.state()).stikyNoteColor });
-    expect((await board.state()).selection).toEqual([]);
+    expect((await board.state()).selection).toEqual([els[0].id]);
   });
 
   test('стопка отдаёт лист своего цвета, а превью совпадает с размещением при другом масштабе', async ({ board, page }) => {

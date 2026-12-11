@@ -1,9 +1,9 @@
 // Ночь №5, блок 4: присутствие — краевые курсоры с перелётом камеры, «Позвать всех сюда» и автопереход гостей
-// за автором с заходом автора на скрытую страницу (облачная комната настоящего сервера Abax; лимиты тарифов на
-// сервере выключены — комната ведёт себя как Pro).
+// за автором с заходом автора на скрытую страницу в облачной комнате настоящего сервера Abax.
 import { expect, test, type Page } from '@playwright/test';
+import { setPlan } from '../tests/server/helpers';
 import { Board, pickOption } from './fixtures';
-import { createInvite, device, openAt, shareTab, stateOf, useNight5Server } from './night5-helpers';
+import { createInvite, device, login, openAt, shareTab, stateOf, useNight5Server } from './night5-helpers';
 
 const env = useNight5Server();
 
@@ -65,8 +65,10 @@ test.describe('присутствие', () => {
   });
 
   test('«Позвать всех сюда» и автопереход: гость идёт за автором, кроме скрытой страницы', async ({ browser }) => {
-    const { base } = env.get();
-    const A = await device(browser, base, { name: 'Лемур' });
+    const { srv, base } = env.get();
+    const owner = await login(base, 'follow-owner@abax.example');
+    setPlan(srv, owner.id, 'pro');
+    const A = await device(browser, base, { session: owner.token, name: 'Лемур' });
     const a = await openAt(A, `${base}/`, env.errors);
     const boardA = new Board(a);
     await boardA.rect(400, 300, 520, 380);
