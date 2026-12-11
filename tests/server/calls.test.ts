@@ -89,6 +89,19 @@ describe('Серверная инфраструктура звонков и бе
     expect(
       (await call(app, 'POST', '/api/calls', {}, { token, headers: { Cookie: 'abax_session=' + token } })).status,
     ).toBe(401);
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          '/api/calls',
+          {},
+          {
+            headers: { Cookie: cookie.split(';')[0], Origin: 'https://board.abaxboard.ru' },
+          },
+        )
+      ).status,
+    ).toBe(403);
     const created = await call(app, 'POST', '/api/calls', {}, { headers: { Cookie: cookie.split(';')[0] } });
     expect(created.status).toBe(201);
     expect(new URL(created.body.joinUrl).search).toBe('');

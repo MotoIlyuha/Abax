@@ -241,6 +241,11 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   if (localFipi) closers.push(localFipi.close);
   closers.push(startCallMaintenance(app));
 
+  function acceptsOrigin(req: IncomingMessage): boolean {
+    const origin = req.headers.origin;
+    return !app.opts.preview || origin === undefined || origin === app.opts.publicWebUrl;
+  }
+
   async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = (req.method ?? 'GET').toUpperCase();
     const adminHost = isAdminHost(app, req);
@@ -248,6 +253,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
     try {
       let url: URL;
       try { url = new URL(req.url ?? '/', 'http://abax.local'); } catch { throw new HttpError(400, 'bad-request'); }
+      if (!acceptsOrigin(req)) throw new HttpError(403, 'origin-denied');
       const path = '/' + url.pathname.split('/').filter(Boolean).join('/');
       const adminApi = path === '/api/admin' || path.startsWith('/api/admin/');
       privateResponse ||= adminApi;
@@ -315,6 +321,9 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
             });
             return;
           }
+          if (app.opts.preview && /^\/labs\/audio\/(?:index\.html)?$/.test(staticPath)) {
+            file.headers = { ...file.headers, 'Permissions-Policy': 'microphone=(self), camera=()' };
+          }
           send(res, method, file);
           return;
         }
@@ -333,7 +342,8 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => { void dispatch(req, res); };
   const server = createServer(handler);
-  const handleUpgrade: AppServer['handleUpgrade'] = (req, socket, head) => upgradeHandlers.some(fn => fn(req, socket, head));
+  const handleUpgrade: AppServer['handleUpgrade'] = (req, socket, head) =>
+    acceptsOrigin(req) && upgradeHandlers.some(fn => fn(req, socket, head));
   server.on('upgrade', (req, socket, head) => {
     if (!handleUpgrade(req, socket, head)) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');

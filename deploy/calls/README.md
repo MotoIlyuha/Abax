@@ -44,20 +44,6 @@
 3. Пробросьте HTTPS-туннель (или обратный прокси с TLS) на `127.0.0.1:5173` (Abax) и `127.0.0.1:7880` (LiveKit `wss://`), задав `PUBLIC_API_URL`, `LIVEKIT_URL=wss://<домен-livekit>`, `LIVEKIT_INTERNAL_URL=http://127.0.0.1:7880`.
 4. На первом устройстве создайте комнату и скопируйте ссылку подключения; откройте ссылку на втором устройстве.
 
-## 3. Будущее развёртывание на VPS (чек-лист)
+## 3. Закрытая альфа через интернет
 
-1. Выделите отдельный VPS (или поддомены `calls.abaxboard.ru` и `turn.abaxboard.ru`, чтобы не перегружать текущий `abax-relay.service` на 2 ГиБ ОЗУ).
-2. Настройте DNS A/AAAA-записи для `calls.abaxboard.ru` и `turn.abaxboard.ru`.
-3. Выпустите TLS-сертификаты Let's Encrypt для обоих доменов.
-4. Откройте порты на файерволе медиасервера:
-   - `443/tcp` (HTTPS/WSS сигналинг за nginx)
-   - `7881/tcp` (ICE over TCP fallback)
-   - `50000-60000/udp` (RTP медиапотоки WebRTC)
-   - `3478/udp` и `5349/tcp` (встроенный TURN и TURN/TLS)
-5. Скопируйте `livekit.vps.yaml.example` -> `livekit.vps.yaml`, сгенерируйте ключи `openssl rand -hex 24`, запустите `docker compose -f docker-compose.vps.yml up -d`.
-6. Подключите `nginx-calls.conf.example` в nginx и добавьте переменные из `.env.vps.example` в `/etc/abax/abax.env` (без `ABAX_CALLS_DEV_MODE`).
-7. Выдайте доступ тестовым аккаунтам через CLI:
-
-   ```bash
-   npm run server:calls -- grant user@example.com "пилотный тестер"
-   ```
+Для отдельного VPS и TURN/TLS на TCP 443 используется [инструкция Preview](../preview/README.md).
