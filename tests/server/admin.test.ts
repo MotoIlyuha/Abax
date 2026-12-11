@@ -295,7 +295,7 @@ it('миграция V9 сохраняет старые тарифы, платё
     } finally { old.close(); }
     const migrated = openDb(path);
     try {
-      expect(migrated.pragma('user_version', { simple: true })).toBe(16);
+      expect(migrated.pragma('user_version', { simple: true })).toBe(17);
       expect(migrated.pragma('integrity_check', { simple: true })).toBe('ok');
       expect(migrated.prepare('SELECT plan, plan_expires_at FROM users').get()).toEqual({ plan: 'pro', plan_expires_at: null });
       expect(migrated.prepare('SELECT status, resolved_at FROM payments').get()).toEqual({ status: 'paid', resolved_at: null });
@@ -375,7 +375,7 @@ describe('Каталог заданий', () => {
 
       migrate(db);
       migrate(db);
-      expect(db.pragma('user_version', { simple: true })).toBe(16);
+      expect(db.pragma('user_version', { simple: true })).toBe(17);
       expect(db.pragma('foreign_key_check')).toEqual([]);
       expect(db.prepare('SELECT id, subject_id, number, answer, published FROM catalog_tasks ORDER BY id').all()).toEqual([
         { id: 'draft', subject_id: 'physics', number: null, answer: '', published: 0 },
