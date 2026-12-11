@@ -154,6 +154,7 @@ export default defineConfig(({ command }) => ({
         terms: resolve(__dirname, 'terms/index.html'),
         privacy: resolve(__dirname, 'privacy/index.html'),
         callsLab: resolve(__dirname, 'labs/calls/index.html'),
+        labsAudio: resolve(__dirname, 'labs/audio/index.html'),
       },
     },
   },

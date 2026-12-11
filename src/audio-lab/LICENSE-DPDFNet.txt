@@ -1,0 +1,22 @@
+Сторонние модели и код, исследованные в рамках экспериментального стенда Abax Audio Lab:
+
+1. DPDFNet (код и предобученные веса ONNX / TFLite / PyTorch)
+   - Правообладатель: Ceva, Inc. (Daniel Rika, Nino Sapir, Ido Gus)
+   - Репозитории: https://github.com/ceva-ip/DPDFNet и https://huggingface.co/Ceva-IP/DPDFNet
+   - Лицензия: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+2. fast-dpdfnet (инструментарий оптимизации ONNX-графов и эталонный потоковый runtime)
+   - Автор: Suyash Singh (создано для Behalf)
+   - Репозиторий: https://github.com/suyash-singh101/fast-dpdfnet
+   - Лицензия: Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   - Основано на архитектуре и весах Ceva-IP/DPDFNet; не является официальным продуктом Ceva, Inc.
+
+3. DeepFilterNet2 (архитектурная основа DPDFNet)
+   - Авторы: Hendrik Schröter, Alberto N. Escalante-B., Tobias Rosenkranz, Andreas Maier
+   - Репозиторий: https://github.com/Rikorose/DeepFilterNet
+   - Лицензия: двойная MIT / Apache License 2.0
+
+Полный текст Apache License 2.0 совпадает с src/math/LICENSE-UniMERNet.txt.
+При распространении оптимизированных или исходных весов DPDFNet в составе Abax
+необходимо сохранять уведомления об авторстве, копию Apache License 2.0 и описание
+внесённых модификаций графа (раздел 4(b) Apache License 2.0).
