@@ -598,7 +598,11 @@ test.describe('лимиты тарифов', () => {
     await nav.click();
     const box = page.locator('.sd-experimental');
     await expect(box.locator('.ctx-check', { hasText: 'Действуют лимиты тарифа' })).toBeVisible();
-    await box.locator('.ctx-check', { hasText: 'Действуют лимиты тарифа' }).locator('input').check();
+    const limits = box.locator('.ctx-check', { hasText: 'Действуют лимиты тарифа' }).locator('input');
+    await expect(limits).toBeChecked();
+    await limits.uncheck();
+    expect(await page.evaluate(() => localStorage.getItem('doska.enforceLimits'))).toBe('0');
+    await limits.check();
     await box.locator('.sd-exp-plan-select').selectOption('pro');
     expect(await page.evaluate(() => [localStorage.getItem('doska.enforceLimits'), localStorage.getItem('doska.plan')])).toEqual(['1', 'pro']);
   });

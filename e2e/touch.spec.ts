@@ -44,6 +44,8 @@ test.describe('сенсорный экран', () => {
     await board.home();
     const card = page.locator('#home .project-card');
     const name = card.locator('.carousel-name');
+    await expect(name).toHaveText('Страница 1');
+    await card.getByRole('button', { name: 'Страница 3', exact: true }).click();
     await expect(name).toHaveText('Страница 3');
     const cdp = await page.context().newCDPSession(page);
     const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Touch[]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });

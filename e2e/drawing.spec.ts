@@ -133,7 +133,7 @@ test.describe('фигуры', () => {
     await expect(page.locator('#ctx-layer .ctx-panel[data-kind="shapes"]')).toBeVisible();
     await board.drag([{ x: 600, y: 500 }, { x: 400, y: 300 }]); // протягивание в обратную сторону
     const [r] = await board.elements();
-    expect(r).toMatchObject({ type: 'shape', shape: 'rect', x: 400, y: 300, w: 200, h: 200, width: 4 * 1.3 });
+    expect(r).toMatchObject({ type: 'shape', shape: 'rect', x: 400, y: 300, w: 200, h: 200, width: 4 });
   });
 
   for (const [key, shape] of [['o', 'ellipse'], ['y', 'triangle']] as const) {
@@ -453,8 +453,10 @@ test.describe('текст и липкие стикеры', () => {
     await board.click({ x: 500, y: 400 });
     await expect(ghost).toHaveCount(0);
     expect((await board.state()).tool).toBe('select');
-    expect((await board.state()).selection).toEqual([]);
-    expect(await board.count('stikyNote')).toBe(1);
+    const notes = await board.elements();
+    expect(notes).toHaveLength(1);
+    expect(notes[0].type).toBe('stikyNote');
+    expect((await board.state()).selection).toEqual([notes[0].id]);
     const editor = page.locator('[contenteditable].inplace-edit.stikyNote');
     await expect(editor).toBeFocused();
     await expect(editor).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
