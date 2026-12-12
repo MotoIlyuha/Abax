@@ -91,6 +91,12 @@ import { createToolbarGroupGrid } from './toolbar-group-grid';
 import { createToolbarPresets, styleIndicator, WIDTH_MIN, WIDTH_MAX } from './toolbar-presets';
 import { bindSeriesHold, setStickyTool, supportsSeries } from './sticky-tool';
 import { createPanelGrip, placeFloatingPanel } from './panel-grip';
+import {
+  DEFAULT_BAR_SELECTORS,
+  collectBarObstacles,
+  placeRectAvoidingObstacles,
+  viewportRect,
+} from './floating-bounds';
 import { canDropTool } from './tool-drop';
 import { settingsDialogOpen } from './settings-dialog';
 import { macKeys } from './hotkeys';
@@ -1271,6 +1277,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   /** Пристыкованную панель держим у её кнопки (без кнопки — закрываем), откреплённые — в пределах холста. */
   function positionCtxPanels(includeDetached = false): void {
+    if (!quickMenuEl().hidden) positionQuickMenu();
     const ordered = [...ctxPanels].sort((a, b) => Number(!!a.parentGroup) - Number(!!b.parentGroup));
     for (const cp of ordered) {
       if (!cp.detached || includeDetached) positionCtxPanel(cp);
@@ -1311,20 +1318,38 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     let top: number;
     let maxH: number;
     if (cp.source === 'quick') {
-      // как в Miro: сразу под плавающим меню, по центру кнопки; не влезает — над меню
+      // как в Miro: сразу под плавающим меню, по центру кнопки; не влезает или мешает панель инструментов/шапка — обходим
       const qr = quickMenuEl().getBoundingClientRect();
-      const below = wr.top + bottomEdge - qr.bottom - gap;
-      const above = qr.top - wr.top - gap - topEdge;
-      // небольшие панели оформления текста — над меню, если влезают: не закрывают набираемый текст
-      const preferAbove =
-        (cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format' || cp.kind === 'list') && above >= natural;
-      if (!preferAbove && (below >= Math.min(natural, 260) || below >= above)) {
-        maxH = below;
-        top = qr.bottom - wr.top + gap;
-      } else {
-        maxH = above;
-        top = qr.top - wr.top - gap - Math.min(natural, above);
+      const obstacles = collectBarObstacles(wr, margin, [...DEFAULT_BAR_SELECTORS, '#bottombar'], p);
+      if (qr.width > 0 && qr.height > 0) {
+        obstacles.push({
+          left: qr.left - wr.left - gap,
+          top: qr.top - wr.top - gap,
+          right: qr.right - wr.left + gap,
+          bottom: qr.bottom - wr.top + gap,
+        });
       }
+      const belowCandidate = { x: ax - w / 2, y: qr.bottom - wr.top + gap };
+      const aboveCandidate = { x: ax - w / 2, y: qr.top - wr.top - gap - natural };
+      const rightCandidate = { x: qr.right - wr.left + gap, y: qr.top - wr.top };
+      const leftCandidate = { x: qr.left - wr.left - w - gap, y: qr.top - wr.top };
+      // небольшие панели оформления текста — над меню, если влезают: не закрывают набираемый текст
+      const preferAbove = cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format' || cp.kind === 'list';
+      const candidates = preferAbove
+        ? [aboveCandidate, belowCandidate, rightCandidate, leftCandidate]
+        : [belowCandidate, aboveCandidate, rightCandidate, leftCandidate];
+      const placed = placeRectAvoidingObstacles({
+        bounds: { left: margin, top: margin, right: wr.width - margin, bottom: wr.height - margin },
+        obstacles,
+        width: w,
+        height: natural,
+        minHeight: 40,
+        candidates,
+      });
+      p.style.maxHeight = `${Math.max(40, placed.maxHeight)}px`;
+      p.style.left = `${placed.left}px`;
+      p.style.top = `${placed.top}px`;
+      return;
     } else {
       // центр панели — на уровне кнопки инструмента
       const tr =
@@ -1497,8 +1522,20 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         });
         menu.appendChild(action);
         document.body.appendChild(menu);
-        menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 4)}px`;
-        menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 4)}px`;
+        const vp = viewportRect();
+        const placed = placeRectAvoidingObstacles({
+          bounds: { left: 4, top: 4, right: vp.width - 4, bottom: vp.height - 4 },
+          obstacles: collectBarObstacles(vp, 4, undefined, menu),
+          width: menu.offsetWidth,
+          height: menu.offsetHeight,
+          candidates: [
+            { x: e.clientX, y: e.clientY },
+            { x: e.clientX - menu.offsetWidth, y: e.clientY },
+            { x: e.clientX, y: e.clientY - menu.offsetHeight },
+          ],
+        });
+        menu.style.left = `${placed.left}px`;
+        menu.style.top = `${placed.top}px`;
         document.addEventListener(
           'pointerdown',
           (event) => {
@@ -3053,16 +3090,29 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   }
 
   /** Где на экране то, над чем стоит меню: выделенное или (у нового текста) редактор. */
-  function quickMenuTarget(wr: DOMRect): { sx: number; sy: number; sw: number; topGap: number } | null {
+  function quickMenuTarget(wr: DOMRect): { sx: number; sy: number; sw: number; ey: number; topGap: number } | null {
     if (editing && (editingNewText() || editing.target === 'stikyNote')) {
       const r = editing.field.getBoundingClientRect();
-      return { sx: r.left - wr.left, sy: r.top - wr.top, sw: r.width, topGap: 10 };
+      return { sx: r.left - wr.left, sy: r.top - wr.top, sw: r.width, ey: r.bottom - wr.top, topGap: 10 };
     }
     const cam = state.camera;
     const table = tableUI?.table;
     if (table) {
-      const range = tableLayout(table).rect(tableUI.range);
-      return { sx: (range.x - cam.x) * cam.zoom, sy: (table.y - cam.y) * cam.zoom, sw: range.w * cam.zoom, topGap: 32 };
+      const layout = tableLayout(table);
+      const range = layout.rect(tableUI.range);
+      const full = layout.rect({
+        top: 0,
+        left: 0,
+        bottom: Math.max(0, table.rows.length - 1),
+        right: Math.max(0, table.columns.length - 1),
+      });
+      return {
+        sx: (range.x - cam.x) * cam.zoom,
+        sy: (table.y - cam.y) * cam.zoom,
+        sw: range.w * cam.zoom,
+        ey: (full.y + full.h - cam.y) * cam.zoom,
+        topGap: 32,
+      };
     }
     let x0 = Infinity,
       y0 = Infinity,
@@ -3089,6 +3139,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       sx: (x0 - cam.x) * cam.zoom,
       sy: (y0 - cam.y) * cam.zoom,
       sw: (x1 - x0) * cam.zoom,
+      ey: (y1 - cam.y) * cam.zoom,
       topGap: 10 + (hasRotateHandle ? 22 : 0),
     };
   }
@@ -3112,11 +3163,22 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const qm = quickMenuEl();
     const wrap = document.getElementById('canvas-wrap')!;
     const wr = wrap.getBoundingClientRect();
+    const margin = 8;
+    const qr = qm.getBoundingClientRect();
+    const bounds = { left: margin, top: margin, right: wr.width - margin, bottom: wr.height - margin };
+    const obstacles = collectBarObstacles(wr, margin, undefined, qm);
     if (qmFrozen) {
       // двигается только вместе с камерой (прокрутка, масштаб), но не вслед за размером текста
       const cam = state.camera;
-      qm.style.left = `${(qmFrozen.x - cam.x) * cam.zoom}px`;
-      qm.style.top = `${(qmFrozen.y - cam.y) * cam.zoom}px`;
+      const placed = placeRectAvoidingObstacles({
+        bounds,
+        obstacles,
+        width: qr.width,
+        height: qr.height,
+        candidates: [{ x: (qmFrozen.x - cam.x) * cam.zoom, y: (qmFrozen.y - cam.y) * cam.zoom }],
+      });
+      qm.style.left = `${placed.left}px`;
+      qm.style.top = `${placed.top}px`;
       return;
     }
     const target = quickMenuTarget(wr);
@@ -3124,14 +3186,21 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       qm.hidden = true;
       return;
     }
-    const { sx, sy, sw, topGap } = target;
-    const qr = qm.getBoundingClientRect();
-    let left = sx + sw / 2 - qr.width / 2;
-    let top = sy - qr.height - topGap;
-    if (top < 8) top = sy + 12;
-    left = Math.max(8, Math.min(left, wr.width - qr.width - 8));
-    qm.style.left = `${left}px`;
-    qm.style.top = `${top}px`;
+    const { sx, sy, sw, ey, topGap } = target;
+    const cx = sx + sw / 2 - qr.width / 2;
+    const placed = placeRectAvoidingObstacles({
+      bounds,
+      obstacles,
+      width: qr.width,
+      height: qr.height,
+      candidates: [
+        { x: cx, y: sy - qr.height - topGap },
+        { x: cx, y: ey + 12 },
+        { x: cx, y: sy + 12 },
+      ],
+    });
+    qm.style.left = `${placed.left}px`;
+    qm.style.top = `${placed.top}px`;
   }
 
   function wireColorDrop(canvas: HTMLCanvasElement): void {
@@ -3226,6 +3295,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     pasteText: (text: string) => editing?.rich?.insert(text.replace(/\r\n?/g, '\n')),
     positionOpenPanels: () => {
       if (ctxPanels.length) positionCtxPanels();
+      else if (!quickMenuEl().hidden) positionQuickMenu();
     },
   };
 }

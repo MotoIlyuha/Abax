@@ -1,4 +1,5 @@
 import { ICONS } from './icons';
+import { BAR_LAYOUT_EVENT, collectBarObstacles, placeRectAvoidingObstacles } from './floating-bounds';
 import { parseAngleExpression } from './math/angle-expression';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { createNumberInput } from './number-input';
@@ -637,39 +638,30 @@ export function createTrigControlPanel(
     const margin = 8;
     const gap = 8;
     const circleRight = circle ? (circle.x + circle.w - state.camera.x) * state.camera.zoom : b.right - pane.left;
+    const circleLeft = circle ? (circle.x - state.camera.x) * state.camera.zoom : b.left - pane.left;
     const circleTop = circle ? (circle.y - state.camera.y) * state.camera.zoom : b.top - pane.top;
-
-    // Преимущественно справа от объекта ТО, если позволяет место
-    if (circleRight + gap + panel.offsetWidth <= width - margin) {
-      panel.style.left = `${Math.max(margin, circleRight + gap)}px`;
-      panel.style.maxHeight = `${height - margin * 2}px`;
-      panel.style.top = `${Math.max(margin, Math.min(circleTop, height - panel.offsetHeight - margin))}px`;
-    } else {
-      const circleLeft = circle ? (circle.x - state.camera.x) * state.camera.zoom : b.left - pane.left;
-      if (circleLeft - gap - panel.offsetWidth >= margin) {
-        panel.style.left = `${circleLeft - gap - panel.offsetWidth}px`;
-        panel.style.maxHeight = `${height - margin * 2}px`;
-        panel.style.top = `${Math.max(margin, Math.min(circleTop, height - panel.offsetHeight - margin))}px`;
-      } else {
-        const left = Math.max(
-          margin,
-          Math.min(b.right - pane.left - panel.offsetWidth, width - panel.offsetWidth - margin),
-        );
-        const above = b.top - pane.top - gap;
-        const below = b.bottom - pane.top + gap;
-        const belowSpace = height - below - margin;
-        const useAbove = above >= 220 || above > belowSpace;
-        panel.style.left = `${left}px`;
-        panel.style.maxHeight = `${Math.max(80, useAbove ? above - margin : belowSpace)}px`;
-        if (useAbove) {
-          panel.style.top = `${Math.max(margin, above - panel.offsetHeight)}px`;
-        } else {
-          panel.style.top = `${below}px`;
-        }
-      }
-    }
+    panel.style.maxHeight = '';
+    const panelW = panel.offsetWidth;
+    const panelH = Math.max(panel.offsetHeight, panel.scrollHeight);
+    const placed = placeRectAvoidingObstacles({
+      bounds: { left: margin, top: margin, right: width - margin, bottom: height - margin },
+      obstacles: collectBarObstacles(pane, margin, undefined, panel),
+      width: panelW,
+      height: panelH,
+      minHeight: 80,
+      candidates: [
+        { x: circleRight + gap, y: circleTop },
+        { x: circleLeft - gap - panelW, y: circleTop },
+        { x: b.right - pane.left - panelW, y: b.top - pane.top - gap - panelH },
+        { x: b.right - pane.left - panelW, y: b.bottom - pane.top + gap },
+      ],
+    });
+    panel.style.left = `${placed.left}px`;
+    panel.style.maxHeight = `${Math.max(80, placed.maxHeight)}px`;
+    panel.style.top = `${placed.top}px`;
     panelScroll?.sync();
   }
+  document.addEventListener(BAR_LAYOUT_EVENT, positionPanel);
 
   function close(focus: boolean, immediate = !focus): void {
     if (!anchor) return;

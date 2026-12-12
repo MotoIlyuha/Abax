@@ -59,6 +59,7 @@ import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperime
 import { createToolbarIsland, enableIslandScroll, toolbarIslands } from './toolbar-layout';
 import { renderToolbarEditor } from './toolbar-editor';
 import { GRIP_ROOM, clampFloat, dragFloat, floatSide, orientOfPos, rotateFloat, type Area, type ToolbarFloat } from './toolbar-float';
+import { notifyBarsLayout } from './floating-bounds';
 import { renderHotkeysSettings } from './hotkeys-settings';
 import { DRAFT_KEY, comboLabel, macKeys } from './hotkeys';
 import { renderAbout, showToast } from './about';
@@ -592,6 +593,7 @@ function applyToolbarPos(): void {
   dock.dataset.side = top ? 'top' : 'bottom';
   dock.dataset.tipSide = top ? 'bottom' : 'top';
   positionCtxPanels();
+  notifyBarsLayout();
 }
 
 /** Кнопка страниц — слева вверху, список вертикальный (когда панель инструментов внизу). */
@@ -2764,7 +2766,11 @@ function wireTopbar(): void {
     menuButton.setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('main-menu-open', open);
   };
-  document.addEventListener('topbar-fit', () => { if (menuShown(menu)) syncMenuChecks(); });
+  document.addEventListener('topbar-fit', () => {
+    if (menuShown(menu)) syncMenuChecks();
+    positionCtxPanels();
+    notifyBarsLayout();
+  });
   document.body.classList.toggle('hide-import-buttons', localStorage.getItem('abax.hideImports') === 'true');
   document.body.classList.toggle('hide-export-button', localStorage.getItem('abax.hideExport') === 'true');
   menuButton.addEventListener('click', () => setMenuOpen(!menuShown(menu)));
@@ -2888,7 +2894,10 @@ function wireTopbar(): void {
   document.getElementById('canvas-wrap')!.addEventListener('pointerdown', event => {
     selectionMenus.closeOnOutsideClick(event.target as HTMLElement);
   }, { capture: true });
-  window.addEventListener('resize', () => positionCtxPanels(true));
+  window.addEventListener('resize', () => {
+    positionCtxPanels(true);
+    notifyBarsLayout();
+  });
   // холст сменил размер (окно, боковая панель) — откреплённая панель остаётся в его пределах
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => { if (state.settings.toolbarFloat) applyToolbarPos(); }).observe(document.getElementById('canvas-wrap')!);
