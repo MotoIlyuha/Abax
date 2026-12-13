@@ -50,3 +50,31 @@ jobs:
           done
           docker logs relay
           exit 1
+
+  calls-livekit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      LIVEKIT_E2E_URL: ws://127.0.0.1:7880
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox
+      - run: bash deploy/preview/prepare-rnnoise.sh
+      - name: Запуск локального LiveKit
+        run: |
+          sed 's/^  - ""$/  - "127.0.0.1"/' deploy/calls/livekit.local.yaml > "$RUNNER_TEMP/livekit.yaml"
+          docker run -d --name livekit --network host \
+            -v "$RUNNER_TEMP/livekit.yaml:/etc/livekit.yaml:ro" \
+            livekit/livekit-server:v1.14.0 --config /etc/livekit.yaml
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:7880/
+      - run: npx playwright test e2e/calls-livekit.spec.ts --workers=1
+      - if: failure()
+        run: docker logs livekit

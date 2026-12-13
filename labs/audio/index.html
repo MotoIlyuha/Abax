@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.hf.co https://cdn-lfs.huggingface.co https://cdn.katana.video https://cdn.longpipe.dev; object-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Abax Audio Lab - стенд нейросетевого шумоподавления</title>
+  <link rel="icon" type="image/svg+xml" href="../../logo.svg" />
+  <link rel="stylesheet" href="../../src/audio-lab/lab.css" />
+</head>
+<body>
+  <main id="audio-lab-root"></main>
+  <script type="module" src="../../src/audio-lab/lab-ui.ts"></script>
+</body>
+</html>

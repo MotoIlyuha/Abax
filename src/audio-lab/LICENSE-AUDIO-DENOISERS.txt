@@ -1,0 +1,18 @@
+Сторонние модели и WASM-компоненты шумоподавления, используемые в стенде /labs/audio:
+
+1. DPDFNet / Fast-DPDFNet (Ceva-IP/DPDFNet, suyash-singh101/fast-dpdfnet)
+   - Лицензия: Apache License 2.0 (код, веса и тестовый набор Ceva-IP/DPDFNet_EvalSet).
+   - Подробнее см. LICENSE-DPDFNet.txt.
+
+2. RNNoise (xiph/rnnoise v0.1.1, Jean-Marc Valin, Xiph.Org, Mozilla, Amazon)
+   - Лицензия: BSD-3-Clause (исходный код и встроенные веса).
+   - WASM-сборка (katana-video/web-denoise rnnoise.wasm; @sapphi-red/web-noise-suppressor): MIT / BSD-3-Clause.
+
+3. DeepFilterNet3 (Rikorose/DeepFilterNet v0.5.6, Hendrik Schröter et al.)
+   - Лицензия: двойная MIT OR Apache-2.0 (исходный код, веса и тестовые записи assets/*.wav).
+   - Hand-written WASM SIMD порт (katana-video/web-denoise dfn.wasm, dfn_weights_int8.pack, dfn_weights.pack): MIT (порт) + MIT OR Apache-2.0 (модель и веса).
+
+4. Настоящие записи детской и взрослой речи для оценки качества:
+   - mispeech/speechocean762 (Xiaomi Speech Team): Apache License 2.0.
+   - Ceva-IP/DPDFNet_EvalSet: Apache License 2.0.
+   - Rikorose/DeepFilterNet/assets: MIT OR Apache-2.0.

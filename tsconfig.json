@@ -12,5 +12,5 @@
     "types": ["vite/client"],
     "skipLibCheck": true
   },
-  "include": ["src", "admin/src", "shared"]
+  "include": ["src", "admin/src", "shared", "labs"]
 }

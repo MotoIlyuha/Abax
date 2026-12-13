@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import { registerTutorBoards } from './tutor-boards';
 import { registerCalendar } from './tutor-calendar';
 import { registerStudents } from './tutor-students';
@@ -24,6 +25,9 @@ import { isAdminHost, requireAdmin } from './admin-auth';
 import { registerAdminRoutes } from './admin';
 import { registerTaskCatalog } from './task-catalog';
 import { openLocalFipiCatalog } from './local-fipi-catalog';
+import { registerCallRoutes, resolveCallsDevMode, startCallMaintenance } from './calls';
+import { normalizeLiveKitClientUrl, normalizeLiveKitInternalUrl } from './livekit';
+import { CALL_DEFAULT_MAX_ACTIVE_PER_HOST, CALL_DEFAULT_MAX_PARTICIPANTS, CALL_TOKEN_TTL_SEC, clampMaxParticipants, clampTokenTtlSec } from '../shared/calls';
 
 export interface AppOptions {
   /** Файл базы или ':memory:'. */
@@ -57,12 +61,23 @@ export interface AppOptions {
   trustProxy?: boolean;
   secureCookies?: boolean;
   cookieDomain?: string;
+  preview?: boolean;
   adminOrigin?: string;
   adminAccounts?: [string, string][];
   anonRateMax?: number;
   anonRateWindowMs?: number;
   roomSaveMs?: number;
   roomIdleMs?: number;
+  callsEnabled?: boolean;
+  callsDevMode?: boolean;
+  callsAllowUsers?: string[];
+  livekitUrl?: string | null;
+  livekitInternalUrl?: string | null;
+  livekitApiKey?: string | null;
+  livekitApiSecret?: string | null;
+  callsTokenTtlSec?: number;
+  callsMaxParticipants?: number;
+  callsMaxActivePerHost?: number;
   assetBackend?: AssetStorageBackend;
   now?: () => number;
   log?: (msg: string) => void;
@@ -124,6 +139,7 @@ function resolveOptions(o: AppOptions): ResolvedOptions {
     const email = normalizeEmail(value);
     if (id && email) adminAccounts.set(id, email);
   }
+  const livekitUrl = normalizeLiveKitClientUrl(o.livekitUrl);
   return {
     jwtSecret: o.jwtSecret,
     telegramBotToken: o.telegramBotToken || null,
@@ -141,14 +157,27 @@ function resolveOptions(o: AppOptions): ResolvedOptions {
     staticDir: o.staticDir ?? null,
     prettyLinks: o.prettyLinks ?? !!o.staticDir,
     trustProxy: o.trustProxy === true,
-    secureCookies: o.secureCookies === true,
-    cookieDomain: o.cookieDomain === '.abaxboard.ru' ? o.cookieDomain : '',
+    secureCookies: o.preview || o.secureCookies === true,
+    cookieDomain: !o.preview && o.cookieDomain === '.abaxboard.ru' ? o.cookieDomain : '',
+    preview: o.preview === true,
     adminOrigin: adminOrigin(o.adminOrigin, o.secureCookies === true),
     adminAccounts,
     anonRateMax: o.anonRateMax ?? 30,
     anonRateWindowMs: o.anonRateWindowMs ?? 3600_000,
     roomSaveMs: o.roomSaveMs ?? 500,
     roomIdleMs: o.roomIdleMs ?? 60_000,
+    callsEnabled: o.callsEnabled === true,
+    callsDevMode: resolveCallsDevMode(o.callsDevMode),
+    callsAllowUsers: (o.callsAllowUsers ?? []).map(s => s.trim()).filter(Boolean),
+    livekitUrl,
+    livekitInternalUrl: normalizeLiveKitInternalUrl(livekitUrl, o.livekitInternalUrl),
+    livekitApiKey: (o.livekitApiKey ?? '').trim() || null,
+    livekitApiSecret: (o.livekitApiSecret ?? '').trim() || null,
+    callsTokenTtlSec: clampTokenTtlSec(o.callsTokenTtlSec, CALL_TOKEN_TTL_SEC),
+    callsMaxParticipants: clampMaxParticipants(o.callsMaxParticipants, CALL_DEFAULT_MAX_PARTICIPANTS),
+    callsMaxActivePerHost: typeof o.callsMaxActivePerHost === 'number' && Number.isInteger(o.callsMaxActivePerHost) && o.callsMaxActivePerHost >= 1
+      ? Math.min(20, o.callsMaxActivePerHost)
+      : CALL_DEFAULT_MAX_ACTIVE_PER_HOST,
   };
 }
 
@@ -198,6 +227,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   registerEmailInviteRoutes(router);
   registerBillingRoutes(router);
   registerAdminRoutes(router, app);
+  registerCallRoutes(router);
   let localFipi;
   if (options.localFipiDir) {
     try { localFipi = openLocalFipiCatalog(db, options.localFipiDir); }
@@ -209,6 +239,12 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   const upgradeHandlers: Parameters<AppServer['onUpgrade']>[0][] = [];
   const closers: (() => void | Promise<void>)[] = [];
   if (localFipi) closers.push(localFipi.close);
+  closers.push(startCallMaintenance(app));
+
+  function acceptsOrigin(req: IncomingMessage): boolean {
+    const origin = req.headers.origin;
+    return !app.opts.preview || origin === undefined || origin === app.opts.publicWebUrl;
+  }
 
   async function dispatch(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = (req.method ?? 'GET').toUpperCase();
@@ -217,6 +253,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
     try {
       let url: URL;
       try { url = new URL(req.url ?? '/', 'http://abax.local'); } catch { throw new HttpError(400, 'bad-request'); }
+      if (!acceptsOrigin(req)) throw new HttpError(403, 'origin-denied');
       const path = '/' + url.pathname.split('/').filter(Boolean).join('/');
       const adminApi = path === '/api/admin' || path.startsWith('/api/admin/');
       privateResponse ||= adminApi;
@@ -247,9 +284,49 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
       if (reply && !reply.next) { send(res, method, reply, privateResponse); return; }
       if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'not-found');
       if ((method === 'GET' || method === 'HEAD') && app.opts.staticDir) {
+        let staticPath: string;
+        try { staticPath = posix.normalize(decodeURIComponent(url.pathname).replaceAll('\\', '/')); }
+        catch { throw new HttpError(404, 'not-found'); }
+        const experimentalLab = /^\/labs\/calls(?:\/|$)/.test(staticPath) ||
+          (app.opts.preview && /^\/labs\/audio(?:\/|$)/.test(staticPath));
+        if (experimentalLab && !app.opts.callsEnabled && !app.opts.callsDevMode) {
+          throw new HttpError(404, 'not-found');
+        }
+        if (url.pathname === '/labs/audio') {
+          send(res, method, { status: 308, headers: { Location: '/labs/audio/' } });
+          return;
+        }
+        if (url.pathname === '/labs/calls') {
+          send(res, method, { status: 308, headers: { Location: '/labs/calls/' + url.search } });
+          return;
+        }
         if (url.pathname === '/tutor/') { send(res, method, { status:308, headers:{Location:'/tutor' + url.search} }); return; }
         const file = await serveStatic(app.opts.staticDir, /^\/tutor\/?$/.test(url.pathname) ? '/index.html' : url.pathname);
-        if (file) { send(res, method, file); return; }
+        if (file) {
+          if (staticPath === '/labs/calls/' || staticPath === '/labs/calls/index.html') {
+            const lkHttp = normalizeLiveKitInternalUrl(app.opts.livekitUrl);
+            const html = Buffer.isBuffer(file.body) ? file.body.toString('utf8') : String(file.body ?? '');
+            const patched = lkHttp && !html.includes(lkHttp)
+              ? html.replace("connect-src 'self'", `connect-src 'self' ${lkHttp} ${lkHttp.replace(/^http/, 'ws')}`)
+              : html;
+            send(res, method, {
+              ...file,
+              body: patched,
+              headers: {
+                ...file.headers,
+                'Cache-Control': 'no-store',
+                'Referrer-Policy': 'no-referrer',
+                'Permissions-Policy': 'microphone=(self), camera=(self)',
+              },
+            });
+            return;
+          }
+          if (app.opts.preview && /^\/labs\/audio\/(?:index\.html)?$/.test(staticPath)) {
+            file.headers = { ...file.headers, 'Permissions-Policy': 'microphone=(self), camera=()' };
+          }
+          send(res, method, file);
+          return;
+        }
       }
       throw new HttpError(404, 'not-found');
     } catch (e) {
@@ -265,7 +342,8 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
 
   const handler = (req: IncomingMessage, res: ServerResponse): void => { void dispatch(req, res); };
   const server = createServer(handler);
-  const handleUpgrade: AppServer['handleUpgrade'] = (req, socket, head) => upgradeHandlers.some(fn => fn(req, socket, head));
+  const handleUpgrade: AppServer['handleUpgrade'] = (req, socket, head) =>
+    acceptsOrigin(req) && upgradeHandlers.some(fn => fn(req, socket, head));
   server.on('upgrade', (req, socket, head) => {
     if (!handleUpgrade(req, socket, head)) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
