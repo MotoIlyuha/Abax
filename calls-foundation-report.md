@@ -1,8 +1,8 @@
 # Отчёт: Техническая основа голосовых и видеозвонков Abax
 
-Связанный issue: `MotoIlyuha/Abax#69`  
-Ветка разработки: `feature/calls` (отдельный worktree)  
-Базовый коммит: `5e06d44` (`origin/main`)  
+Связанный issue: `MotoIlyuha/Abax#69`<br>
+Ветка разработки: `feature/calls` (отдельный worktree)<br>
+Базовый коммит: `5e06d44` (`origin/main`)<br>
 ADR выбора технологии: [docs/adr/0001-calls-livekit-self-hosted.md](./docs/adr/0001-calls-livekit-self-hosted.md)
 
 ---

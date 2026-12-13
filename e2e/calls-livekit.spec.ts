@@ -92,9 +92,14 @@ test.describe('Реальный аудио/видеозвонок через Doc
         ['host', hostPage],
         ['guest', guestPage],
       ] as const) {
-        p.on('console', (msg) => {
-          const text = msg.text();
-          if (/Content Security Policy|CSP/i.test(text)) cspErrors.push(`${who}: ${text}`);
+        await p.exposeFunction('reportCspViolation', (directive: string) => {
+          cspErrors.push(who + ': ' + directive);
+        });
+        await p.addInitScript(() => {
+          document.addEventListener('securitypolicyviolation', (event) => {
+            const reporter = window as typeof window & { reportCspViolation: (directive: string) => void };
+            reporter.reportCspViolation(event.effectiveDirective);
+          });
         });
       }
 

@@ -1,6 +1,19 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Экспериментальный стенд /labs/audio', () => {
+  test('сборка содержит записи для всех режимов A/B и сведения об источниках', async ({ request }) => {
+    const base = '/labs/audio/samples/';
+    for (const sample of ['adult_48k_snr0', 'bg_voices_pub_ru', 'keyboard_mouse_screws', 'real_child_fan_clicks']) {
+      for (const mode of ['noisy', 'webrtc_ns', 'fast_int8', 'rnnoise', 'dfn3_int8']) {
+        const response = await request.get(base + sample + '_' + mode + '.wav');
+        expect(response.status(), response.url()).toBe(200);
+        expect(response.headers()['content-type']).toMatch(/^audio\/(?:x-)?wav\b/);
+        expect((await response.body()).toString('ascii', 8, 12)).toBe('WAVE');
+      }
+    }
+    expect(await (await request.get(base + 'README.md')).text()).toContain('Аудиопримеры');
+  });
+
   test('открывается без нарушений CSP, содержит 5 режимов, A/B-переключатель и не запускает микрофон автоматически', async ({
     page,
   }) => {

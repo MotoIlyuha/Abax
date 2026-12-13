@@ -1,8 +1,8 @@
 # Исследование локального нейросетевого шумоподавления для Abax (WebRTC NS vs Fast-DPDFNet vs RNNoise WASM vs DeepFilterNet3 WASM)
 
-Дата исследования: 11 декабря 2026 г.  
-Задача: [#72](https://github.com/MotoIlyuha/Abax/issues/72)  
-Ветка: `research/neural-noise-suppression`  
+Дата исследования: 11 декабря 2026 г.<br>
+Задача: [#72](https://github.com/MotoIlyuha/Abax/issues/72)<br>
+Ветка: `research/neural-noise-suppression`<br>
 Экспериментальный стенд: [`labs/audio/index.html`](labs/audio/index.html) (`/labs/audio/`), код прототипа: [`src/audio-lab/`](src/audio-lab/), адаптер под PR #71: [`src/audio-lab/calls-adapter.ts`](src/audio-lab/calls-adapter.ts).
 
 ---

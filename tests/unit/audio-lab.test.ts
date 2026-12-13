@@ -303,4 +303,3 @@ describe('audio-lab: 5 режимов и адаптер под PR #71 (AudioTrac
     expect((await custom.loader()).label).toBe('Тестовый DFN3');
   });
 });
-

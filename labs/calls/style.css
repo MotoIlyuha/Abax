@@ -103,7 +103,7 @@ body {
 
 .cl-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
   gap: 16px;
 }
 
@@ -265,7 +265,7 @@ body {
 
 .cl-stage {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -323,6 +323,10 @@ body {
   display: flex;
   gap: 8px;
   color: #b4bece;
+}
+
+.cl-participants-scroll {
+  overflow-x: auto;
 }
 
 .cl-participants {

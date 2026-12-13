@@ -422,7 +422,12 @@ function main(): void {
   const pBody = el('tbody');
   pBody.dataset.testid = 'participants-tbody';
   participantsTable.append(pHead, pBody);
-  stageCard.append(stageTitle, stageGrid, participantsTable);
+  const tableScroll = el('div', 'cl-participants-scroll');
+  tableScroll.tabIndex = 0;
+  tableScroll.setAttribute('role', 'region');
+  tableScroll.setAttribute('aria-label', 'Участники звонка');
+  tableScroll.appendChild(participantsTable);
+  stageCard.append(stageTitle, stageGrid, tableScroll);
 
   // Панель диагностики
   const diagCard = el('section', 'cl-card');

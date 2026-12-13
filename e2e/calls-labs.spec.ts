@@ -98,12 +98,15 @@ test.describe('Стенд звонков /labs/calls и изоляция от д
 
     try {
       const page = await ctx.newPage();
+      await page.setViewportSize({ width: 360, height: 740 });
       await page.goto(`${base}/labs/calls/`);
       await expect(page.getByTestId('flag-badge')).toContainText('Feature Flag: ON');
       await expect(page.getByTestId('connection-state')).toContainText('Idle');
 
       // Захват медиа не должен запускаться при открытии страницы
       expect(await page.evaluate(() => (window as unknown as { __gumCalls: () => number }).__gumCalls())).toBe(0);
+      await expect(page.locator('.cl-participants')).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
       // Без аккаунта в allowlist кнопка создания комнаты отключена
       await expect(page.getByTestId('create-room-btn')).toBeDisabled();
 

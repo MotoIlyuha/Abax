@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { BILLING_PERIODS, PAID_PLANS, PERIOD_DAYS, PRICES, formatRub } from './src/billing';
@@ -132,10 +132,18 @@ export default defineConfig(({ command }) => ({
       return html;
     },
   }, {
-    name: 'abax-preview-rnnoise',
+    name: 'abax-lab-assets',
     generateBundle() {
+      if (!labsBuild) return;
+      // Стенд формирует адреса примеров во время выполнения.
+      const samples = 'labs/audio/samples';
+      for (const name of readdirSync(samples)) {
+        if (!name.endsWith('.wav') && name !== 'README.md') continue;
+        const fileName = samples + '/' + name;
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(fileName) });
+      }
       const file = '.preview-models/rnnoise.wasm';
-      if (labsBuild && existsSync(file)) {
+      if (existsSync(file)) {
         this.emitFile({ type: 'asset', fileName: 'preview-models/rnnoise.wasm', source: readFileSync(file) });
       }
     },
