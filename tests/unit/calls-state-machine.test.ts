@@ -306,6 +306,19 @@ describe('CallController lifecycle и инварианты медиапоток�
     await h.controller.dispose();
   });
 
+  it('отмена закрытия вкладки сохраняет звонок, ручной выход отменяет восстановление', async () => {
+    const h = makeHarness();
+    await h.controller.join({ callId: 'call-12345678', withMicrophone: true });
+    window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    expect(h.controller.getSnapshot().state).toBe('connected');
+    h.emitTransportDisconnected({ reason: 'network', message: 'Сеть' });
+    await h.controller.leave();
+    window.dispatchEvent(new Event('online'));
+    expect(h.controller.getSnapshot().state).toBe('disconnected');
+    expect(h.getConnectCount()).toBe(1);
+    await h.controller.dispose();
+  });
+
   it('отказ камеры не мешает голосовому звонку', async () => {
     const h = makeHarness({ camFails: true });
     await h.controller.join({ callId: 'call-12345678', withMicrophone: true, withCamera: true });

@@ -83,6 +83,15 @@ export function resetNoticePreviews(): void {
   publish(previewSubs, { type: 'reset' });
 }
 
+/** Обновить карточку без повторного показа или скрыть её. */
+export function reviseNotice(id: string, patch: NoticeInput | null): void {
+  const i = list.findIndex(n => n.id === id);
+  if (i < 0) return;
+  if (patch) list[i] = { ...list[i], action: undefined, actions: undefined, ...patch, read: true };
+  else list.splice(i, 1);
+  emit({ type: 'clear', ids: [id] });
+}
+
 /** Новое уведомление; возвращает его запись (id, время, прочитано ли). */
 export function pushNotice(input: NoticeInput): Notice {
   const n: Notice = {
