@@ -102,6 +102,15 @@ describe('Серверная инфраструктура звонков и бе
         )
       ).status,
     ).toBe(403);
+    const previewAuth = { headers: { Cookie: cookie.split(';')[0] } };
+    for (const [url, body] of [
+      ['/api/calls', { projectId: 'test-board' }],
+      ['/api/projects/test-board/call/status', {}],
+    ] as const) {
+      const denied = await call(app, 'POST', url, body, previewAuth);
+      expect(denied.status).toBe(403);
+      expect(JSON.stringify(denied.body)).toContain('project-calls-disabled');
+    }
     const created = await call(app, 'POST', '/api/calls', {}, { headers: { Cookie: cookie.split(';')[0] } });
     expect(created.status).toBe(201);
     expect(new URL(created.body.joinUrl).search).toBe('');
@@ -322,6 +331,24 @@ describe('Серверная инфраструктура звонков и бе
     expect(projCall.body.call.id).toBe(created.body.call.id);
     expect(projCall.body.call.joinCode).toBeUndefined();
 
+    const statusPath = '/api/projects/' + p.id + '/call/status';
+    expect((await call(app, 'POST', statusPath, {}, { token: student.token })).status).toBe(403);
+    const status = await call(
+      app,
+      'POST',
+      statusPath,
+      { invite: 'board-invite-token-24chars' },
+      { token: student.token },
+    );
+    expect(status.body.call).toEqual({
+      id: created.body.call.id,
+      isHost: false,
+      initiator: expect.any(String),
+      count: 0,
+    });
+    expect((await call(app, 'POST', '/api/calls', { projectId: p.id }, { token: teacher.token })).body.call.id).toBe(
+      created.body.call.id,
+    );
     const studentTok = await call(
       app,
       'POST',

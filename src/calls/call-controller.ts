@@ -400,10 +400,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
 
   async function attemptReconnect(epoch: number): Promise<void> {
     if (disposed || epoch !== sessionEpoch || !lastJoinOpts) return;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      scheduleReconnect('network-offline', 'Нет соединения с сетью', epoch);
-      return;
-    }
+    // Состояние сети из браузера может устареть. Получение токена проверит наш сервис.
     try {
       const tokenRes = await api.issueToken(lastJoinOpts.callId, {
         displayName: lastJoinOpts.displayName,
@@ -500,6 +497,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   transport.setEvents({
     onStateChange(next, detail) {
       if (disposed) return;
+      networkHint = false;
       if (next === 'reconnecting') {
         if (state === 'connected') {
           state = 'reconnecting';
@@ -523,6 +521,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       if (disposed || state === 'idle' || state === 'disconnected' || state === 'disconnecting' || state === 'failed') {
         return;
       }
+      networkHint = false;
       const epoch = sessionEpoch;
       if (ev.reason === 'host-ended' || ev.reason === 'kicked' || ev.reason === 'duplicate-identity') {
         clearTimers();
@@ -559,10 +558,20 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     },
   });
 
-  const onOffline = () => {
-    if (state === 'connected') {
+  let networkHint = false;
+  const onOffline = async () => {
+    if (state !== 'connected') return;
+    const epoch = sessionEpoch;
+    try {
+      await api.getConfig();
+      return;
+    } catch {
+      /* Проверка нашего API не удалась */
+    }
+    if (state === 'connected' && epoch === sessionEpoch && !disposed && !navigator.onLine) {
+      networkHint = true;
       state = 'reconnecting';
-      disconnectReason = 'Нет соединения с интернетом';
+      disconnectReason = 'Нет связи с сервисом звонков';
       reconnectPolicy.recordExternalEvent({
         attempt: reconnectPolicy.getAttempts() + 1,
         reason: 'network-offline',
@@ -573,6 +582,20 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   };
 
   const onOnline = () => {
+    if (networkHint && state === 'reconnecting' && !reconnectTimer) {
+      const epoch = sessionEpoch;
+      void api
+        .getConfig()
+        .then(() => {
+          if (networkHint && state === 'reconnecting' && !reconnectTimer && epoch === sessionEpoch && !disposed) {
+            networkHint = false;
+            state = 'connected';
+            disconnectReason = null;
+            emit();
+          }
+        })
+        .catch(() => {});
+    }
     if (state === 'reconnecting' && reconnectTimer) {
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
@@ -586,6 +609,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     media.disposeAll();
     if (state === 'connecting' || state === 'connected' || state === 'reconnecting') {
       state = 'disconnected';
+      participants = [];
+      emit();
       void transport.disconnect().catch(() => {});
     }
   };
@@ -594,7 +619,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     window.addEventListener('offline', onOffline);
     window.addEventListener('online', onOnline);
     window.addEventListener('pagehide', onPageLeave);
-    window.addEventListener('beforeunload', onPageLeave);
+    // Отменённый выход со страницы не должен обрывать звонок.
   }
 
   return {
@@ -938,7 +963,6 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
         window.removeEventListener('offline', onOffline);
         window.removeEventListener('online', onOnline);
         window.removeEventListener('pagehide', onPageLeave);
-        window.removeEventListener('beforeunload', onPageLeave);
       }
       await transport.dispose().catch(() => {});
       permissions.dispose();

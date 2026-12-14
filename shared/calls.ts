@@ -21,6 +21,7 @@ export interface CallFeatureAccess {
 }
 
 export interface CallConfigResponse extends CallFeatureAccess {
+  projectCalls?: boolean;
   maxParticipants: number;
   tokenTtlSec: number;
   maxActivePerHost: number;

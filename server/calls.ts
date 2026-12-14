@@ -104,6 +104,7 @@ export function evaluateCallsAccess(app: AppContext, user: UserRow | null): Call
 function configResponse(app: AppContext, user: UserRow | null): CallConfigResponse {
   return {
     ...evaluateCallsAccess(app, user),
+    projectCalls: !app.opts.preview && (app.opts.callsEnabled || app.opts.callsDevMode),
     maxParticipants: app.opts.callsMaxParticipants,
     tokenTtlSec: app.opts.callsTokenTtlSec,
     maxActivePerHost: app.opts.callsMaxActivePerHost,
@@ -418,7 +419,7 @@ export function registerCallRoutes(router: Router): void {
     return { status: 201, json: result };
   });
 
-  router.get('/api/projects/:id/call', (ctx) => {
+  function projectCall(ctx: Ctx, key: unknown) {
     const app = ctx.app;
     assertGlobalCallsReady(app);
     if (app.opts.preview) throw new HttpError(403, 'project-calls-disabled');
@@ -429,17 +430,42 @@ export function registerCallRoutes(router: Router): void {
       const access = evaluateCallsAccess(app, ctx.user);
       if (!access.canCreate) throw new HttpError(403, access.reason ?? 'calls-not-allowed');
     } else {
-      const inviteKey = ctx.query.get('invite');
+      const inviteKey = typeof key === 'string' ? key : null;
       const invite = inviteKey ? findActiveInvite(app, inviteKey, project.id, ctx.user?.id ?? null) : null;
       if (!invite) throw new HttpError(403, 'call-access-denied');
     }
     const row = app.db
       .prepare("SELECT * FROM call_rooms WHERE project_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1")
       .get(project.id) as CallRoomRow | undefined;
+    return { row, isOwner };
+  }
+  router.get('/api/projects/:id/call', (ctx) => {
+    const { row, isOwner } = projectCall(ctx, ctx.query.get('invite'));
     return {
       json: {
         call: row ? roomInfo(row, isOwner) : null,
-        ...(row && isOwner ? { joinUrl: callJoinUrl(app, row.id, row.join_token) } : {}),
+        ...(row && isOwner ? { joinUrl: callJoinUrl(ctx.app, row.id, row.join_token) } : {}),
+      },
+    };
+  });
+  // Секрет приглашения не попадает в адрес запроса. Для ЧКУ достаточно публичных полей.
+  router.post('/api/projects/:id/call/status', async (ctx) => {
+    const key = ((await ctx.body()) as { invite?: unknown } | null)?.invite;
+    const { row, isOwner } = projectCall(ctx, key);
+    if (!row) return { json: { call: null } };
+    const participants = await livekitService(ctx.app)
+      .listParticipants(row.room_name)
+      .catch(() => undefined);
+    const current = projectCall(ctx, key);
+    if (current.row?.id !== row.id) return { json: { call: null } };
+    return {
+      json: {
+        call: {
+          id: row.id,
+          isHost: isOwner && ctx.user?.id === row.host_user_id,
+          initiator: getUser(ctx.app.db, row.host_user_id)?.display_name || 'Ведущий',
+          count: participants?.length,
+        },
       },
     };
   });

@@ -1,3 +1,4 @@
+import { confirmCallExit } from './board-call';
 import type { Camera, Page, Project, ProjectMeta } from './types';
 import { finishLocalPlanePlayback } from './coordinate-plane-playback';
 import { finishLocalTrigPlayback } from './trigonometric-circle-playback';
@@ -198,6 +199,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       requestUpgrade('projects');
       return null;
     }
+    if (!confirmCallExit()) return null;
     copying = true;
     try {
       finishLocalPlanePlayback();
@@ -349,6 +351,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   async function openProjectHandler(project: Project, pageId?: string): Promise<void> {
+    if (project.id !== state.project.id && !confirmCallExit()) return;
     finishLocalPlanePlayback();
     finishLocalTrigPlayback();
     await saveNow();
@@ -554,6 +557,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   async function createProjectHandler(v: ProjectFormValues): Promise<void> {
+    if (!confirmCallExit()) return;
     // пока окно было открыто, лимит мог исчерпаться (проект пришёл из облака)
     if (limitsEnforced() && !canCreateProject(userPlan(), state.projects.length)) {
       requestUpgrade('projects');

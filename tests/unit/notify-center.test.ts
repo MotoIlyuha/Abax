@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DND_KEY, NOTICE_LIMIT, clearNotices, doNotDisturb, formatUnread, markNoticeRead, markRead, noticeById, noticeText,
-  noticeTimeLabel, notices, onNotices, pushNotice, setDoNotDisturb, unreadCount, type NoticeEvent,
+  noticeTimeLabel, notices, onNotices, pushNotice, reviseNotice, setDoNotDisturb, unreadCount, type NoticeEvent,
 } from '../../src/notify-center';
 
 describe('центр уведомлений', () => {
@@ -10,6 +10,19 @@ describe('центр уведомлений', () => {
     setDoNotDisturb(false);
     localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('обновляет приглашение без повторного показа и убирает действия после завершения', () => {
+    const events: NoticeEvent[] = [];
+    const off = onNotices(ev => events.push(ev));
+    const { id } = pushNotice({ title: 'Урок', action: { label: 'Войти', run: vi.fn() } });
+    reviseNotice(id, { title: 'Звонок завершён' });
+    expect(notices()).toHaveLength(1);
+    expect(noticeById(id)?.action).toBeUndefined();
+    expect(events.filter(e => e.type === 'push')).toHaveLength(1);
+    reviseNotice(id, null);
+    expect(notices()).toHaveLength(0);
+    off();
   });
 
   it('новое уведомление: значения по умолчанию, свой id и время', () => {
