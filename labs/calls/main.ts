@@ -26,6 +26,8 @@ function stateLabel(state: CallLifecycleState): string {
   switch (state) {
     case 'idle':
       return 'Ожидание (Idle)';
+    case 'waiting':
+      return 'Ожидание допуска (Waiting)';
     case 'connecting':
       return 'Подключение (Connecting)';
     case 'connected':
@@ -43,7 +45,8 @@ function stateLabel(state: CallLifecycleState): string {
 
 function stateTone(state: CallLifecycleState): 'ok' | 'warn' | 'danger' | 'neutral' {
   if (state === 'connected') return 'ok';
-  if (state === 'connecting' || state === 'reconnecting' || state === 'disconnecting') return 'warn';
+  if (state === 'connecting' || state === 'waiting' || state === 'reconnecting' || state === 'disconnecting')
+    return 'warn';
   if (state === 'failed') return 'danger';
   return 'neutral';
 }

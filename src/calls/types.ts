@@ -1,27 +1,41 @@
 import type {
   CallAccessDenialReason,
+  CallAdmissionDecision,
+  CallAdmissionMode,
+  CallAdmissionRequestResponse,
+  CallAdmissionStatus,
   CallConfigResponse,
   CallCreateResponse,
   CallFeatureAccess,
   CallKind,
   CallLifecycleState,
   CallParticipantRole,
+  CallRaisedHand,
   CallRoomInfo,
+  CallRoomStateResponse,
   CallStatus,
   CallTokenResponse,
+  CallWaitingRequest,
 } from '../../shared/calls';
 
 export type {
   CallAccessDenialReason,
+  CallAdmissionDecision,
+  CallAdmissionMode,
+  CallAdmissionRequestResponse,
+  CallAdmissionStatus,
   CallConfigResponse,
   CallCreateResponse,
   CallFeatureAccess,
   CallKind,
   CallLifecycleState,
   CallParticipantRole,
+  CallRaisedHand,
   CallRoomInfo,
+  CallRoomStateResponse,
   CallStatus,
   CallTokenResponse,
+  CallWaitingRequest,
 };
 
 export type CallPermissionState = 'prompt' | 'granted' | 'denied' | 'unsupported';
@@ -69,6 +83,10 @@ export type CallErrorCode =
   | 'call-not-found'
   | 'call-ended'
   | 'call-access-denied'
+  | 'call-entry-locked'
+  | 'call-admission-required'
+  | 'call-admission-rejected'
+  | 'call-participant-required'
   | 'call-full'
   | 'rate-limited'
   | 'permission-denied'
@@ -105,6 +123,7 @@ export interface CallParticipantView {
   connectionQuality: CallConnectionQuality;
   videoTrack: MediaStreamTrack | null;
   audioTrack: MediaStreamTrack | null;
+  raisedHandAt?: number | null;
 }
 
 export interface CallReconnectEvent {
@@ -158,6 +177,12 @@ export interface CallSnapshot {
   call: CallRoomInfo | null;
   localIdentity: string | null;
   role: CallParticipantRole | null;
+  admissionMode: CallAdmissionMode;
+  entryLocked: boolean;
+  admissionStatus: CallAdmissionStatus;
+  waitingRequests: CallWaitingRequest[];
+  raisedHands: CallRaisedHand[];
+  handRaised: boolean;
   micEnabled: boolean;
   cameraEnabled: boolean;
   localAudioLevel: number;

@@ -3,21 +3,30 @@ import {
   CALL_TOKEN_TTL_SEC,
   clampMaxParticipants,
   clampTokenTtlSec,
+  isValidCallAdmissionDecision,
+  isValidCallAdmissionMode,
   isValidCallId,
+  isValidCallIdentity,
   isValidJoinToken,
   sanitizeCallDisplayName,
   sanitizeCallTitle,
+  type CallAdmissionMode,
+  type CallAdmissionRequestResponse,
+  type CallAdmissionStatus,
   type CallConfigResponse,
   type CallCreateResponse,
   type CallFeatureAccess,
   type CallKind,
   type CallParticipantRole,
+  type CallRaisedHand,
   type CallRoomInfo,
+  type CallRoomStateResponse,
   type CallTokenResponse,
+  type CallWaitingRequest,
 } from '../shared/calls';
 import { requireUser } from './auth';
 import type { AppContext } from './context';
-import type { CallFeatureAccessRow, CallRoomRow, Db, UserRow } from './db';
+import type { CallFeatureAccessRow, CallJoinRequestRow, CallRaisedHandRow, CallRoomRow, Db, UserRow } from './db';
 import { findActiveInvite } from './invites';
 import { createLiveKitService, signLiveKitToken, type LiveKitService } from './livekit';
 import { getActiveProject } from './projects';
@@ -116,6 +125,10 @@ function callJoinUrl(app: AppContext, callId: string, joinToken: string): string
   return `${base}/labs/calls/#call=${encodeURIComponent(callId)}&join=${encodeURIComponent(joinToken)}`;
 }
 
+function roomAdmissionMode(row: CallRoomRow): CallAdmissionMode {
+  return row.admission_mode === 'manual' ? 'manual' : 'auto';
+}
+
 function roomInfo(row: CallRoomRow, isHost: boolean): CallRoomInfo {
   return {
     id: row.id,
@@ -126,6 +139,8 @@ function roomInfo(row: CallRoomRow, isHost: boolean): CallRoomInfo {
     status: row.status === 'ended' ? 'ended' : 'active',
     maxParticipants: row.max_participants,
     isHost,
+    admissionMode: roomAdmissionMode(row),
+    entryLocked: Boolean(row.entry_locked),
     createdAt: row.created_at,
     endedAt: row.ended_at,
     ...(isHost && row.status === 'active' ? { joinCode: row.join_token } : {}),
@@ -233,6 +248,121 @@ function markEnded(app: AppContext, row: CallRoomRow): void {
   app.db
     .prepare("UPDATE call_rooms SET status = 'ended', ended_at = ?, updated_at = ? WHERE id = ? AND status != 'ended'")
     .run(now, now, row.id);
+  app.db.prepare('DELETE FROM call_raised_hands WHERE call_id = ?').run(row.id);
+  app.db.prepare('DELETE FROM call_join_requests WHERE call_id = ?').run(row.id);
+}
+
+function reconcileRaisedHands(db: Db, callId: string, participants: ReadonlyArray<{ identity: string }>): void {
+  const rows = db.prepare('SELECT identity FROM call_raised_hands WHERE call_id = ?').all(callId) as Array<{
+    identity: string;
+  }>;
+  if (rows.length === 0) return;
+  const active = new Set(participants.map((p) => p.identity));
+  const remove = db.prepare('DELETE FROM call_raised_hands WHERE call_id = ? AND identity = ?');
+  for (const r of rows) {
+    if (!active.has(r.identity)) remove.run(callId, r.identity);
+  }
+}
+
+function listRaisedHands(db: Db, callId: string): CallRaisedHand[] {
+  const rows = db
+    .prepare(
+      'SELECT identity, display_name, raised_at FROM call_raised_hands WHERE call_id = ? ORDER BY raised_at ASC, identity ASC',
+    )
+    .all(callId) as Array<Pick<CallRaisedHandRow, 'identity' | 'display_name' | 'raised_at'>>;
+  return rows.map((r) => ({ identity: r.identity, displayName: r.display_name, raisedAt: r.raised_at }));
+}
+
+function listWaitingRequests(db: Db, callId: string): CallWaitingRequest[] {
+  const rows = db
+    .prepare(
+      "SELECT identity, display_name, created_at FROM call_join_requests WHERE call_id = ? AND status = 'pending' ORDER BY created_at ASC, identity ASC",
+    )
+    .all(callId) as Array<Pick<CallJoinRequestRow, 'identity' | 'display_name' | 'created_at'>>;
+  return rows.map((r) => ({ identity: r.identity, displayName: r.display_name, requestedAt: r.created_at }));
+}
+
+function getJoinRequest(db: Db, callId: string, identity: string): CallJoinRequestRow | null {
+  return (
+    (db.prepare('SELECT * FROM call_join_requests WHERE call_id = ? AND identity = ?').get(callId, identity) as
+      CallJoinRequestRow | undefined) ?? null
+  );
+}
+
+function computeAdmissionStatus(
+  db: Db,
+  row: CallRoomRow,
+  isHost: boolean,
+  identity: string | null,
+  alreadyInRoom: boolean,
+): CallAdmissionStatus {
+  if (isHost || alreadyInRoom) return 'approved';
+  if (row.entry_locked) return 'locked';
+  if (roomAdmissionMode(row) !== 'manual') return 'approved';
+  if (!identity) return 'none';
+  const req = getJoinRequest(db, row.id, identity);
+  if (!req) return 'none';
+  if (req.status === 'approved' || req.status === 'rejected' || req.status === 'pending') return req.status;
+  return 'none';
+}
+
+function resolveCallerIdentity(
+  app: AppContext,
+  row: CallRoomRow,
+  user: UserRow | null,
+  body: Record<string, unknown>,
+  allowMintGuest: boolean,
+): { identity: string; displayName: string; guestResumeToken?: string } | null {
+  if (user) {
+    return {
+      identity: `u:${user.id}`,
+      displayName: sanitizeCallDisplayName(body.displayName, user.display_name || 'Участник'),
+    };
+  }
+  const resumed = verifyGuestResumeToken(app.opts.jwtSecret, row.id, body.guestResumeToken);
+  const identity = resumed ?? (allowMintGuest ? `g:${randomBytes(8).toString('hex')}` : null);
+  if (!identity) return null;
+  return {
+    identity,
+    displayName: sanitizeCallDisplayName(body.displayName, 'Гость'),
+    guestResumeToken: signGuestResumeToken(app.opts.jwtSecret, row.id, identity),
+  };
+}
+
+function parseJsonObjectBody(rawBody: unknown): Record<string, unknown> {
+  if (rawBody !== undefined && (typeof rawBody !== 'object' || rawBody === null || Array.isArray(rawBody))) {
+    throw new HttpError(400, 'bad-request');
+  }
+  return (rawBody ?? {}) as Record<string, unknown>;
+}
+
+function assertCallHost(ctx: Ctx): { user: UserRow; row: CallRoomRow } {
+  const app = ctx.app;
+  assertGlobalCallsReady(app);
+  const user = requireUser(ctx);
+  if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
+  const row = getCallRow(app.db, ctx.params.id);
+  if (!row) throw new HttpError(404, 'call-not-found');
+  if (row.host_user_id !== user.id) throw new HttpError(403, 'call-host-only');
+  const access = evaluateCallsAccess(app, user);
+  if (!access.canCreate) throw new HttpError(403, access.reason ?? 'calls-not-allowed');
+  assertRoomActive(app, row);
+  return { user, row };
+}
+
+function buildRoomStateResponse(
+  db: Db,
+  row: CallRoomRow,
+  isHost: boolean,
+  identity: string | null,
+  alreadyInRoom: boolean,
+): CallRoomStateResponse {
+  return {
+    call: roomInfo(row, isHost),
+    admissionStatus: computeAdmissionStatus(db, row, isHost, identity, alreadyInRoom),
+    raisedHands: listRaisedHands(db, row.id),
+    ...(isHost ? { waitingRequests: listWaitingRequests(db, row.id) } : {}),
+  };
 }
 
 async function closeMediaRoom(app: AppContext, row: CallRoomRow): Promise<void> {
@@ -277,9 +407,14 @@ export function startCallMaintenance(app: AppContext): () => Promise<void> {
           if (row.status === 'ended' || roomAccessExpired(app, row)) {
             markEnded(app, row);
             await closeMediaRoom(app, row);
-          } else if (!(await livekitService(app).listParticipants(row.room_name))) {
-            markEnded(app, row);
-            app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+          } else {
+            const participants = await livekitService(app).listParticipants(row.room_name);
+            if (!participants) {
+              markEnded(app, row);
+              app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+            } else {
+              reconcileRaisedHands(app.db, row.id, participants);
+            }
           }
         } catch {
           app.log('Не удалось сверить состояние звонка с медиасервером');
@@ -298,6 +433,16 @@ export function startCallMaintenance(app: AppContext): () => Promise<void> {
         "UPDATE call_rooms SET status = 'ended', ended_at = ?, updated_at = ? WHERE project_id = ? AND status IN ('active', 'creating')",
       )
       .run(now, now, projectId);
+    app.db
+      .prepare(
+        "DELETE FROM call_raised_hands WHERE call_id IN (SELECT id FROM call_rooms WHERE project_id = ? AND status = 'ended')",
+      )
+      .run(projectId);
+    app.db
+      .prepare(
+        "DELETE FROM call_join_requests WHERE call_id IN (SELECT id FROM call_rooms WHERE project_id = ? AND status = 'ended')",
+      )
+      .run(projectId);
     reconcile();
   });
   reconcile();
@@ -503,28 +648,14 @@ export function registerCallRoutes(router: Router): void {
     if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
     const row = getCallRow(app.db, ctx.params.id);
     if (!row) throw new HttpError(404, 'call-not-found');
-    const rawBody = (await ctx.body()) as Record<string, unknown> | undefined;
-    if (rawBody !== undefined && (typeof rawBody !== 'object' || rawBody === null || Array.isArray(rawBody))) {
-      throw new HttpError(400, 'bad-request');
-    }
-    const body = rawBody ?? {};
+    const body = parseJsonObjectBody(await ctx.body());
     const rateKey = `call-token:${ctx.user ? ctx.user.id : ctx.ip}`;
     if (!app.rateLimit(rateKey, 60, 10 * 60_000)) throw new HttpError(429, 'rate-limited');
     const auth = authorizeRoomAccess(app, row, ctx.user, body);
     assertRoomActive(app, row);
 
-    let identity: string;
-    let displayName: string;
-    let guestResumeToken: string | undefined;
-    if (ctx.user) {
-      identity = `u:${ctx.user.id}`;
-      displayName = sanitizeCallDisplayName(body.displayName, ctx.user.display_name || 'Участник');
-    } else {
-      const resumed = verifyGuestResumeToken(app.opts.jwtSecret, row.id, body.guestResumeToken);
-      identity = resumed ?? `g:${randomBytes(8).toString('hex')}`;
-      guestResumeToken = signGuestResumeToken(app.opts.jwtSecret, row.id, identity);
-      displayName = sanitizeCallDisplayName(body.displayName, 'Гость');
-    }
+    const resolved = resolveCallerIdentity(app, row, ctx.user, body, true)!;
+    const { identity, displayName, guestResumeToken } = resolved;
 
     const lk = livekitService(app);
     const participants = await lk.listParticipants(row.room_name);
@@ -538,7 +669,15 @@ export function registerCallRoutes(router: Router): void {
       throw new HttpError(410, 'call-ended');
     }
     const alreadyInRoom = participants.some((p) => p.identity === identity);
-    if (!alreadyInRoom && participants.length >= row.max_participants) {
+    if (!auth.isHost && !alreadyInRoom) {
+      if (current.entry_locked) throw new HttpError(403, 'call-entry-locked');
+      if (roomAdmissionMode(current) === 'manual') {
+        const req = getJoinRequest(app.db, current.id, identity);
+        if (req?.status === 'rejected') throw new HttpError(403, 'call-admission-rejected');
+        if (req?.status !== 'approved') throw new HttpError(403, 'call-admission-required');
+      }
+    }
+    if (!alreadyInRoom && participants.length >= current.max_participants) {
       throw new HttpError(409, 'call-full');
     }
 
@@ -577,6 +716,270 @@ export function registerCallRoutes(router: Router): void {
       ...(guestResumeToken ? { guestResumeToken } : {}),
     };
     return { json: response };
+  });
+
+  router.post('/api/calls/:id/state', async (ctx) => {
+    const app = ctx.app;
+    assertGlobalCallsReady(app);
+    if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
+    const row = getCallRow(app.db, ctx.params.id);
+    if (!row) throw new HttpError(404, 'call-not-found');
+    const body = parseJsonObjectBody(await ctx.body());
+    const auth = authorizeRoomAccess(app, row, ctx.user, body);
+    assertRoomActive(app, row);
+
+    const resolved = resolveCallerIdentity(app, row, ctx.user, body, false);
+    const participants = await livekitService(app).listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    authorizeRoomAccess(app, current, ctx.user, body);
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+    reconcileRaisedHands(app.db, current.id, participants);
+    const alreadyInRoom = Boolean(resolved && participants.some((p) => p.identity === resolved.identity));
+    return {
+      json: buildRoomStateResponse(app.db, current, auth.isHost, resolved?.identity ?? null, alreadyInRoom),
+    };
+  });
+
+  router.post('/api/calls/:id/settings', async (ctx) => {
+    const app = ctx.app;
+    const { row } = assertCallHost(ctx);
+    const body = parseJsonObjectBody(await ctx.body());
+    if (body.admissionMode === undefined && body.entryLocked === undefined) {
+      throw new HttpError(400, 'bad-request');
+    }
+    let nextMode = roomAdmissionMode(row);
+    if (body.admissionMode !== undefined) {
+      if (!isValidCallAdmissionMode(body.admissionMode)) throw new HttpError(400, 'bad-admission-mode');
+      nextMode = body.admissionMode;
+    }
+    let nextLocked = Boolean(row.entry_locked);
+    if (body.entryLocked !== undefined) {
+      if (typeof body.entryLocked !== 'boolean') throw new HttpError(400, 'bad-entry-locked');
+      nextLocked = body.entryLocked;
+    }
+
+    const now = app.now();
+    app.db
+      .prepare('UPDATE call_rooms SET admission_mode = ?, entry_locked = ?, updated_at = ? WHERE id = ?')
+      .run(nextMode, nextLocked ? 1 : 0, now, row.id);
+    if (nextLocked || nextMode === 'auto') {
+      app.db.prepare("DELETE FROM call_join_requests WHERE call_id = ? AND status = 'pending'").run(row.id);
+    }
+
+    const participants = await livekitService(app).listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+    reconcileRaisedHands(app.db, current.id, participants);
+    const hostIdentity = `u:${ctx.user!.id}`;
+    const alreadyInRoom = participants.some((p) => p.identity === hostIdentity);
+    return {
+      json: buildRoomStateResponse(app.db, current, true, hostIdentity, alreadyInRoom),
+    };
+  });
+
+  router.post('/api/calls/:id/admission/request', async (ctx) => {
+    const app = ctx.app;
+    assertGlobalCallsReady(app);
+    if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
+    const row = getCallRow(app.db, ctx.params.id);
+    if (!row) throw new HttpError(404, 'call-not-found');
+    const body = parseJsonObjectBody(await ctx.body());
+    const rateKey = `call-admission:${ctx.user ? ctx.user.id : ctx.ip}`;
+    if (!app.rateLimit(rateKey, 60, 10 * 60_000)) throw new HttpError(429, 'rate-limited');
+    const auth = authorizeRoomAccess(app, row, ctx.user, body);
+    assertRoomActive(app, row);
+
+    const resolved = resolveCallerIdentity(app, row, ctx.user, body, true)!;
+    const participants = await livekitService(app).listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    authorizeRoomAccess(app, current, ctx.user, body);
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+
+    const alreadyInRoom = participants.some((p) => p.identity === resolved.identity);
+    if (!auth.isHost && !alreadyInRoom) {
+      if (current.entry_locked) throw new HttpError(403, 'call-entry-locked');
+      if (roomAdmissionMode(current) === 'manual') {
+        const existing = getJoinRequest(app.db, current.id, resolved.identity);
+        if (existing?.status === 'approved') {
+          const ok: CallAdmissionRequestResponse = {
+            status: 'approved',
+            callId: current.id,
+            identity: resolved.identity,
+            displayName: resolved.displayName,
+            role: auth.role,
+            ...(resolved.guestResumeToken ? { guestResumeToken: resolved.guestResumeToken } : {}),
+          };
+          return { json: ok };
+        }
+        const now = app.now();
+        app.db
+          .prepare(
+            `INSERT INTO call_join_requests (call_id, identity, display_name, status, created_at, updated_at)
+             VALUES (?, ?, ?, 'pending', ?, ?)
+             ON CONFLICT(call_id, identity) DO UPDATE SET
+               display_name = excluded.display_name,
+               status = 'pending',
+               created_at = CASE WHEN call_join_requests.status = 'pending' THEN call_join_requests.created_at ELSE excluded.created_at END,
+               updated_at = excluded.updated_at`,
+          )
+          .run(current.id, resolved.identity, resolved.displayName, now, now);
+        const pending: CallAdmissionRequestResponse = {
+          status: 'pending',
+          callId: current.id,
+          identity: resolved.identity,
+          displayName: resolved.displayName,
+          role: auth.role,
+          ...(resolved.guestResumeToken ? { guestResumeToken: resolved.guestResumeToken } : {}),
+        };
+        return { json: pending };
+      }
+    }
+
+    const approved: CallAdmissionRequestResponse = {
+      status: 'approved',
+      callId: current.id,
+      identity: resolved.identity,
+      displayName: resolved.displayName,
+      role: auth.role,
+      ...(resolved.guestResumeToken ? { guestResumeToken: resolved.guestResumeToken } : {}),
+    };
+    return { json: approved };
+  });
+
+  router.post('/api/calls/:id/admission/cancel', async (ctx) => {
+    const app = ctx.app;
+    assertGlobalCallsReady(app);
+    if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
+    const row = getCallRow(app.db, ctx.params.id);
+    if (!row) throw new HttpError(404, 'call-not-found');
+    const body = parseJsonObjectBody(await ctx.body());
+    authorizeRoomAccess(app, row, ctx.user, body);
+    const resolved = resolveCallerIdentity(app, row, ctx.user, body, false);
+    if (resolved) {
+      app.db
+        .prepare("DELETE FROM call_join_requests WHERE call_id = ? AND identity = ? AND status = 'pending'")
+        .run(row.id, resolved.identity);
+    }
+    return { json: { ok: true } };
+  });
+
+  router.post('/api/calls/:id/admission/decision', async (ctx) => {
+    const app = ctx.app;
+    const { row } = assertCallHost(ctx);
+    const body = parseJsonObjectBody(await ctx.body());
+    if (!isValidCallIdentity(body.identity)) throw new HttpError(400, 'bad-identity');
+    if (!isValidCallAdmissionDecision(body.decision)) throw new HttpError(400, 'bad-decision');
+    if (body.decision === 'approve' && row.entry_locked) {
+      throw new HttpError(409, 'call-entry-locked');
+    }
+    const existing = getJoinRequest(app.db, row.id, body.identity);
+    if (!existing) throw new HttpError(404, 'request-not-found');
+    const nextStatus = body.decision === 'approve' ? 'approved' : 'rejected';
+    app.db
+      .prepare('UPDATE call_join_requests SET status = ?, updated_at = ? WHERE call_id = ? AND identity = ?')
+      .run(nextStatus, app.now(), row.id, body.identity);
+
+    const participants = await livekitService(app).listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+    reconcileRaisedHands(app.db, current.id, participants);
+    const hostIdentity = `u:${ctx.user!.id}`;
+    const alreadyInRoom = participants.some((p) => p.identity === hostIdentity);
+    return {
+      json: buildRoomStateResponse(app.db, current, true, hostIdentity, alreadyInRoom),
+    };
+  });
+
+  router.post('/api/calls/:id/hand', async (ctx) => {
+    const app = ctx.app;
+    assertGlobalCallsReady(app);
+    if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
+    const row = getCallRow(app.db, ctx.params.id);
+    if (!row) throw new HttpError(404, 'call-not-found');
+    const body = parseJsonObjectBody(await ctx.body());
+    if (typeof body.raised !== 'boolean') throw new HttpError(400, 'bad-request');
+    const auth = authorizeRoomAccess(app, row, ctx.user, body);
+    assertRoomActive(app, row);
+
+    const resolved = resolveCallerIdentity(app, row, ctx.user, body, false);
+    if (!resolved) throw new HttpError(403, 'call-participant-required');
+
+    const participants = await livekitService(app).listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    authorizeRoomAccess(app, current, ctx.user, body);
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+    reconcileRaisedHands(app.db, current.id, participants);
+
+    const activeParticipant = participants.find((p) => p.identity === resolved.identity);
+    if (body.raised) {
+      if (!activeParticipant) throw new HttpError(403, 'call-participant-required');
+      const handName = sanitizeCallDisplayName(activeParticipant.name, resolved.displayName);
+      app.db
+        .prepare(
+          `INSERT INTO call_raised_hands (call_id, identity, display_name, raised_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(call_id, identity) DO UPDATE SET display_name = excluded.display_name`,
+        )
+        .run(current.id, resolved.identity, handName, app.now());
+    } else {
+      app.db
+        .prepare('DELETE FROM call_raised_hands WHERE call_id = ? AND identity = ?')
+        .run(current.id, resolved.identity);
+    }
+
+    return {
+      json: buildRoomStateResponse(app.db, current, auth.isHost, resolved.identity, Boolean(activeParticipant)),
+    };
+  });
+
+  router.post('/api/calls/:id/leave', async (ctx) => {
+    const app = ctx.app;
+    assertGlobalCallsReady(app);
+    if (!isValidCallId(ctx.params.id)) throw new HttpError(404, 'call-not-found');
+    const row = getCallRow(app.db, ctx.params.id);
+    if (!row) throw new HttpError(404, 'call-not-found');
+    const body = parseJsonObjectBody(await ctx.body());
+    const auth = authorizeRoomAccess(app, row, ctx.user, body);
+    const resolved = resolveCallerIdentity(app, row, ctx.user, body, false);
+    if (resolved) {
+      app.db.prepare('DELETE FROM call_raised_hands WHERE call_id = ? AND identity = ?').run(row.id, resolved.identity);
+      if (!auth.isHost) {
+        app.db
+          .prepare('DELETE FROM call_join_requests WHERE call_id = ? AND identity = ?')
+          .run(row.id, resolved.identity);
+      }
+    }
+    return { json: { ok: true } };
   });
 
   const endHandler = async (ctx: Ctx) => {

@@ -46,6 +46,22 @@ const CODE_MESSAGES: Record<CallErrorCode, { message: string; recoverable: boole
     message: 'Нет доступа к этому звонку. Проверьте ссылку или код комнаты.',
     recoverable: false,
   },
+  'call-entry-locked': {
+    message: 'Вход в звонок закрыт ведущим.',
+    recoverable: false,
+  },
+  'call-admission-required': {
+    message: 'Для входа требуется подтверждение ведущего.',
+    recoverable: false,
+  },
+  'call-admission-rejected': {
+    message: 'Ведущий отклонил запрос на вход в звонок.',
+    recoverable: false,
+  },
+  'call-participant-required': {
+    message: 'Действие доступно только подключённым участникам звонка.',
+    recoverable: false,
+  },
   'call-full': {
     message: 'Достигнут лимит участников в комнате.',
     recoverable: false,
@@ -124,6 +140,10 @@ const API_CODE_MAP: Record<string, CallErrorCode> = {
   'call-ended': 'call-ended',
   'call-access-denied': 'call-access-denied',
   'call-host-only': 'call-access-denied',
+  'call-entry-locked': 'call-entry-locked',
+  'call-admission-required': 'call-admission-required',
+  'call-admission-rejected': 'call-admission-rejected',
+  'call-participant-required': 'call-participant-required',
   'call-full': 'call-full',
   'rate-limited': 'rate-limited',
   'too-many-active-calls': 'rate-limited',

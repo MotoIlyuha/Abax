@@ -2,8 +2,14 @@
 
 export type CallStatus = 'active' | 'ended';
 
+export type CallAdmissionMode = 'auto' | 'manual';
+
+export type CallAdmissionStatus = 'none' | 'pending' | 'approved' | 'rejected' | 'locked';
+
+export type CallAdmissionDecision = 'approve' | 'reject';
+
 export type CallLifecycleState =
-  'idle' | 'connecting' | 'connected' | 'reconnecting' | 'disconnecting' | 'disconnected' | 'failed';
+  'idle' | 'waiting' | 'connecting' | 'connected' | 'reconnecting' | 'disconnecting' | 'disconnected' | 'failed';
 
 export type CallKind = 'lab' | 'project';
 
@@ -36,10 +42,41 @@ export interface CallRoomInfo {
   status: CallStatus;
   maxParticipants: number;
   isHost: boolean;
+  admissionMode: CallAdmissionMode;
+  entryLocked: boolean;
   createdAt: number;
   endedAt: number | null;
   /** Секретный код подключения к комнате; отдаётся сервером только хосту. */
   joinCode?: string;
+}
+
+export interface CallWaitingRequest {
+  identity: string;
+  displayName: string;
+  requestedAt: number;
+}
+
+export interface CallRaisedHand {
+  identity: string;
+  displayName: string;
+  raisedAt: number;
+}
+
+export interface CallRoomStateResponse {
+  call: CallRoomInfo;
+  admissionStatus: CallAdmissionStatus;
+  raisedHands: CallRaisedHand[];
+  /** Список ожидающих допуска; отдаётся сервером только ведущему. */
+  waitingRequests?: CallWaitingRequest[];
+}
+
+export interface CallAdmissionRequestResponse {
+  status: 'pending' | 'approved';
+  callId: string;
+  identity: string;
+  displayName: string;
+  role: CallParticipantRole;
+  guestResumeToken?: string;
 }
 
 export interface CallCreateResponse {
@@ -76,6 +113,7 @@ export const CALL_JOIN_TOKEN_LEN = 24;
 
 const CALL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 const JOIN_TOKEN_RE = /^[A-Za-z0-9_-]{16,64}$/;
+const CALL_IDENTITY_RE = /^(?:u:[A-Za-z0-9_-]{1,64}|g:[0-9a-f]{16})$/;
 
 function stripControlChars(input: string): string {
   let out = '';
@@ -103,6 +141,18 @@ export function isValidCallId(raw: unknown): raw is string {
 
 export function isValidJoinToken(raw: unknown): raw is string {
   return typeof raw === 'string' && JOIN_TOKEN_RE.test(raw);
+}
+
+export function isValidCallAdmissionMode(raw: unknown): raw is CallAdmissionMode {
+  return raw === 'auto' || raw === 'manual';
+}
+
+export function isValidCallAdmissionDecision(raw: unknown): raw is CallAdmissionDecision {
+  return raw === 'approve' || raw === 'reject';
+}
+
+export function isValidCallIdentity(raw: unknown): raw is string {
+  return typeof raw === 'string' && CALL_IDENTITY_RE.test(raw);
 }
 
 export function clampMaxParticipants(raw: unknown, fallback = CALL_DEFAULT_MAX_PARTICIPANTS): number {

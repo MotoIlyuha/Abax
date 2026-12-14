@@ -1,5 +1,20 @@
 import { ApiError, createApiClient, getApi, type ApiClient } from '../api-client';
-import type { CallConfigResponse, CallCreateResponse, CallRoomInfo, CallTokenResponse } from './types';
+import type {
+  CallAdmissionDecision,
+  CallAdmissionMode,
+  CallAdmissionRequestResponse,
+  CallConfigResponse,
+  CallCreateResponse,
+  CallRoomInfo,
+  CallRoomStateResponse,
+  CallTokenResponse,
+} from './types';
+
+export interface CallAuthCreds {
+  joinToken?: string;
+  invite?: string;
+  guestResumeToken?: string;
+}
 
 export interface CallsApiClient {
   getConfig(): Promise<CallConfigResponse>;
@@ -10,6 +25,22 @@ export interface CallsApiClient {
     callId: string,
     opts?: { displayName?: string; joinToken?: string; invite?: string; guestResumeToken?: string },
   ): Promise<CallTokenResponse>;
+  getCallState?(callId: string, creds?: CallAuthCreds): Promise<CallRoomStateResponse>;
+  requestAdmission?(
+    callId: string,
+    opts?: { displayName?: string; joinToken?: string; invite?: string; guestResumeToken?: string },
+  ): Promise<CallAdmissionRequestResponse>;
+  cancelAdmission?(callId: string, creds?: CallAuthCreds): Promise<{ ok: boolean }>;
+  updateCallSettings?(
+    callId: string,
+    settings: { admissionMode?: CallAdmissionMode; entryLocked?: boolean },
+  ): Promise<CallRoomStateResponse>;
+  decideAdmission?(callId: string, identity: string, decision: CallAdmissionDecision): Promise<CallRoomStateResponse>;
+  setHandRaised?(
+    callId: string,
+    opts: { raised: boolean; displayName?: string; joinToken?: string; invite?: string; guestResumeToken?: string },
+  ): Promise<CallRoomStateResponse>;
+  leaveCall?(callId: string, creds?: CallAuthCreds): Promise<{ ok: boolean }>;
   endCall(callId: string): Promise<{ ok: boolean; call: CallRoomInfo }>;
 }
 
@@ -46,6 +77,58 @@ export function createCallsApiClient(opts: { api?: ApiClient | null; apiBaseUrl?
 
     issueToken(callId, body = {}) {
       return api().request<CallTokenResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/token`, body, {
+        optionalAuth: true,
+      });
+    },
+
+    getCallState(callId, creds = {}) {
+      return api().request<CallRoomStateResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/state`, creds, {
+        optionalAuth: true,
+      });
+    },
+
+    requestAdmission(callId, body = {}) {
+      return api().request<CallAdmissionRequestResponse>(
+        'POST',
+        `/api/calls/${encodeURIComponent(callId)}/admission/request`,
+        body,
+        { optionalAuth: true },
+      );
+    },
+
+    cancelAdmission(callId, creds = {}) {
+      return api().request<{ ok: boolean }>(
+        'POST',
+        `/api/calls/${encodeURIComponent(callId)}/admission/cancel`,
+        creds,
+        { optionalAuth: true },
+      );
+    },
+
+    updateCallSettings(callId, settings) {
+      return api().request<CallRoomStateResponse>(
+        'POST',
+        `/api/calls/${encodeURIComponent(callId)}/settings`,
+        settings,
+      );
+    },
+
+    decideAdmission(callId, identity, decision) {
+      return api().request<CallRoomStateResponse>(
+        'POST',
+        `/api/calls/${encodeURIComponent(callId)}/admission/decision`,
+        { identity, decision },
+      );
+    },
+
+    setHandRaised(callId, body) {
+      return api().request<CallRoomStateResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/hand`, body, {
+        optionalAuth: true,
+      });
+    },
+
+    leaveCall(callId, creds = {}) {
+      return api().request<{ ok: boolean }>('POST', `/api/calls/${encodeURIComponent(callId)}/leave`, creds, {
         optionalAuth: true,
       });
     },

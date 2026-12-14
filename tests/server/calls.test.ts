@@ -446,4 +446,402 @@ describe('Серверная инфраструктура звонков и бе
 
     rmSync(dir, { recursive: true, force: true });
   });
+
+  it('управляет ручным допуском, закрытием входа и проверяет права ведущего на сервере', async () => {
+    const lk = fakeLiveKitFetch();
+    const app = await makeApp({
+      callsEnabled: true,
+      callsDevMode: true,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: lk.fetch,
+    });
+
+    const host = await anon(app);
+    const connectedUser = await anon(app);
+    const waitingUser = await anon(app);
+    const rejectedUser = await anon(app);
+
+    const created = await call(app, 'POST', '/api/calls', { title: 'Урок геометрии' }, { token: host.token });
+    expect(created.status).toBe(201);
+    const { id, roomName, joinCode, admissionMode, entryLocked } = created.body.call;
+    expect(admissionMode).toBe('auto');
+    expect(entryLocked).toBe(false);
+
+    // Уже подключённый участник входит в автоматическом режиме
+    const tok1 = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/token`,
+      { joinToken: joinCode, displayName: 'Анна' },
+      { token: connectedUser.token },
+    );
+    expect(tok1.status).toBe(200);
+    lk.rooms
+      .get(roomName)!
+      .participants.push(
+        { identity: `u:${host.id}`, name: 'Ведущий' },
+        { identity: `u:${connectedUser.id}`, name: 'Анна' },
+      );
+
+    // Неведущий и гость не могут менять настройки допуска или принимать решения
+    expect((await call(app, 'POST', `/api/calls/${id}/settings`, { admissionMode: 'manual' })).status).toBe(401);
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/settings`,
+          { admissionMode: 'manual', joinToken: joinCode },
+          { token: connectedUser.token },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/settings`,
+          { entryLocked: true, joinToken: joinCode },
+          { token: connectedUser.token },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/admission/decision`,
+          { identity: `u:${waitingUser.id}`, decision: 'approve' },
+          { token: connectedUser.token },
+        )
+      ).status,
+    ).toBe(403);
+
+    // Ведущий включает ручной допуск
+    const manualRes = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/settings`,
+      { admissionMode: 'manual' },
+      { token: host.token },
+    );
+    expect(manualRes.status).toBe(200);
+    expect(manualRes.body.call.admissionMode).toBe('manual');
+    expect(manualRes.body.call.entryLocked).toBe(false);
+
+    // Повторное чтение инфо и состояния возвращает сохранённый режим
+    const hostInfo = await call(app, 'POST', `/api/calls/${id}/info`, {}, { token: host.token });
+    expect(hostInfo.body.call.admissionMode).toBe('manual');
+
+    // Новый участник без допуска НЕ получает токен медиакомнаты
+    const deniedTok = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/token`,
+      { joinToken: joinCode, displayName: 'Борис' },
+      { token: waitingUser.token },
+    );
+    expect(deniedTok.status).toBe(403);
+    expect(deniedTok.body.error).toBe('call-admission-required');
+    expect(deniedTok.body.token).toBeUndefined();
+
+    // Двое участников отправляют запрос на вход (один авторизованный, один гость)
+    app.clock.t += 100;
+    const req1 = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/admission/request`,
+      { joinToken: joinCode, displayName: 'Борис' },
+      { token: waitingUser.token },
+    );
+    expect(req1.status).toBe(200);
+    expect(req1.body.status).toBe('pending');
+
+    app.clock.t += 100;
+    const req2 = await call(app, 'POST', `/api/calls/${id}/admission/request`, {
+      joinToken: joinCode,
+      displayName: 'Гость Вика',
+    });
+    expect(req2.status).toBe(200);
+    expect(req2.body.status).toBe('pending');
+    const guestIdentity = req2.body.identity as string;
+    const guestResumeToken = req2.body.guestResumeToken as string;
+
+    // До решения ведущего токен по-прежнему не выдаётся
+    expect(
+      (
+        await call(app, 'POST', `/api/calls/${id}/token`, {
+          joinToken: joinCode,
+          guestResumeToken,
+          displayName: 'Гость Вика',
+        })
+      ).status,
+    ).toBe(403);
+
+    // Обычный участник не видит очередь ожидающих
+    const memberState = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/state`,
+      { joinToken: joinCode },
+      { token: connectedUser.token },
+    );
+    expect(memberState.status).toBe(200);
+    expect(memberState.body.waitingRequests).toBeUndefined();
+
+    // Ведущий видит обоих ожидающих в порядке запроса
+    const hostState = await call(app, 'POST', `/api/calls/${id}/state`, {}, { token: host.token });
+    expect(hostState.status).toBe(200);
+    expect(hostState.body.waitingRequests.map((r: { displayName: string }) => r.displayName)).toEqual([
+      'Борис',
+      'Гость Вика',
+    ]);
+
+    // Неведущий не может принять запрос ожидающего
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/admission/decision`,
+          { identity: `u:${waitingUser.id}`, decision: 'approve' },
+          { token: connectedUser.token },
+        )
+      ).status,
+    ).toBe(403);
+
+    // Ведущий принимает Бориса и отклоняет гостя
+    const approveRes = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/admission/decision`,
+      { identity: `u:${waitingUser.id}`, decision: 'approve' },
+      { token: host.token },
+    );
+    expect(approveRes.status).toBe(200);
+    expect(approveRes.body.waitingRequests.map((r: { identity: string }) => r.identity)).toEqual([guestIdentity]);
+
+    const rejectRes = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/admission/decision`,
+      { identity: guestIdentity, decision: 'reject' },
+      { token: host.token },
+    );
+    expect(rejectRes.status).toBe(200);
+    expect(rejectRes.body.waitingRequests).toEqual([]);
+
+    // Борис теперь получает токен, а отклонённый гость получает 403 call-admission-rejected
+    const approvedTok = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/token`,
+      { joinToken: joinCode, displayName: 'Борис' },
+      { token: waitingUser.token },
+    );
+    expect(approvedTok.status).toBe(200);
+    lk.rooms.get(roomName)!.participants.push({ identity: `u:${waitingUser.id}`, name: 'Борис' });
+
+    const rejectedState = await call(app, 'POST', `/api/calls/${id}/state`, {
+      joinToken: joinCode,
+      guestResumeToken,
+    });
+    expect(rejectedState.body.admissionStatus).toBe('rejected');
+
+    const rejectedTok = await call(app, 'POST', `/api/calls/${id}/token`, {
+      joinToken: joinCode,
+      guestResumeToken,
+    });
+    expect(rejectedTok.status).toBe(403);
+    expect(rejectedTok.body.error).toBe('call-admission-rejected');
+
+    // Ведущий закрывает вход для новых участников
+    const lockRes = await call(app, 'POST', `/api/calls/${id}/settings`, { entryLocked: true }, { token: host.token });
+    expect(lockRes.status).toBe(200);
+    expect(lockRes.body.call.entryLocked).toBe(true);
+
+    // Уже подключённый участник и ведущий по-прежнему могут обновить токен и остаются в звонке
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/token`, { joinToken: joinCode }, { token: connectedUser.token }))
+        .status,
+    ).toBe(200);
+    expect((await call(app, 'POST', `/api/calls/${id}/token`, {}, { token: host.token })).status).toBe(200);
+
+    // Новый участник не может войти или запросить допуск при закрытом входе
+    const lockedTok = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/token`,
+      { joinToken: joinCode },
+      { token: rejectedUser.token },
+    );
+    expect(lockedTok.status).toBe(403);
+    expect(lockedTok.body.error).toBe('call-entry-locked');
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/admission/request`,
+          { joinToken: joinCode },
+          { token: rejectedUser.token },
+        )
+      ).status,
+    ).toBe(403);
+
+    // Ведущий снова открывает вход и включает автоматический режим — новый участник подключается
+    const unlockRes = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/settings`,
+      { entryLocked: false, admissionMode: 'auto' },
+      { token: host.token },
+    );
+    expect(unlockRes.status).toBe(200);
+    expect(unlockRes.body.call.entryLocked).toBe(false);
+    expect(unlockRes.body.call.admissionMode).toBe('auto');
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/token`, { joinToken: joinCode }, { token: rejectedUser.token }))
+        .status,
+    ).toBe(200);
+  });
+
+  it('синхронизирует поднятые руки по времени и сбрасывает их при выходе участника и завершении звонка', async () => {
+    const lk = fakeLiveKitFetch();
+    const app = await makeApp({
+      callsEnabled: true,
+      callsDevMode: true,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: lk.fetch,
+    });
+
+    const host = await anon(app);
+    const student1 = await anon(app);
+    const outsider = await anon(app);
+
+    const created = await call(app, 'POST', '/api/calls', {}, { token: host.token });
+    const { id, roomName, joinCode } = created.body.call;
+
+    const guestTok = await call(app, 'POST', `/api/calls/${id}/token`, {
+      joinToken: joinCode,
+      displayName: 'Иван',
+    });
+    const guestId = guestTok.body.identity as string;
+    const guestResume = guestTok.body.guestResumeToken as string;
+
+    // Неподключённый участник не может поднять руку
+    const notInRoom = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand`,
+      { raised: true, joinToken: joinCode },
+      { token: outsider.token },
+    );
+    expect(notInRoom.status).toBe(403);
+    expect(notInRoom.body.error).toBe('call-participant-required');
+
+    lk.rooms
+      .get(roomName)!
+      .participants.push(
+        { identity: `u:${host.id}`, name: 'Преподаватель' },
+        { identity: `u:${student1.id}`, name: 'Мария' },
+        { identity: guestId, name: 'Иван' },
+      );
+
+    // Поднимают руки в порядке: Мария (t+1000) -> Иван (t+2000) -> Преподаватель (t+3000)
+    app.clock.t += 1000;
+    const h1 = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand`,
+      { raised: true, joinToken: joinCode, displayName: 'Мария' },
+      { token: student1.token },
+    );
+    expect(h1.status).toBe(200);
+    const mariaRaisedAt = h1.body.raisedHands[0].raisedAt;
+
+    app.clock.t += 1000;
+    const h2 = await call(app, 'POST', `/api/calls/${id}/hand`, {
+      raised: true,
+      joinToken: joinCode,
+      guestResumeToken: guestResume,
+      displayName: 'Иван',
+    });
+    expect(h2.status).toBe(200);
+
+    app.clock.t += 1000;
+    const h3 = await call(app, 'POST', `/api/calls/${id}/hand`, { raised: true }, { token: host.token });
+    expect(h3.status).toBe(200);
+
+    // Повторное raised: true не меняет время и позицию в очереди
+    app.clock.t += 1000;
+    const repeat = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand`,
+      { raised: true, joinToken: joinCode },
+      { token: student1.token },
+    );
+    expect(repeat.body.raisedHands.map((h: { displayName: string }) => h.displayName)).toEqual([
+      'Мария',
+      'Иван',
+      'Преподаватель',
+    ]);
+    expect(repeat.body.raisedHands[0].raisedAt).toBe(mariaRaisedAt);
+
+    // Обычный участник тоже видит упорядоченный список поднятых рук
+    const guestState = await call(app, 'POST', `/api/calls/${id}/state`, {
+      joinToken: joinCode,
+      guestResumeToken: guestResume,
+    });
+    expect(guestState.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([
+      `u:${student1.id}`,
+      guestId,
+      `u:${host.id}`,
+    ]);
+
+    // Участник опускает свою руку
+    const lowered = await call(app, 'POST', `/api/calls/${id}/hand`, {
+      raised: false,
+      joinToken: joinCode,
+      guestResumeToken: guestResume,
+    });
+    expect(lowered.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([
+      `u:${student1.id}`,
+      `u:${host.id}`,
+    ]);
+
+    // При явном выходе участника его поднятая рука сбрасывается
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/leave`, { joinToken: joinCode }, { token: student1.token })).status,
+    ).toBe(200);
+    const afterLeave = await call(app, 'POST', `/api/calls/${id}/state`, {}, { token: host.token });
+    expect(afterLeave.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([`u:${host.id}`]);
+
+    // При обрыве участника из LiveKit без /leave его поднятая рука также сбрасывается при сверке
+    app.clock.t += 1000;
+    await call(app, 'POST', `/api/calls/${id}/hand`, {
+      raised: true,
+      joinToken: joinCode,
+      guestResumeToken: guestResume,
+    });
+    lk.rooms.get(roomName)!.participants = lk.rooms
+      .get(roomName)!
+      .participants.filter((p: { identity: string }) => p.identity !== guestId);
+    const afterDisconnect = await call(app, 'POST', `/api/calls/${id}/state`, {}, { token: host.token });
+    expect(afterDisconnect.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([`u:${host.id}`]);
+
+    // При завершении звонка все поднятые руки очищаются в БД
+    expect((await call(app, 'POST', `/api/calls/${id}/end`, {}, { token: host.token })).status).toBe(200);
+    const remainingHands = app.db.prepare('SELECT COUNT(*) AS n FROM call_raised_hands WHERE call_id = ?').get(id) as {
+      n: number;
+    };
+    expect(remainingHands.n).toBe(0);
+  });
 });

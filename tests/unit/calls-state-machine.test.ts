@@ -196,6 +196,8 @@ function makeHarness(overrides: { micFails?: boolean; camFails?: boolean; maxRec
         status: 'active' as const,
         maxParticipants: 6,
         isHost: true,
+        admissionMode: 'auto' as const,
+        entryLocked: false,
         createdAt: 1,
         endedAt: null,
       },
@@ -224,6 +226,8 @@ function makeHarness(overrides: { micFails?: boolean; camFails?: boolean; maxRec
         status: 'ended' as const,
         maxParticipants: 6,
         isHost: true,
+        admissionMode: 'auto' as const,
+        entryLocked: false,
         createdAt: 1,
         endedAt: 2,
       },
@@ -375,6 +379,200 @@ describe('CallController lifecycle и инварианты медиапоток�
     expect(h.controller.getSnapshot().state).toBe('disconnected');
     expect(h.controller.getSnapshot().lastError?.code).toBe('host-ended');
     expect(h.media.disposeAll).toHaveBeenCalled();
+    await h.controller.dispose();
+  });
+
+  it('переводит участника в состояние ожидания при ручном допуске и подключает только после одобрения', async () => {
+    const h = makeHarness();
+    let admissionStatus: 'pending' | 'approved' = 'pending';
+
+    h.api.getCall = vi.fn(async (callId) => ({
+      call: {
+        id: callId,
+        roomName: `abax-call-${callId}`,
+        kind: 'lab' as const,
+        projectId: null,
+        title: 'Тест',
+        status: 'active' as const,
+        maxParticipants: 6,
+        isHost: false,
+        admissionMode: 'manual' as const,
+        entryLocked: false,
+        createdAt: 1,
+        endedAt: null,
+      },
+    }));
+    h.api.requestAdmission = vi.fn(async (callId) => ({
+      status: 'pending' as const,
+      callId,
+      identity: 'g:1234567890abcdef',
+      displayName: 'Гость',
+      role: 'guest' as const,
+      guestResumeToken: 'g:1234567890abcdef.mac',
+    }));
+    h.api.getCallState = vi.fn(async (callId) => ({
+      call: {
+        id: callId,
+        roomName: `abax-call-${callId}`,
+        kind: 'lab' as const,
+        projectId: null,
+        title: 'Тест',
+        status: 'active' as const,
+        maxParticipants: 6,
+        isHost: false,
+        admissionMode: 'manual' as const,
+        entryLocked: false,
+        createdAt: 1,
+        endedAt: null,
+      },
+      admissionStatus,
+      raisedHands: [],
+    }));
+    h.api.issueToken = vi.fn(async (callId) => ({
+      callId,
+      roomName: `abax-call-${callId}`,
+      url: 'ws://127.0.0.1:7880',
+      token: 'tok-approved',
+      identity: 'g:1234567890abcdef',
+      displayName: 'Гость',
+      role: 'guest' as const,
+      expiresAt: Date.now() + 600_000,
+      refreshAfterMs: 450_000,
+      maxParticipants: 6,
+      guestResumeToken: 'g:1234567890abcdef.mac',
+    }));
+
+    await h.controller.join({ callId: 'call-manual-1', withMicrophone: true, displayName: 'Гость' });
+    expect(h.controller.getSnapshot().state).toBe('waiting');
+    expect(h.controller.getSnapshot().admissionStatus).toBe('pending');
+    expect(h.getConnectCount()).toBe(0);
+    expect(h.media.acquireMicrophone).not.toHaveBeenCalled();
+
+    // После одобрения ведущим и обновления состояния участник подключается к медиакомнате
+    admissionStatus = 'approved';
+    await h.controller.refreshRoomState();
+    expect(h.controller.getSnapshot().state).toBe('connected');
+    expect(h.getConnectCount()).toBe(1);
+    expect(h.media.acquireMicrophone).toHaveBeenCalledTimes(1);
+    await h.controller.dispose();
+  });
+
+  it('отклоняет вход при отказе ведущего и блокирует подключение при закрытом входе', async () => {
+    const h = makeHarness();
+    h.api.getCall = vi.fn(async (callId) => ({
+      call: {
+        id: callId,
+        roomName: `abax-call-${callId}`,
+        kind: 'lab' as const,
+        projectId: null,
+        title: 'Тест',
+        status: 'active' as const,
+        maxParticipants: 6,
+        isHost: false,
+        admissionMode: 'manual' as const,
+        entryLocked: false,
+        createdAt: 1,
+        endedAt: null,
+      },
+    }));
+    h.api.requestAdmission = vi.fn(async (callId) => ({
+      status: 'pending' as const,
+      callId,
+      identity: 'g:abcdef1234567890',
+      displayName: 'Гость',
+      role: 'guest' as const,
+      guestResumeToken: 'g:abcdef1234567890.mac',
+    }));
+    h.api.getCallState = vi.fn(async (callId) => ({
+      call: {
+        id: callId,
+        roomName: `abax-call-${callId}`,
+        kind: 'lab' as const,
+        projectId: null,
+        title: 'Тест',
+        status: 'active' as const,
+        maxParticipants: 6,
+        isHost: false,
+        admissionMode: 'manual' as const,
+        entryLocked: false,
+        createdAt: 1,
+        endedAt: null,
+      },
+      admissionStatus: 'rejected' as const,
+      raisedHands: [],
+    }));
+
+    await h.controller.join({ callId: 'call-reject-1', withMicrophone: true });
+    expect(h.controller.getSnapshot().state).toBe('waiting');
+    await h.controller.refreshRoomState();
+    expect(h.controller.getSnapshot().state).toBe('failed');
+    expect(h.controller.getSnapshot().lastError?.code).toBe('call-admission-rejected');
+    expect(h.getConnectCount()).toBe(0);
+
+    // Закрытый вход сразу отклоняет нового участника до захвата устройств
+    h.api.getCall = vi.fn(async (callId) => ({
+      call: {
+        id: callId,
+        roomName: `abax-call-${callId}`,
+        kind: 'lab' as const,
+        projectId: null,
+        title: 'Тест',
+        status: 'active' as const,
+        maxParticipants: 6,
+        isHost: false,
+        admissionMode: 'auto' as const,
+        entryLocked: true,
+        createdAt: 1,
+        endedAt: null,
+      },
+    }));
+    await h.controller.join({ callId: 'call-locked-1', withMicrophone: true });
+    expect(h.controller.getSnapshot().state).toBe('failed');
+    expect(h.controller.getSnapshot().lastError?.code).toBe('call-entry-locked');
+    expect(h.media.acquireMicrophone).not.toHaveBeenCalled();
+    await h.controller.dispose();
+  });
+
+  it('обновляет поднятую руку и сбрасывает состояние при выходе из звонка', async () => {
+    const h = makeHarness();
+    let raisedHands: Array<{ identity: string; displayName: string; raisedAt: number }> = [];
+    const leaveSpy = vi.fn(async () => ({ ok: true }));
+
+    h.api.leaveCall = leaveSpy;
+    h.api.setHandRaised = vi.fn(async (callId, opts) => {
+      raisedHands = opts.raised ? [{ identity: 'u:host-1', displayName: 'Ведущий', raisedAt: 1234 }] : [];
+      return {
+        call: {
+          id: callId,
+          roomName: `abax-call-${callId}`,
+          kind: 'lab' as const,
+          projectId: null,
+          title: 'Тест',
+          status: 'active' as const,
+          maxParticipants: 6,
+          isHost: true,
+          admissionMode: 'auto' as const,
+          entryLocked: false,
+          createdAt: 1,
+          endedAt: null,
+        },
+        admissionStatus: 'approved' as const,
+        raisedHands,
+        waitingRequests: [],
+      };
+    });
+
+    await h.controller.join({ callId: 'call-hand-1', withMicrophone: true });
+    expect(h.controller.getSnapshot().handRaised).toBe(false);
+
+    expect(await h.controller.toggleHandRaised()).toBe(true);
+    expect(h.controller.getSnapshot().handRaised).toBe(true);
+    expect(h.controller.getSnapshot().participants[0]?.raisedHandAt).toBe(1234);
+
+    await h.controller.leave();
+    expect(leaveSpy).toHaveBeenCalledTimes(1);
+    expect(h.controller.getSnapshot().handRaised).toBe(false);
+    expect(h.controller.getSnapshot().raisedHands).toEqual([]);
     await h.controller.dispose();
   });
 });
