@@ -18,14 +18,19 @@ import type { CallTransport } from './transport';
 import type {
   AudioProcessingSettings,
   AudioProcessorId,
+  CallAdmissionMode,
+  CallAdmissionStatus,
   CallDiagnosticsSnapshot,
   CallErrorCode,
   CallErrorInfo,
   CallLifecycleState,
   CallParticipantRole,
   CallParticipantView,
+  CallRaisedHand,
   CallRoomInfo,
+  CallRoomStateResponse,
   CallSnapshot,
+  CallWaitingRequest,
   VideoQualityPreset,
 } from './types';
 
@@ -46,6 +51,7 @@ export interface CallControllerDeps {
   devices?: DeviceManager;
   reconnectPolicy?: ReconnectPolicy;
   statsIntervalMs?: number;
+  stateSyncIntervalMs?: number;
   now?: () => number;
 }
 
@@ -56,6 +62,13 @@ export interface CallController {
   join(options: JoinCallOptions): Promise<void>;
   leave(reason?: string): Promise<void>;
   endCall(): Promise<void>;
+  setAdmissionMode(mode: CallAdmissionMode): Promise<void>;
+  setEntryLocked(locked: boolean): Promise<void>;
+  approveWaitingParticipant(identity: string): Promise<void>;
+  rejectWaitingParticipant(identity: string): Promise<void>;
+  setHandRaised(raised: boolean): Promise<boolean>;
+  toggleHandRaised(): Promise<boolean>;
+  refreshRoomState(): Promise<void>;
   setMicrophoneEnabled(enabled: boolean): Promise<boolean>;
   toggleMicrophone(): Promise<boolean>;
   setCameraEnabled(enabled: boolean): Promise<boolean>;
@@ -83,6 +96,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   const devices = deps.devices ?? createDeviceManager();
   const reconnectPolicy = deps.reconnectPolicy ?? new ReconnectPolicy({ now });
   const statsIntervalMs = deps.statsIntervalMs ?? 2000;
+  const stateSyncIntervalMs = deps.stateSyncIntervalMs ?? 1500;
 
   let disposed = false;
   let sessionEpoch = 0;
@@ -90,6 +104,11 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   let callInfo: CallRoomInfo | null = null;
   let localIdentity: string | null = null;
   let role: CallParticipantRole | null = null;
+  let admissionMode: CallAdmissionMode = 'auto';
+  let entryLocked = false;
+  let admissionStatus: CallAdmissionStatus = 'none';
+  let waitingRequests: CallWaitingRequest[] = [];
+  let raisedHands: CallRaisedHand[] = [];
   let localAudioLevel = 0;
   let audioPlaybackBlocked = false;
   let videoQualityPreset: VideoQualityPreset = 'auto';
@@ -106,6 +125,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   let tokenRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let statsTimer: ReturnType<typeof setInterval> | null = null;
+  let stateSyncTimer: ReturnType<typeof setInterval> | null = null;
+  let stateSyncInFlight = false;
   let wantMic = false;
   let wantCam = false;
 
@@ -145,6 +166,27 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       clearInterval(statsTimer);
       statsTimer = null;
     }
+    if (stateSyncTimer) {
+      clearInterval(stateSyncTimer);
+      stateSyncTimer = null;
+    }
+  }
+
+  function resetRoomControls(): void {
+    admissionMode = 'auto';
+    entryLocked = false;
+    admissionStatus = 'none';
+    waitingRequests = [];
+    raisedHands = [];
+  }
+
+  function applyRoomState(res: CallRoomStateResponse): void {
+    callInfo = res.call;
+    admissionMode = res.call.admissionMode;
+    entryLocked = res.call.entryLocked;
+    admissionStatus = res.admissionStatus;
+    raisedHands = res.raisedHands;
+    waitingRequests = res.waitingRequests ?? [];
   }
 
   function recordError(err: CallError): void {
@@ -175,7 +217,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     const localVideo = cameraEnabled ? media.getCameraTrack() : null;
     const baseParticipants = state === 'connected' || state === 'reconnecting' ? transport.getParticipants() : [];
     const hasLocal = baseParticipants.some((p) => p.isLocal);
-    if (!hasLocal && localIdentity) {
+    const handMap = new Map(raisedHands.map((h) => [h.identity, h.raisedAt]));
+    if (!hasLocal && localIdentity && (state === 'connected' || state === 'reconnecting')) {
       baseParticipants.unshift({
         sid: localIdentity,
         identity: localIdentity,
@@ -189,10 +232,12 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
         connectionQuality: 'unknown',
         videoTrack: localVideo,
         audioTrack: null,
+        raisedHandAt: handMap.get(localIdentity) ?? null,
       });
     }
-    participants = baseParticipants.map((p) =>
-      p.isLocal
+    participants = baseParticipants.map((p) => {
+      const raisedHandAt = handMap.get(p.identity) ?? null;
+      return p.isLocal
         ? {
             ...p,
             micEnabled,
@@ -200,9 +245,13 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
             audioLevel: micEnabled ? localAudioLevel : 0,
             isSpeaking: p.isSpeaking || (micEnabled && localAudioLevel > 0.08),
             videoTrack: localVideo ?? p.videoTrack,
+            raisedHandAt,
           }
-        : p,
-    );
+        : {
+            ...p,
+            raisedHandAt,
+          };
+    });
   }
 
   function getSnapshot(): CallSnapshot {
@@ -213,6 +262,12 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       call: callInfo ? { ...callInfo } : null,
       localIdentity,
       role,
+      admissionMode,
+      entryLocked,
+      admissionStatus,
+      waitingRequests: waitingRequests.map((r) => ({ ...r })),
+      raisedHands: raisedHands.map((h) => ({ ...h })),
+      handRaised: Boolean(localIdentity && raisedHands.some((h) => h.identity === localIdentity)),
       micEnabled,
       cameraEnabled,
       localAudioLevel: micEnabled ? localAudioLevel : 0,
@@ -324,6 +379,181 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     }, statsIntervalMs);
   }
 
+  function startStateSync(epoch: number): void {
+    if (!api.getCallState) return;
+    if (stateSyncTimer) clearInterval(stateSyncTimer);
+    stateSyncTimer = setInterval(() => {
+      void syncRoomState(epoch);
+    }, stateSyncIntervalMs);
+  }
+
+  async function syncRoomState(epoch: number): Promise<void> {
+    if (disposed || epoch !== sessionEpoch || !lastJoinOpts || !api.getCallState || stateSyncInFlight) return;
+    if (state !== 'waiting' && state !== 'connected' && state !== 'reconnecting') return;
+    stateSyncInFlight = true;
+    try {
+      const res = await api.getCallState(lastJoinOpts.callId, {
+        joinToken: lastJoinOpts.joinToken,
+        invite: lastJoinOpts.invite,
+        guestResumeToken,
+      });
+      if (disposed || epoch !== sessionEpoch) return;
+      applyRoomState(res);
+      if (state === 'waiting') {
+        if (res.call.status !== 'active') {
+          await failAndCleanup(describeCallError('call-ended'), epoch);
+          return;
+        }
+        if (res.admissionStatus === 'locked') {
+          await failAndCleanup(describeCallError('call-entry-locked'), epoch);
+          return;
+        }
+        if (res.admissionStatus === 'rejected') {
+          await failAndCleanup(describeCallError('call-admission-rejected'), epoch);
+          return;
+        }
+        if (res.admissionStatus === 'approved') {
+          if (stateSyncTimer) {
+            clearInterval(stateSyncTimer);
+            stateSyncTimer = null;
+          }
+          state = 'connecting';
+          emit();
+          await connectWithToken(lastJoinOpts, epoch);
+          return;
+        }
+      }
+      emit();
+    } catch (err) {
+      if (disposed || epoch !== sessionEpoch) return;
+      const ce = normalizeCallError(err);
+      if (state === 'waiting' && isFatalCallErrorCode(ce.code)) {
+        await failAndCleanup(ce, epoch);
+      }
+    } finally {
+      stateSyncInFlight = false;
+    }
+  }
+
+  async function enterWaitingRoom(options: JoinCallOptions, epoch: number): Promise<void> {
+    if (!api.requestAdmission) {
+      throw describeCallError('call-admission-required');
+    }
+    const req = await api.requestAdmission(options.callId, {
+      displayName: options.displayName,
+      joinToken: options.joinToken,
+      invite: options.invite,
+      guestResumeToken,
+    });
+    if (disposed || epoch !== sessionEpoch) return;
+    localIdentity = req.identity;
+    role = req.role;
+    if (req.guestResumeToken) guestResumeToken = req.guestResumeToken;
+    if (req.status === 'approved') {
+      admissionStatus = 'approved';
+      await connectWithToken(options, epoch);
+      return;
+    }
+    state = 'waiting';
+    admissionStatus = 'pending';
+    emit();
+    startStateSync(epoch);
+  }
+
+  async function connectWithToken(options: JoinCallOptions, epoch: number): Promise<void> {
+    let micTrack: MediaStreamTrack | null = null;
+    if (options.withMicrophone) {
+      try {
+        micTrack = await media.acquireMicrophone(devices.getState().activeAudioInputId || undefined);
+        permissions.markGranted('microphone');
+      } catch (err) {
+        const ce = normalizeCallError(err);
+        if (ce.code === 'permission-denied') permissions.markDenied('microphone');
+        throw ce;
+      }
+    }
+    if (disposed || epoch !== sessionEpoch) {
+      media.disposeAll();
+      return;
+    }
+
+    let camTrack: MediaStreamTrack | null = null;
+    if (options.withCamera) {
+      try {
+        camTrack = await media.acquireCamera(devices.getState().activeVideoInputId || undefined);
+        permissions.markGranted('camera');
+      } catch (err) {
+        // Отказ камеры не должен срывать голосовой звонок
+        const ce = normalizeCallError(err);
+        if (ce.code === 'permission-denied') permissions.markDenied('camera');
+        wantCam = false;
+        recordError(ce);
+      }
+    }
+    if (disposed || epoch !== sessionEpoch) {
+      media.disposeAll();
+      return;
+    }
+
+    let tokenRes;
+    try {
+      tokenRes = await api.issueToken(options.callId, {
+        displayName: options.displayName,
+        joinToken: options.joinToken,
+        invite: options.invite,
+        guestResumeToken,
+      });
+    } catch (err) {
+      const ce = normalizeCallError(err);
+      if (ce.code === 'call-admission-required' && api.requestAdmission) {
+        media.disposeAll();
+        await enterWaitingRoom(options, epoch);
+        return;
+      }
+      throw ce;
+    }
+    if (disposed || epoch !== sessionEpoch) {
+      media.disposeAll();
+      return;
+    }
+    localIdentity = tokenRes.identity;
+    role = tokenRes.role;
+    tokenExpiresAt = tokenRes.expiresAt;
+    if (tokenRes.guestResumeToken) guestResumeToken = tokenRes.guestResumeToken;
+    await transport.connect(tokenRes.url, tokenRes.token);
+    if (disposed || epoch !== sessionEpoch) {
+      media.disposeAll();
+      await transport.disconnect().catch(() => {});
+      return;
+    }
+
+    if (micTrack) {
+      await transport.publishAudio(micTrack);
+    }
+    if (camTrack) {
+      await transport.publishVideo(camTrack, videoQualityPreset);
+    }
+
+    const outId = devices.getState().activeAudioOutputId;
+    if (outId) {
+      await transport.switchAudioOutput(outId);
+    }
+
+    await devices.refresh();
+    state = 'connected';
+    admissionStatus = 'approved';
+    scheduleTokenRefresh(tokenRes.refreshAfterMs, epoch);
+    startStatsPolling();
+    startStateSync(epoch);
+    emit();
+    void syncRoomState(epoch);
+    setTimeout(() => {
+      if (!disposed && epoch === sessionEpoch && state === 'connected') {
+        void collectDiagnosticsNow();
+      }
+    }, 400);
+  }
+
   function scheduleTokenRefresh(refreshAfterMs: number, epoch: number): void {
     if (tokenRefreshTimer) clearTimeout(tokenRefreshTimer);
     tokenRefreshTimer = setTimeout(
@@ -371,6 +601,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     audioPlaybackBlocked = false;
     tokenExpiresAt = null;
     participants = [];
+    resetRoomControls();
     recordError(err);
     disconnectReason = err.message;
     state = 'failed';
@@ -429,11 +660,14 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       }
       reconnectPolicy.markRecovered();
       state = 'connected';
+      admissionStatus = 'approved';
       disconnectReason = null;
       lastError = null;
       scheduleTokenRefresh(tokenRes.refreshAfterMs, epoch);
       startStatsPolling();
+      startStateSync(epoch);
       emit();
+      void syncRoomState(epoch);
     } catch (err) {
       if (disposed || epoch !== sessionEpoch) return;
       const ce = normalizeCallError(err);
@@ -529,6 +763,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
         wantMic = false;
         wantCam = false;
         participants = [];
+        resetRoomControls();
         const code: CallErrorCode =
           ev.reason === 'host-ended'
             ? 'host-ended'
@@ -545,8 +780,13 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       scheduleReconnect('connection-failed', ev.message, epoch);
     },
     onParticipantsChanged(next) {
+      const prevIds = new Set(participants.map((p) => p.identity));
+      const changedMembership = next.length !== participants.length || next.some((p) => !prevIds.has(p.identity));
       participants = next;
       emit();
+      if (changedMembership && state === 'connected') {
+        void syncRoomState(sessionEpoch);
+      }
     },
     onAudioPlaybackChanged(canPlay) {
       audioPlaybackBlocked = !canPlay;
@@ -604,13 +844,42 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   };
 
   const onPageLeave = () => {
+    const prevState = state;
+    const prevCallId = callInfo?.id ?? lastJoinOpts?.callId;
+    const prevOpts = lastJoinOpts;
+    const prevGuest = guestResumeToken;
     sessionEpoch++;
     clearTimers();
     media.disposeAll();
-    if (state === 'connecting' || state === 'connected' || state === 'reconnecting') {
+    if (
+      prevState === 'waiting' ||
+      prevState === 'connecting' ||
+      prevState === 'connected' ||
+      prevState === 'reconnecting'
+    ) {
       state = 'disconnected';
       participants = [];
+      resetRoomControls();
       emit();
+      if (prevCallId) {
+        if (prevState === 'waiting') {
+          void api
+            .cancelAdmission?.(prevCallId, {
+              joinToken: prevOpts?.joinToken,
+              invite: prevOpts?.invite,
+              guestResumeToken: prevGuest,
+            })
+            .catch(() => {});
+        } else {
+          void api
+            .leaveCall?.(prevCallId, {
+              joinToken: prevOpts?.joinToken,
+              invite: prevOpts?.invite,
+              guestResumeToken: prevGuest,
+            })
+            .catch(() => {});
+        }
+      }
       void transport.disconnect().catch(() => {});
     }
   };
@@ -645,6 +914,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       errorLog = [];
       lastError = null;
       disconnectReason = null;
+      resetRoomControls();
       diagnostics = emptyDiagnosticsSnapshot(now());
       lastJoinOpts = { ...options };
       wantMic = options.withMicrophone;
@@ -657,80 +927,16 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
         if (disposed || epoch !== sessionEpoch) return;
         if (call.status !== 'active') throw describeCallError('call-ended');
         callInfo = call;
-        let micTrack: MediaStreamTrack | null = null;
-        if (options.withMicrophone) {
-          try {
-            micTrack = await media.acquireMicrophone(devices.getState().activeAudioInputId || undefined);
-            permissions.markGranted('microphone');
-          } catch (err) {
-            const ce = normalizeCallError(err);
-            if (ce.code === 'permission-denied') permissions.markDenied('microphone');
-            throw ce;
-          }
+        admissionMode = call.admissionMode ?? 'auto';
+        entryLocked = Boolean(call.entryLocked);
+        if (!call.isHost && entryLocked) {
+          throw describeCallError('call-entry-locked');
         }
-        if (disposed || epoch !== sessionEpoch) {
-          media.disposeAll();
+        if (!call.isHost && admissionMode === 'manual') {
+          await enterWaitingRoom(options, epoch);
           return;
         }
-
-        let camTrack: MediaStreamTrack | null = null;
-        if (options.withCamera) {
-          try {
-            camTrack = await media.acquireCamera(devices.getState().activeVideoInputId || undefined);
-            permissions.markGranted('camera');
-          } catch (err) {
-            // Отказ камеры не должен срывать голосовой звонок
-            const ce = normalizeCallError(err);
-            if (ce.code === 'permission-denied') permissions.markDenied('camera');
-            wantCam = false;
-            recordError(ce);
-          }
-        }
-        if (disposed || epoch !== sessionEpoch) {
-          media.disposeAll();
-          return;
-        }
-
-        const tokenRes = await api.issueToken(options.callId, {
-          displayName: options.displayName,
-          joinToken: options.joinToken,
-          invite: options.invite,
-          guestResumeToken,
-        });
-        if (disposed || epoch !== sessionEpoch) return;
-        localIdentity = tokenRes.identity;
-        role = tokenRes.role;
-        tokenExpiresAt = tokenRes.expiresAt;
-        if (tokenRes.guestResumeToken) guestResumeToken = tokenRes.guestResumeToken;
-        await transport.connect(tokenRes.url, tokenRes.token);
-        if (disposed || epoch !== sessionEpoch) {
-          media.disposeAll();
-          await transport.disconnect().catch(() => {});
-          return;
-        }
-
-        if (micTrack) {
-          await transport.publishAudio(micTrack);
-        }
-        if (camTrack) {
-          await transport.publishVideo(camTrack, videoQualityPreset);
-        }
-
-        const outId = devices.getState().activeAudioOutputId;
-        if (outId) {
-          await transport.switchAudioOutput(outId);
-        }
-
-        await devices.refresh();
-        state = 'connected';
-        scheduleTokenRefresh(tokenRes.refreshAfterMs, epoch);
-        startStatsPolling();
-        emit();
-        setTimeout(() => {
-          if (!disposed && epoch === sessionEpoch && state === 'connected') {
-            void collectDiagnosticsNow();
-          }
-        }, 400);
+        await connectWithToken(options, epoch);
       } catch (err) {
         if (disposed || epoch !== sessionEpoch) return;
         const ce = normalizeCallError(err);
@@ -743,6 +949,10 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
         media.disposeAll();
         return;
       }
+      const prevState = state;
+      const prevCallId = callInfo?.id ?? lastJoinOpts?.callId;
+      const prevOpts = lastJoinOpts;
+      const prevGuest = guestResumeToken;
       sessionEpoch++;
       state = 'disconnecting';
       disconnectReason = reason ?? null;
@@ -754,6 +964,26 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       audioPlaybackBlocked = false;
       tokenExpiresAt = null;
       participants = [];
+      resetRoomControls();
+      if (prevCallId) {
+        if (prevState === 'waiting') {
+          await api
+            .cancelAdmission?.(prevCallId, {
+              joinToken: prevOpts?.joinToken,
+              invite: prevOpts?.invite,
+              guestResumeToken: prevGuest,
+            })
+            .catch(() => {});
+        } else {
+          await api
+            .leaveCall?.(prevCallId, {
+              joinToken: prevOpts?.joinToken,
+              invite: prevOpts?.invite,
+              guestResumeToken: prevGuest,
+            })
+            .catch(() => {});
+        }
+      }
       await transport.disconnect().catch(() => {});
       state = 'disconnected';
       emit();
@@ -764,6 +994,67 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       if (!id || role !== 'host') return;
       callInfo = (await api.endCall(id)).call;
       await this.leave('Организатор завершил звонок.');
+    },
+
+    async setAdmissionMode(mode) {
+      const id = callInfo?.id;
+      if (!id || role !== 'host' || !api.updateCallSettings) return;
+      const res = await api.updateCallSettings(id, { admissionMode: mode });
+      if (disposed || callInfo?.id !== id) return;
+      applyRoomState(res);
+      emit();
+    },
+
+    async setEntryLocked(locked) {
+      const id = callInfo?.id;
+      if (!id || role !== 'host' || !api.updateCallSettings) return;
+      const res = await api.updateCallSettings(id, { entryLocked: locked });
+      if (disposed || callInfo?.id !== id) return;
+      applyRoomState(res);
+      emit();
+    },
+
+    async approveWaitingParticipant(identity) {
+      const id = callInfo?.id;
+      if (!id || role !== 'host' || !api.decideAdmission) return;
+      const res = await api.decideAdmission(id, identity, 'approve');
+      if (disposed || callInfo?.id !== id) return;
+      applyRoomState(res);
+      emit();
+    },
+
+    async rejectWaitingParticipant(identity) {
+      const id = callInfo?.id;
+      if (!id || role !== 'host' || !api.decideAdmission) return;
+      const res = await api.decideAdmission(id, identity, 'reject');
+      if (disposed || callInfo?.id !== id) return;
+      applyRoomState(res);
+      emit();
+    },
+
+    async setHandRaised(raised) {
+      const id = callInfo?.id;
+      if ((state !== 'connected' && state !== 'reconnecting') || !id || !api.setHandRaised) return false;
+      const res = await api.setHandRaised(id, {
+        raised,
+        displayName: lastJoinOpts?.displayName,
+        joinToken: lastJoinOpts?.joinToken,
+        invite: lastJoinOpts?.invite,
+        guestResumeToken,
+      });
+      if (disposed || callInfo?.id !== id) return false;
+      applyRoomState(res);
+      emit();
+      return Boolean(localIdentity && raisedHands.some((h) => h.identity === localIdentity));
+    },
+
+    toggleHandRaised() {
+      const currentlyRaised = Boolean(localIdentity && raisedHands.some((h) => h.identity === localIdentity));
+      return this.setHandRaised(!currentlyRaised);
+    },
+
+    async refreshRoomState() {
+      await syncRoomState(sessionEpoch);
     },
 
     async setMicrophoneEnabled(enabled) {

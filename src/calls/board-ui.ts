@@ -14,6 +14,7 @@ import { createCallController } from './call-controller';
 import type { CallConfigResponse, CallSnapshot } from './types';
 import { el, button, label } from './board-controls';
 import { restorePreferences, deviceForm } from './board-devices';
+import { mountCallSidePanel } from './board-panel';
 
 const path = (d: string) => svg('<path d="' + d + '"/>');
 const phone = path('M4 3h4l2 5-3 2q2 5 7 7l2-3 5 2v4q0 2-4 1A19 19 0 0 1 3 7Q2 3 4 3Z');
@@ -59,10 +60,10 @@ export function mountCalls(
     pinned = '',
     cleanup = () => {},
     focus: HTMLElement = top,
-    list: HTMLElement | undefined,
+    callPanel: ReturnType<typeof mountCallSidePanel> | undefined,
     opening = false;
   const snap = () => ctrl.getSnapshot();
-  const active = () => ['connecting', 'connected', 'reconnecting', 'disconnecting'].includes(snap().state);
+  const active = () => ['waiting', 'connecting', 'connected', 'reconnecting', 'disconnecting'].includes(snap().state);
   register(active);
   const name = () => profileName() || 'Участник';
   function close() {
@@ -362,26 +363,15 @@ export function mountCalls(
     label: 'Звонок',
     icon: people,
     mount(host) {
-      list = host;
+      callPanel = mountCallSidePanel(host, ctrl);
       return {
         show() {
-          roster(snap());
+          callPanel?.render(snap());
+          void ctrl.refreshRoomState();
         },
       };
     },
   });
-  let names = '';
-  function roster(s: CallSnapshot) {
-    if (!list) return;
-    const text =
-      s.participants
-        .map((p) => p.name + (p.isLocal ? ' (Вы)' : '') + (p.micEnabled ? '' : ' · Без звука'))
-        .join('\n') || 'Нет участников звонка';
-    if (text !== names) {
-      names = text;
-      list.replaceChildren(...text.split('\n').map((n) => el('p', 'bc-person', n)));
-    }
-  }
   let blocked = false;
   function tile(id: string) {
     const box = el('div', 'bc-tile'),
@@ -418,7 +408,7 @@ export function mountCalls(
       });
   }
   function draw(s: CallSnapshot) {
-    roster(s);
+    callPanel?.render(s);
     for (const [id, t] of tiles)
       if (!s.participants.some((p) => p.identity === id) || !active()) {
         media(t.audio, null);
@@ -461,6 +451,7 @@ export function mountCalls(
         p.name +
         (p.isLocal ? ' (Вы)' : '') +
         (!p.micEnabled ? ' · Без звука' : p.isSpeaking ? ' · Говорит' : '') +
+        (p.raisedHandAt != null ? ' · Рука поднята' : '') +
         (p.connectionQuality === 'poor' ? ' · Слабая связь' : '');
       if (t.caption.textContent !== caption) t.caption.textContent = caption;
       t.box.classList.toggle('bc-pin', pinned === p.identity);
@@ -476,30 +467,65 @@ export function mountCalls(
       label(b, (on ? 'Выключить ' : 'Включить ') + n);
     }
     const msg =
-      s.state === 'connected'
-        ? s.participants.length < 2
-          ? 'Ждём собеседника'
-          : 'В звонке · ' + s.participants.length
-        : s.state === 'reconnecting'
-          ? 'Восстанавливаем связь'
-          : s.state === 'connecting'
-            ? 'Подключение'
-            : 'Выходим';
-    const quality = s.participants.some((p) => p.connectionQuality === 'poor')
-      ? 'Слабая связь'
-      : s.participants.some((p) => p.connectionQuality === 'good' || p.connectionQuality === 'excellent')
-        ? 'Связь хорошая'
-        : 'Нет замера связи';
+      s.state === 'waiting'
+        ? 'Ожидание подтверждения'
+        : s.state === 'connected'
+          ? s.participants.length < 2
+            ? 'Ждём собеседника'
+            : 'В звонке · ' + s.participants.length
+          : s.state === 'reconnecting'
+            ? 'Восстанавливаем связь'
+            : s.state === 'connecting'
+              ? 'Подключение'
+              : 'Выходим';
+    const quality =
+      s.state === 'waiting'
+        ? 'Ведущий рассматривает запрос'
+        : s.participants.some((p) => p.connectionQuality === 'poor')
+          ? 'Слабая связь'
+          : s.participants.some((p) => p.connectionQuality === 'good' || p.connectionQuality === 'excellent')
+            ? 'Связь хорошая'
+            : 'Нет замера связи';
     status.title = quality;
     status.dataset.quality = quality;
     const ready = s.state === 'connected' || s.state === 'reconnecting';
     mic.disabled = cam.disabled = !ready;
+    label(leave, s.state === 'waiting' ? 'Отменить' : 'Выйти');
     leave.disabled = s.state === 'disconnecting';
     if (status.textContent !== msg) status.textContent = msg;
   }
   let errorTime = 0;
+  let prevState = snap().state;
+  let waitingCallId = '';
+  const notifiedWaiting = new Set<string>();
   ctrl.subscribe((s) => {
     draw(s);
+    if (s.state === 'waiting' && prevState !== 'waiting') {
+      openSidePanel('call');
+    }
+    prevState = s.state;
+    if (s.role === 'host' && s.call?.isHost && s.state === 'connected') {
+      if (waitingCallId !== s.call.id) {
+        waitingCallId = s.call.id;
+        notifiedWaiting.clear();
+      }
+      const currentIds = new Set(s.waitingRequests.map((r) => r.identity));
+      for (const id of [...notifiedWaiting]) {
+        if (!currentIds.has(id)) notifiedWaiting.delete(id);
+      }
+      for (const req of s.waitingRequests) {
+        if (!notifiedWaiting.has(req.identity)) {
+          notifiedWaiting.add(req.identity);
+          pushNotice({
+            title: req.displayName + ' просит войти в звонок',
+            action: { label: 'Открыть панель', run: () => openSidePanel('call') },
+          });
+        }
+      }
+    } else if (!active()) {
+      waitingCallId = '';
+      notifiedWaiting.clear();
+    }
     if (s.lastError && s.state !== 'reconnecting' && s.lastError.timestamp !== errorTime) {
       errorTime = s.lastError.timestamp;
       pushNotice({ title: s.lastError.message, level: 'warn', action: { label: 'Настройки', run: settings } });
