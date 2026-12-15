@@ -777,25 +777,18 @@ test('переменные независимы для каждого графи
   await variables.click();
   await expect(value).toBeVisible();
   await expect(ui.getByRole('button', { name: /Остановить анимацию/ })).toHaveCount(0);
-  await slider.evaluate((el) => {
-    el.addEventListener('pointerdown', () => el.setAttribute('data-pressed', 'yes'));
-  });
+  const { width, height } = (await slider.boundingBox())!;
+  await slider.hover({ position: { x: width * 0.69, y: height / 2 } });
   const bounds = (await slider.boundingBox())!;
-  await page.mouse.move(bounds.x + bounds.width * 0.69, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 12 });
-  expect((await parameter())?.value).toBe(2);
-  const before = await value.inputValue();
   const dragged = Number(await slider.inputValue());
-  console.log('drag', await slider.getAttribute('data-pressed'), before, dragged);
   expect(dragged).toBeLessThan(0);
   // Поле получает предпросмотр при отрисовке кадра после события input.
   await expect.poll(async () => Number((await value.inputValue()).replace(',', '.'))).toBe(dragged);
   expect((await parameter())?.value).toBe(2);
-  console.log('preview', await value.inputValue(), (await parameter())?.value);
   await page.mouse.up();
   await expect.poll(async () => (await parameter())?.value).toBe(dragged);
-  console.log('saved', (await parameter())?.value);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await parameter())?.value).toBe(2);

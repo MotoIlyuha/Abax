@@ -16,11 +16,7 @@ export default defineConfig({
     locale: 'ru-RU',
     trace: 'retain-on-failure',
   },
-  projects: ['chromium', 'repeat-1', 'repeat-2', 'repeat-3'].map((name) => ({
-    name,
-    ...(name === 'chromium' ? {} : { grep: /переменные независимы/, testMatch: '**/coordinate-plane-graphs.spec.ts' }),
-    use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
-  })),
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } }],
   // сборка нужна и для совместной работы: сервер совместной работы раздаёт гостям dist/
   webServer: {
     command: `npx vite build && npx vite preview --host 127.0.0.1 --port ${PORT} --strictPort`,
