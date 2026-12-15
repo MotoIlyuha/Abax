@@ -128,7 +128,15 @@ function frame(t: number): void {
   const c = ensureCanvas();
   const ctx = c?.getContext('2d');
   if (!c || !ctx) { particles.length = 0; return; }
-  const dpr = window.devicePixelRatio || 1;
+  if (!fxEnabled()) particles.length = 0;
+  if (particles.length === 0) {
+    if (c.width !== 0 || c.height !== 0) {
+      c.width = 0;
+      c.height = 0;
+    }
+    return;
+  }
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = c.clientWidth, h = c.clientHeight;
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
     c.width = Math.round(w * dpr);
@@ -136,7 +144,6 @@ function frame(t: number): void {
   }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  if (!fxEnabled()) particles.length = 0;
   for (const p of particles) {
     const k = p.life / p.max;
     ctx.globalAlpha = Math.max(0, Math.min(1, k)) * 0.85;

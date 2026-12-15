@@ -385,14 +385,19 @@ export interface HistoryRecord {
   state: 'done' | 'current' | 'undone';
 }
 
-/** Подписи соседних снимков: снимки иммутабельны, подпись пары считается один раз. */
-const changeLabels = new WeakMap<readonly Element[], { prev: readonly Element[]; label: string }>();
+/** Подписи соседних снимков: вложенный WeakMap не держит сильную ссылку на prev и не мешает сборке старых снимков. */
+const changeLabels = new WeakMap<readonly Element[], WeakMap<readonly Element[], string>>();
 
 function changeLabel(prev: readonly Element[], next: readonly Element[]): string {
-  const hit = changeLabels.get(next);
-  if (hit && hit.prev === prev) return hit.label;
+  let byPrev = changeLabels.get(next);
+  const hit = byPrev?.get(prev);
+  if (hit !== undefined) return hit;
   const label = describeChange(prev, next);
-  changeLabels.set(next, { prev, label });
+  if (!byPrev) {
+    byPrev = new WeakMap();
+    changeLabels.set(next, byPrev);
+  }
+  byPrev.set(prev, label);
   return label;
 }
 

@@ -44,12 +44,17 @@ class FakeWindow {
   webContents = {
     mainFrame: {},
     send: vi.fn(),
+    invalidate: vi.fn(),
+    toggleDevTools: vi.fn(),
+    isCrashed: () => false,
+    isDestroyed: () => this.destroyed,
     on: (ev: string, fn: (...a: unknown[]) => void) => { this.listeners.set(ev, fn); },
     setWindowOpenHandler: (fn: (d: { url?: string; frameName: string }) => Record<string, any>) => { this.openHandler = fn; },
   };
+  loadCalls = 0;
   constructor(public opts: Record<string, unknown>) { FakeWindow.all.push(this); }
-  async loadURL(u: string) { this.url = u; }
-  async loadFile(f: string) { this.file = f; if (f.includes('missing')) throw new Error('нет файла'); }
+  async loadURL(u: string) { this.url = u; this.loadCalls++; }
+  async loadFile(f: string) { this.file = f; this.loadCalls++; if (f.includes('missing')) throw new Error('нет файла'); }
 }
 
 const handlers = new Map<string, Handler>();
@@ -58,6 +63,7 @@ const dialog = {
   showOpenDialog: vi.fn(),
   showSaveDialog: vi.fn(),
   showErrorBox: vi.fn(),
+  showMessageBox: vi.fn(async () => ({ response: 0 })),
 };
 let userData: string;
 const appData = path.join(os.tmpdir(), 'appdata-fake');
@@ -72,6 +78,9 @@ const fakeElectron = {
     isReady: () => true,
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn((..._args: unknown[]) => true),
+    disableHardwareAcceleration: vi.fn(),
+    relaunch: vi.fn(),
+    exit: vi.fn(),
     on: (ev: string, fn: (...args: any[]) => void) => { appEvents.set(ev, fn); },
     quit: vi.fn(),
     commandLine: { appendSwitch: vi.fn() },
@@ -217,6 +226,39 @@ describe('окно', () => {
       '[doska] renderer gone: crashed',
       '[doska:renderer] boom (a.js:7)',
     ]);
+    err.mockRestore();
+  });
+
+  it('при падении рендерера перезагружает окно и пишет событие в userData/logs/electron.log', async () => {
+    await loadMain({ packaged: true });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const w = FakeWindow.all[0];
+    expect(w.loadCalls).toBe(1);
+    w.listeners.get('render-process-gone')!({}, { reason: 'oom', exitCode: -1 });
+    expect(w.loadCalls).toBe(2);
+    const logPath = path.join(userData, 'logs', 'electron.log');
+    expect(fs.existsSync(logPath)).toBe(true);
+    const logText = fs.readFileSync(logPath, 'utf8');
+    expect(logText).toContain('render-process-gone');
+    expect(logText).toContain('"reason":"oom"');
+    err.mockRestore();
+  });
+
+  it('обрабатывает падение GPU, Ctrl+Shift+I и флаг disable-gpu.flag при старте', async () => {
+    fakeElectron.app.disableHardwareAcceleration.mockClear();
+    fs.writeFileSync(path.join(userData, 'disable-gpu.flag'), '1\n', 'utf8');
+    await loadMain({ packaged: true });
+    expect(fakeElectron.app.disableHardwareAcceleration).toHaveBeenCalledTimes(1);
+
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const w = FakeWindow.all[0];
+    appEvents.get('child-process-gone')!({}, { type: 'GPU', reason: 'crashed', exitCode: 1 });
+    expect(w.webContents.invalidate).toHaveBeenCalledTimes(1);
+
+    const preventDefault = vi.fn();
+    w.listeners.get('before-input-event')!({ preventDefault }, { type: 'keyDown', control: true, shift: true, key: 'I' });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(w.webContents.toggleDevTools).toHaveBeenCalledTimes(1);
     err.mockRestore();
   });
 

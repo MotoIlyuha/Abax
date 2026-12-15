@@ -416,7 +416,14 @@ export function connectCollab(t: CollabTransport, asHost: boolean): Promise<void
       if (usersKnown) showUserEvents(diffUsers(users, next, myUserId), u => collabAvatar(u));
       usersKnown = true;
       users = next;
-      releaseRemoteFades(new Set(next.map(user => user.userId)));
+      const activeUsers = new Set(next.map(user => user.userId));
+      releaseRemoteFades(activeUsers);
+      for (const uid of state.remoteLasers.keys()) {
+        if (!activeUsers.has(uid)) state.remoteLasers.delete(uid);
+      }
+      for (const uid of photos.keys()) {
+        if (!activeUsers.has(uid)) photos.delete(uid);
+      }
       followHostPages(next);
       renderRemoteCursors();
     } else if (m.t === 'avatar') {
@@ -976,6 +983,10 @@ function applyIncomingPointer(m: Record<string, unknown>): void {
   if (!finiteNum(by) || by === myUserId || typeof m.pageId !== 'string') return;
   if (m.pageId !== state.pageId) {
     // Отрыв может прийти уже после того, как наблюдатель сменил страницу.
+    if (m.k === 'laser' && m.end === true) {
+      const laser = state.remoteLasers.get(by);
+      if (laser) laser.down = false;
+    }
     const active = remoteFades.get(by);
     if (m.k === 'fade' && m.end === true && active?.pageId === m.pageId && active.sid === m.sid) {
       setFadeStrokeEnd(by, performance.now());

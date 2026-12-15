@@ -143,8 +143,39 @@ describe('AssetStore с IndexedDB', () => {
 
   it('сломанный IndexedDB не мешает: остаётся память', async () => {
     const broken = { open: () => { throw new Error('нет доступа'); } } as unknown as IDBFactory;
-    const store = new AssetStore({ idb: broken });
-    const { strippedProject } = await store.extractProjectAssets(project(img('1', PNG_A)));
-    expect(srcs(await store.hydrateProjectAssets(strippedProject))).toEqual([PNG_A]);
+    const store = new AssetStore({ idb: broken, maxMemChars: 10 });
+    const { strippedProject } = await store.extractProjectAssets(project(img('1', PNG_A), img('2', PNG_B)));
+    expect(srcs(await store.hydrateProjectAssets(strippedProject))).toEqual([PNG_A, PNG_B]);
+  });
+
+  it('ограничивает кэш в памяти при наличии IndexedDB и не перезаписывает уже сохранённые ассеты', async () => {
+    let puts = 0;
+    const data = new Map<string, unknown>();
+    const later = (req: Record<string, any>, result: unknown) => queueMicrotask(() => { req.result = result; req.onsuccess?.(); });
+    const objStore = {
+      put: (v: unknown, k: string) => { puts++; const r: Record<string, any> = {}; data.set(k, v); later(r, k); return r; },
+      get: (k: string) => { const r: Record<string, any> = {}; later(r, data.get(k)); return r; },
+    };
+    const db = { createObjectStore: () => objStore, transaction: () => ({ objectStore: () => objStore }) };
+    const factory = {
+      open: () => {
+        const r: Record<string, any> = { result: db };
+        queueMicrotask(() => { r.onupgradeneeded?.(); r.onsuccess?.(); });
+        return r;
+      },
+    } as unknown as IDBFactory;
+
+    const store = new AssetStore({ idb: factory, maxMemChars: PNG_A.length + 10 });
+    const p = project(img('1', PNG_A), img('2', PNG_B));
+    const { strippedProject } = await store.extractProjectAssets(p);
+    // Вторая картинка вытесняет первую из памяти, но обе остаются доступны через IndexedDB.
+    expect(store.size).toBe(1);
+    expect(puts).toBe(2);
+
+    // Повторный вынос того же проекта не перезаписывает уже сохранённые картинки в IndexedDB.
+    await store.extractProjectAssets(p);
+    expect(puts).toBe(2);
+
+    expect(srcs(await store.hydrateProjectAssets(strippedProject))).toEqual([PNG_A, PNG_B]);
   });
 });
