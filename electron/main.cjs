@@ -4,6 +4,12 @@ const fs = require('fs/promises');
 const fss = require('fs');
 const { createShareServer, MAX_EDITORS } = require('./share.cjs');
 const { createCloudLink, normalizeRelayUrl, cloudGuestUrl } = require('./cloud-link.cjs');
+const {
+  shouldDisableGpu,
+  createDiagnosticsLog,
+  renameWithRetry,
+  createRecoveryController,
+} = require('./window-recovery.cjs');
 
 const isDev = !app.isPackaged;
 
@@ -19,6 +25,14 @@ const PROTOCOL_PREFIX = `${PROTOCOL}://`;
 // обновления до Abax пользователь увидел бы пустой список проектов.
 const userDataOverride = app.commandLine.getSwitchValue?.('user-data-dir');
 app.setPath('userData', userDataOverride ? path.resolve(userDataOverride) : path.join(app.getPath('appData'), 'Doska'));
+
+const activeUserData = app.getPath('userData');
+const diagnostics = createDiagnosticsLog(activeUserData);
+const gpuMode = shouldDisableGpu(activeUserData, process.env, process.argv);
+if (gpuMode.disabled) {
+  app.disableHardwareAcceleration?.();
+  diagnostics.write('warn', 'gpu-disabled-at-startup', { reason: gpuMode.reason });
+}
 
 // Окно демонстрации показывают в видеозвонке, часто спрятанным за основным окном.
 // Иначе Chromium на Windows считает перекрытое окно скрытым и перестаёт его рисовать —
@@ -39,6 +53,27 @@ const protocolUrl = argv => argv.find(a => typeof a === 'string' && a.startsWith
 // Запуск по ссылке с нуля (Windows/Linux): система передаёт её в argv.
 pendingLink = protocolUrl(process.argv);
 
+function loadMainContent(win) {
+  if (!win || win.isDestroyed()) return Promise.resolve();
+  if (isDev) {
+    return Promise.resolve(win.loadURL('http://localhost:5173'));
+  }
+  return Promise.resolve(win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'))).catch(err => {
+    console.error('[doska] loadFile failed:', err);
+    diagnostics.write('error', 'load-file-failed', { error: String(err) });
+    dialog.showErrorBox('Abax - ошибка загрузки', String(err));
+  });
+}
+
+const recovery = createRecoveryController({
+  getWindow: () => mainWindow,
+  loadWindow: loadMainContent,
+  log: diagnostics,
+  dialog,
+  app,
+  userDataDir: activeUserData,
+});
+
 async function createWindow() {
   const win = new BrowserWindow({
     width: 1440,
@@ -58,19 +93,22 @@ async function createWindow() {
     },
   });
   mainWindow = win;
-  const publishMaximized = () => win.webContents.send('window:maximized', win.isMaximized());
+  const publishMaximized = () => {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed?.()) {
+      win.webContents.send('window:maximized', win.isMaximized());
+    }
+  };
   win.on('maximize', publishMaximized);
   win.on('unmaximize', publishMaximized);
+  win.on('unresponsive', () => recovery.onUnresponsive(win));
+  win.on('responsive', () => recovery.onResponsive());
+  win.on('closed', () => {
+    recovery.dispose();
+    if (mainWindow === win) mainWindow = null;
+  });
   win.maximize();
   win.show();
-  if (isDev) {
-    win.loadURL('http://localhost:5173');
-  } else {
-    win.loadFile(path.join(__dirname, '..', 'dist', 'index.html')).catch(err => {
-      console.error('[doska] loadFile failed:', err);
-      dialog.showErrorBox('Abax - ошибка загрузки', String(err));
-    });
-  }
+  void loadMainContent(win);
   // окно демонстрации: без меню и без троттлинга — оно почти всегда в фоне
   win.webContents.setWindowOpenHandler(({ url, frameName }) => {
     // внешние ссылки (раздел «О проекте») — в браузере системы, а не в окне с нашим preload
@@ -94,14 +132,27 @@ async function createWindow() {
   win.webContents.on('did-create-window', (child, { frameName }) => {
     if (frameName === PRESENT_FRAME) child.removeMenu();
   });
+  win.webContents.on('before-input-event', (event, input) => {
+    recovery.onBeforeInputEvent(win, event, input);
+  });
   win.webContents.on('did-fail-load', (_e, code, desc, url) => {
     console.error(`[doska] did-fail-load: ${code} ${desc} ${url}`);
+    diagnostics.write('error', 'did-fail-load', { code, desc, url });
   });
   win.webContents.on('render-process-gone', (_e, details) => {
     console.error('[doska] renderer gone:', details.reason);
+    recovery.onRenderProcessGone(win, details);
   });
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
-    if (level >= 2) console.error(`[doska:renderer] ${message} (${sourceId}:${line})`);
+    if (level >= 2) {
+      console.error(`[doska:renderer] ${message} (${sourceId}:${line})`);
+      diagnostics.write('error', 'renderer-console', {
+        level,
+        message: String(message).slice(0, 500),
+        sourceId,
+        line,
+      });
+    }
   });
 }
 
@@ -308,7 +359,7 @@ function writeBoardFile(id, json) {
     const p = boardPath(id);
     const tmp = `${p}.tmp`;
     await fs.writeFile(tmp, json, 'utf8');
-    await fs.rename(tmp, p); // атомарная замена
+    await renameWithRetry(tmp, p); // атомарная замена с повтором при блокировке на Windows
   });
   boardWrites.set(key, task);
   return task.finally(() => {
@@ -343,7 +394,17 @@ ipcMain.handle('export:png', async (_e, { dataUrl, name }) => {
 });
 
 if (primaryInstance) {
+  app.on('child-process-gone', (_e, details) => {
+    console.error('[doska] child process gone:', details.type, details.reason);
+    recovery.onChildProcessGone(details);
+  });
   app.whenReady().then(async () => {
+    diagnostics.write('info', 'app-ready', {
+      platform: process.platform,
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      gpuDisabled: gpuMode.disabled,
+    });
     registerProtocol();
     await createWindow();
     if (pendingLink) handleProtocolUrl(pendingLink);
