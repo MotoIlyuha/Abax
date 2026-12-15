@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Abax - онлайн-доска для математики: живые графики с параметрами, рукописные формулы, стереометрия и совместная работа. Ученик заходит по ссылке без регистрации."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>Abax - онлайн-доска для математики</title>
+    <link rel="icon" href="../logo.svg" type="image/svg+xml" />
+    <script type="module" crossorigin src="../assets/landing-JPbF53wQ.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/modulepreload-polyfill-B5Qt9EMX.js">
+    <link rel="stylesheet" crossorigin href="../assets/landing-s5AzJwOb.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Перейти к содержанию</a>
+
+    <header class="topbar">
+      <div class="shell topbar__inner">
+        <a class="brand" href="../">
+          <img src="../logo.svg" width="30" height="30" alt="" />
+          <span>Abax</span>
+        </a>
+
+        <nav class="topnav" aria-label="Разделы страницы">
+          <a href="#scenarios">Возможности</a>
+          <a href="#tutor">Для репетиторов</a>
+          <a href="#pricing">Тарифы</a>
+          <a href="#faq">Вопросы</a>
+        </nav>
+
+        <div class="topbar__actions">
+          <button
+            class="theme-toggle"
+            type="button"
+            data-theme-toggle
+            aria-label="Включить тёмную тему"
+            aria-pressed="false"
+          >
+            <svg
+              class="theme-toggle__sun"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7" />
+              <path
+                d="M12 2.4v2.2M12 19.4v2.2M2.4 12h2.2M19.4 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+              />
+            </svg>
+            <svg
+              class="theme-toggle__moon"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+          <a class="btn btn--primary btn--compact" href="../">Открыть доску</a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero">
+        <div class="shell">
+          <p class="pill">Без регистрации · работает в браузере, на Windows и Android</p>
+          <h1 class="hero__title">Онлайн-доска для математики, которая открывается сразу</h1>
+          <p class="hero__lead">
+            Живые графики с параметрами, рукописные формулы, стереометрия и совместная работа в одном окне. Ученик
+            заходит по ссылке без регистрации.
+          </p>
+          <div class="hero__cta">
+            <a class="btn btn--primary" href="../">Открыть доску сейчас</a>
+            <a class="btn btn--ghost" href="https://github.com/MotoIlyuha/Abax/releases/latest" rel="noreferrer"
+              >Скачать приложение</a
+            >
+          </div>
+          <p class="hero__facts">
+            <span>Локальный режим бесплатно навсегда</span>
+            <span aria-hidden="true">·</span>
+            <span>14 дней Tutor бесплатно</span>
+            <span aria-hidden="true">·</span>
+            <span>Без автопродления</span>
+          </p>
+
+          <figure class="stage">
+            <video
+              class="stage__video"
+              id="hero-video"
+              muted
+              loop
+              playsinline
+              preload="metadata"
+              width="1280"
+              height="720"
+              poster="../promo/hero-light-poster.png"
+              data-poster-light="../promo/hero-light-poster.png"
+              data-poster-dark="../promo/hero-dark-poster.png"
+              aria-label="Запись урока на доске Abax: параметр меняет параболу, курсор ученицы переходит к точке пересечения"
+            >
+              <source
+                src="../promo/hero-light.webm"
+                type="video/webm"
+                data-src-light="../promo/hero-light.webm"
+                data-src-dark="../promo/hero-dark.webm"
+              />
+              <source
+                src="../promo/hero-light.mp4"
+                type="video/mp4"
+                data-src-light="../promo/hero-light.mp4"
+                data-src-dark="../promo/hero-dark.mp4"
+              />
+            </video>
+            <figcaption class="stage__bar">
+              <span class="stage__hint"
+                >Настоящая запись: параметр a от 0,4 до 1,3, координаты пересчитываются на лету</span
+              >
+              <button class="stage__toggle" type="button" data-video-toggle aria-label="Пауза">
+                <svg class="icon-pause" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                  <path
+                    d="M9 5v14M15 5v14"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <svg class="icon-play" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+                  <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" />
+                </svg>
+              </button>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section" id="scenarios">
+        <div class="shell">
+          <header class="section__head">
+            <p class="kicker">Сценарии</p>
+            <h2>Один урок, без переключения между окнами</h2>
+            <p class="section__lead">
+              Три вещи, ради которых преподаватели держат Abax открытым: математика, работа вдвоём и порядок в проектах.
+            </p>
+          </header>
+
+          <div class="tabs">
+            <div class="tabs__list" role="tablist" aria-label="Сценарии урока">
+              <button
+                class="tabs__tab"
+                role="tab"
+                type="button"
+                id="tab-math"
+                aria-controls="panel-math"
+                aria-selected="true"
+              >
+                Живая математика
+              </button>
+              <button
+                class="tabs__tab"
+                role="tab"
+                type="button"
+                id="tab-collab"
+                aria-controls="panel-collab"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Совместная работа
+              </button>
+              <button
+                class="tabs__tab"
+                role="tab"
+                type="button"
+                id="tab-order"
+                aria-controls="panel-order"
+                aria-selected="false"
+                tabindex="-1"
+              >
+                Проекты и старт
+              </button>
+            </div>
+
+            <div class="tabs__panel" role="tabpanel" id="panel-math" aria-labelledby="tab-math" tabindex="0">
+              <figure class="shot">
+                <img
+                  src="../promo/promo-hero-light.webp"
+                  data-src-light="../promo/promo-hero-light.webp"
+                  data-src-dark="../promo/promo-hero-dark.webp"
+                  alt="Доска Abax: координатная плоскость с параболой и прямой, подписи точек пересечения, формулы и призма"
+                  width="1600"
+                  height="1060"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+              <div class="panel">
+                <h3>Живая математика</h3>
+                <p>
+                  Координатная плоскость с несколькими графиками: корни, экстремумы и точки пересечения находятся сами,
+                  а параметр можно анимировать на глазах у ученика.
+                </p>
+                <ul class="ticks">
+                  <li>
+                    Клавиатурный и рукописный ввод формул: распознавание идёт на устройстве, без отправки в облако
+                  </li>
+                  <li>Формулу можно перетащить прямо на график и сразу увидеть, что получилось</li>
+                  <li>Стереометрия с объёмом тел и импорт PDF для готовых условий</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="tabs__panel" role="tabpanel" id="panel-collab" aria-labelledby="tab-collab" tabindex="0" hidden>
+              <figure class="shot">
+                <img
+                  src="../promo/promo-collab-light.webp"
+                  data-src-light="../promo/promo-collab-light.webp"
+                  data-src-dark="../promo/promo-collab-dark.webp"
+                  alt="Совместная работа: стикеры по колонкам, карточка комментария к стикеру, мини-график и курсор ученицы"
+                  width="1600"
+                  height="1060"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+              <div class="panel">
+                <h3>Совместная работа под контролем</h3>
+                <p>
+                  Ученик открывает ссылку и работает рядом: видно курсоры, чат комнаты и комментарии к конкретным
+                  записям.
+                </p>
+                <ul class="ticks">
+                  <li>Ваши элементы защищены: случайно стереть чертёж или условие ученик не сможет</li>
+                  <li>Права на каждую страницу, скрытые страницы и именной адрес доски</li>
+                  <li>Комментарии и реакции прямо к объектам, без переписки в мессенджере</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="tabs__panel" role="tabpanel" id="panel-order" aria-labelledby="tab-order" tabindex="0" hidden>
+              <figure class="shot">
+                <img
+                  src="../promo/promo-catalog-light.webp"
+                  data-src-light="../promo/promo-catalog-light.webp"
+                  data-src-dark="../promo/promo-catalog-dark.webp"
+                  alt="Каталог проектов Abax: миниатюры досок, примеры досок и список проектов"
+                  width="1600"
+                  height="1060"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+              <div class="panel">
+                <h3>Порядок в проектах и быстрый старт</h3>
+                <p>
+                  Каталог с живыми миниатюрами, готовые примеры досок и многостраничные уроки: начать занятие можно за
+                  минуту.
+                </p>
+                <ul class="ticks">
+                  <li>Таблицы и стикеры для плана урока и разбора задач</li>
+                  <li>Готовые примеры досок: графики, стереометрия, план недели</li>
+                  <li>Браузер, приложение для Windows и Android, локальные файлы JSON</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section--tight" aria-labelledby="engineering">
+        <div class="shell">
+          <header class="section__head">
+            <p class="kicker">Как устроено</p>
+            <h2 id="engineering">Инженерные решения, которые заметны на уроке</h2>
+          </header>
+          <ul class="grid">
+            <li class="card">
+              <span class="card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                  <path
+                    d="M13 3 5 13.5h5L9.5 21 19 10h-5.5L13 3Z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <h3>Мгновенный вход для ученика</h3>
+              <p>Без аккаунта и оплаты: достаточно открыть ссылку на компьютере, планшете или телефоне.</p>
+            </li>
+            <li class="card">
+              <span class="card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                  <path
+                    d="M4 19c3.5 0 3.5-5.5 7-5.5S15 19 20 19"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M4 11h16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-dasharray="2 3"
+                  />
+                </svg>
+              </span>
+              <h3>Рукописные формулы локально</h3>
+              <p>Пишете стилусом или мышью, распознавание идёт на устройстве и превращает рукопись в чистую запись.</p>
+            </li>
+            <li class="card">
+              <span class="card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                  <path
+                    d="M12 3.5 5 6.4v5.2c0 4.2 2.9 7.4 7 8.9 4.1-1.5 7-4.7 7-8.9V6.4L12 3.5Z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="m9 12 2.2 2.3L15.4 10"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </span>
+              <h3>Защита материалов урока</h3>
+              <p>Права проверяет сервер: чужие объекты защищены от копирования и случайного редактирования.</p>
+            </li>
+            <li class="card">
+              <span class="card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                  <path
+                    d="M3 16c2.5 0 3-7 5.5-7S11 16 13.5 16 16 9 18.5 9"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                  />
+                  <circle cx="20.5" cy="9" r="1.6" fill="currentColor" />
+                </svg>
+              </span>
+              <h3>Плавность на большом холсте</h3>
+              <p>Собственный движок на Canvas 2D без тяжёлых фреймворков: перо и PDF работают отзывчиво.</p>
+            </li>
+            <li class="card">
+              <span class="card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                  <path
+                    d="M7 18a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.7-1.2A3.9 3.9 0 0 1 18 18H7Z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linejoin="round"
+                  />
+                  <path d="M4 21h16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+              </span>
+              <h3>Без привязки к облаку</h3>
+              <p>
+                Локальные проекты с импортом и экспортом JSON, комната напрямую между браузерами или облачная
+                синхронизация.
+              </p>
+            </li>
+            <li class="card">
+              <span class="card__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+                  <rect
+                    x="3"
+                    y="4.5"
+                    width="18"
+                    height="11"
+                    rx="1.8"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                  />
+                  <path
+                    d="M9 20h6M12 15.5V20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.7"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </span>
+              <h3>Свои приложения</h3>
+              <p>Веб-версия, десктоп для Windows на Electron и приложение для Android из одного набора кода.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="band" id="tutor">
+        <div class="shell band__inner">
+          <div class="band__text">
+            <p class="kicker">Abax Tutor</p>
+            <h2>Кабинет преподавателя рядом с доской</h2>
+            <p class="band__lead">
+              Доска соединяется с кабинетом репетитора: задания, ответы и история занятий находятся в одном месте, а не
+              в трёх вкладках и переписке.
+            </p>
+            <ul class="ticks ticks--band">
+              <li>Встроенный каталог заданий ОГЭ и ЕГЭ: задание добавляется на доску прямо во время урока</li>
+              <li>
+                Проверка ответов и управление показом решений: ученик видит ответ только тогда, когда вы его откроете
+              </li>
+              <li>Ученики, расписание и история занятий, привязанная к доскам</li>
+            </ul>
+            <a class="btn btn--primary" href="../">Попробовать Tutor 14 дней бесплатно</a>
+          </div>
+          <ul class="band__cards">
+            <li>
+              <h3>Задание на доске</h3>
+              <p>Выбираете задачу из каталога, и условие появляется на странице урока.</p>
+            </li>
+            <li>
+              <h3>Ответ под контролем</h3>
+              <p>Решение и ответ открываются по кнопке, по умолчанию они скрыты.</p>
+            </li>
+            <li>
+              <h3>История урока</h3>
+              <p>К каждому занятию остаётся доска и записи, к ним можно вернуться.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section" id="pricing">
+        <div class="shell">
+          <header class="section__head">
+            <p class="kicker">Тарифы</p>
+            <h2>Одна оплата за срок, без автопродления</h2>
+            <p class="section__lead">
+              Ученикам вход на доску всегда бесплатный. Платите только за облачные функции и кабинет преподавателя.
+            </p>
+          </header>
+
+          <div class="switch" role="group" aria-label="Срок оплаты" data-period-switch>
+            <button class="switch__button is-active" type="button" data-period="month" aria-pressed="true">
+              <span>Месяц</span>
+              <small>30 дней</small>
+            </button>
+            <button class="switch__button" type="button" data-period="quarter" aria-pressed="false">
+              <span>3 месяца</span>
+              <small>90 дней</small>
+            </button>
+            <button class="switch__button" type="button" data-period="year" aria-pressed="false">
+              <span>Год</span>
+              <small>365 дней</small>
+              <span class="switch__badge">выгоднее</span>
+            </button>
+          </div>
+
+          <div class="tariffs">
+            <article class="tariff">
+              <h3>Бесплатный</h3>
+              <p class="tariff__price">
+                <span class="tariff__amount">0 ₽</span>
+                <span class="tariff__term">навсегда</span>
+              </p>
+              <p class="tariff__meta">Локальная доска без регистрации</p>
+              <ul class="ticks ticks--small">
+                <li>Формулы, графики, стереометрия и PDF</li>
+                <li>Локальные проекты и экспорт в JSON</li>
+                <li>Работа в браузере и приложениях</li>
+              </ul>
+              <p class="tariff__foot">Облако и кабинет преподавателя включаются на Pro и Tutor.</p>
+              <a class="btn btn--ghost btn--block" href="../">Открыть доску</a>
+            </article>
+
+            <article class="tariff" data-plan="pro">
+              <h3>Pro</h3>
+              <p class="tariff__price">
+                <span class="tariff__amount" data-amount>399 ₽</span>
+                <span class="tariff__term" data-term>за месяц</span>
+              </p>
+              <p class="tariff__meta" data-meta>30 дней доступа</p>
+              <ul class="ticks ticks--small">
+                <li>Облачные проекты и страницы без ограничений тарифа</li>
+                <li>История изменений и именной адрес доски</li>
+                <li>Настройки доступа и защита от копирования</li>
+              </ul>
+              <dl class="tariff__periods" aria-label="Цены Pro по срокам">
+                <div data-period-row="month">
+                  <dt>Месяц</dt>
+                  <dd>399 ₽</dd>
+                </div>
+                <div data-period-row="quarter">
+                  <dt>3 месяца</dt>
+                  <dd>999 ₽</dd>
+                </div>
+                <div data-period-row="year">
+                  <dt>Год</dt>
+                  <dd>3 499 ₽</dd>
+                </div>
+              </dl>
+              <a class="btn btn--ghost btn--block" href="../plans/index.html">Выбрать Pro</a>
+            </article>
+
+            <article class="tariff tariff--accent" data-plan="tutor">
+              <p class="tariff__badge">14 дней бесплатно</p>
+              <h3>Tutor</h3>
+              <p class="tariff__price">
+                <span class="tariff__amount" data-amount>699 ₽</span>
+                <span class="tariff__term" data-term>за месяц</span>
+              </p>
+              <p class="tariff__meta" data-meta>30 дней доступа</p>
+              <ul class="ticks ticks--small">
+                <li>Всё из Pro</li>
+                <li>Каталог заданий ОГЭ и ЕГЭ на доске</li>
+                <li>Проверка ответов и показ решений</li>
+                <li>Кабинет преподавателя: ученики, расписание, история</li>
+              </ul>
+              <dl class="tariff__periods" aria-label="Цены Tutor по срокам">
+                <div data-period-row="month">
+                  <dt>Месяц</dt>
+                  <dd>699 ₽</dd>
+                </div>
+                <div data-period-row="quarter">
+                  <dt>3 месяца</dt>
+                  <dd>1 499 ₽</dd>
+                </div>
+                <div data-period-row="year">
+                  <dt>Год</dt>
+                  <dd>5 499 ₽</dd>
+                </div>
+              </dl>
+              <a class="btn btn--primary btn--block" href="../">Начать 14 дней бесплатно</a>
+            </article>
+          </div>
+
+          <p class="pricing__note">
+            Оплата картой или СБП через ЮKassa. Разовая оплата за весь срок, без автопродления. Для учеников вход на
+            доску всегда бесплатный.
+            <a href="../plans/index.html">Подробные условия</a>
+          </p>
+        </div>
+      </section>
+
+      <section class="section section--tight section--faq" id="faq">
+        <div class="shell">
+          <header class="section__head">
+            <p class="kicker">Вопросы</p>
+            <h2>Что обычно спрашивают перед первым уроком</h2>
+          </header>
+          <div class="faq">
+            <details class="faq__item">
+              <summary>Нужно ли ученику регистрироваться или платить?</summary>
+              <p>
+                Нет. Доска открывается по ссылке: ученик сразу рисует, решает и видит ваши записи. Платная подписка
+                нужна только преподавателю и только для облачных функций.
+              </p>
+            </details>
+            <details class="faq__item">
+              <summary>Нужно ли привязывать карту для 14 дней Tutor?</summary>
+              <p>
+                Нет. Пробный период начинается без карты, а оплата потом разовая: вы выбираете срок и платите за него
+                один раз, автосписаний нет.
+              </p>
+            </details>
+            <details class="faq__item">
+              <summary>Что будет с досками, если подписка закончится?</summary>
+              <p>
+                Доски не удаляются. Локальный режим доступен всегда, а облачные функции и кабинет просто
+                приостанавливаются до следующей оплаты.
+              </p>
+            </details>
+            <details class="faq__item">
+              <summary>Подойдёт ли доска для планшета со стилусом?</summary>
+              <p>
+                Да. Рисование пером, настройка панели инструментов и рукописные формулы работают на iPad и на
+                графических планшетах, привязанных к компьютеру.
+              </p>
+            </details>
+            <details class="faq__item">
+              <summary>Есть ли встроенная видеосвязь?</summary>
+              <p>
+                Нет, и это осознанно: Abax не спорит с вашим привычным звонком. Доска живёт в соседней вкладке рядом с
+                Zoom, Telegram или Телемостом.
+              </p>
+            </details>
+            <details class="faq__item">
+              <summary>Можно ли работать без облака и хранить уроки у себя?</summary>
+              <p>
+                Да. Проекты можно держать локально, переносить через JSON и открывать в приложении для Windows или
+                Android. Облако включается только тогда, когда нужно.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <section class="final">
+        <div class="shell final__inner">
+          <h2>Попробуйте на следующем уроке: доска откроется за секунду</h2>
+          <p>Ссылка, браузер и ученик рядом. Всё остальное Abax уже умеет.</p>
+          <a class="btn btn--primary btn--large" href="../">Открыть Abax</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="shell footer__inner">
+        <div class="footer__brand">
+          <img src="../logo.svg" width="26" height="26" alt="" />
+          <span>Abax - доска для занятий по математике</span>
+        </div>
+        <nav class="footer__links" aria-label="Документы и контакты">
+          <a href="../plans/index.html">Тарифы</a>
+          <a href="../offer/index.html">Публичная оферта</a>
+          <a href="../privacy/index.html">Обработка персональных данных</a>
+          <a href="../terms/index.html">Условия использования</a>
+          <a href="../contacts/index.html">Контакты и реквизиты</a>
+          <a href="https://github.com/MotoIlyuha/Abax" rel="noreferrer">GitHub</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
