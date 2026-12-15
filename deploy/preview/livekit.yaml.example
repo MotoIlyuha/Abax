@@ -1,0 +1,27 @@
+port: 7880
+bind_addresses:
+  - 127.0.0.1
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: true
+room:
+  auto_create: false
+turn:
+  enabled: true
+  domain: turn.abaxboard.ru
+  tls_port: 5349
+  udp_port: 3478
+  bind_addresses:
+    - 0.0.0.0
+  proxy_protocol: true
+  proxy_protocol_trusted_cidrs:
+    - 127.0.0.1/32
+  relay_range_start: 55000
+  relay_range_end: 55100
+  cert_file: /etc/letsencrypt/live/abax-preview/fullchain.pem
+  key_file: /etc/letsencrypt/live/abax-preview/privkey.pem
+keys:
+  REPLACE_PREVIEW_KEY: REPLACE_PREVIEW_SECRET
+logging:
+  level: warn

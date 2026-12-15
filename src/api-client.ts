@@ -107,6 +107,7 @@ export function normalizeApiUrl(raw: unknown): string {
  * туннель (PUBLIC_API_URL) не нужен, открыли через туннель — запросы идут через него же.
  */
 export function apiBase(): string {
+  if (typeof __ABAX_PREVIEW__ !== 'undefined' && __ABAX_PREVIEW__) return location.origin;
   const local = normalizeApiUrl(store(API_URL_KEY));
   if (local) return local;
   if (typeof location !== 'undefined' && location.origin === 'https://tutor.abaxboard.ru') return location.origin;
@@ -136,6 +137,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   let loginInFlight: Promise<string> | null = null;
 
   async function send<T>(method: string, path: string, body: unknown, headers: Record<string, string>, asText = false): Promise<T> {
+    if (typeof __ABAX_PREVIEW__ !== 'undefined' && __ABAX_PREVIEW__) {
+      // Preview использует host-only cookie. Authorization занят HTTPS-шлюзом.
+      delete headers.Authorization;
+    }
     let res: Response;
     try {
       res = await doFetch(base + path, {

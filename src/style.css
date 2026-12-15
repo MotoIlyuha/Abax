@@ -1,3 +1,5 @@
+@import './board-call.css';
+@import './calls/board-panel.css';
 @import './scrollbar.css';
 @import './tables/style.css';
 :root {
@@ -455,7 +457,7 @@ select {
 #canvas-wrap {
   --pages-bottom: 12px;
   --pages-button-height: 40px;
-  position: relative; flex: 1; min-width: 0; overflow: hidden;
+  position: relative; flex: 1; min-width: 0; overflow: clip;
 }
 #board { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; cursor: crosshair; }
 

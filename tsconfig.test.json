@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "admin", "shared", "server", "tests", "e2e", ".storybook", "stories", "vitest.config.ts", "playwright.config.ts"]
+  "include": ["src", "admin", "shared", "labs", "server", "tests", "e2e", ".storybook", "stories", "vitest.config.ts", "playwright.config.ts"]
 }

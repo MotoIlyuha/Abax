@@ -1,3 +1,4 @@
+import { confirmCallExit } from './board-call';
 import type { Camera, Page, Project, ProjectMeta } from './types';
 import { finishLocalPlanePlayback } from './coordinate-plane-playback';
 import { finishLocalTrigPlayback } from './trigonometric-circle-playback';
@@ -94,7 +95,12 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     }
     if (!state.dirty) return;
     state.dirty = false;
-    await storage.save(state.project);
+    try {
+      await storage.save(state.project);
+    } catch (error) {
+      state.dirty = true;
+      throw error;
+    }
     const meta = projectMeta(state.project);
     state.projects = [meta, ...state.projects.filter((m) => m.id !== meta.id)];
     localStorage.setItem('doska.last', JSON.stringify({ pid: state.project.id, pageId: realPageId() }));
@@ -109,7 +115,9 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
         scheduleSave();
         return;
       }
-      void saveNow();
+      void saveNow().catch((error) => {
+        console.error('Не удалось автосохранить проект', error);
+      });
     }, 600);
   }
 
@@ -198,6 +206,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       requestUpgrade('projects');
       return null;
     }
+    if (!confirmCallExit()) return null;
     copying = true;
     try {
       finishLocalPlanePlayback();
@@ -349,6 +358,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   async function openProjectHandler(project: Project, pageId?: string): Promise<void> {
+    if (project.id !== state.project.id && !confirmCallExit()) return;
     finishLocalPlanePlayback();
     finishLocalTrigPlayback();
     await saveNow();
@@ -554,6 +564,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   async function createProjectHandler(v: ProjectFormValues): Promise<void> {
+    if (!confirmCallExit()) return;
     // пока окно было открыто, лимит мог исчерпаться (проект пришёл из облака)
     if (limitsEnforced() && !canCreateProject(userPlan(), state.projects.length)) {
       requestUpgrade('projects');
@@ -1683,6 +1694,16 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
         homeSortDropdown?.close(true);
         previewObserver?.disconnect();
         catalogObserver?.disconnect();
+        for (const pages of homeThumbs.values()) {
+          for (const thumb of pages.values()) {
+            thumb.cv.width = 0;
+            thumb.cv.height = 0;
+            thumb.shot = null;
+          }
+        }
+        homeThumbs.clear();
+        homeProjects.clear();
+        home.textContent = '';
       }
       if (isHome) {
         carouselPos.clear();

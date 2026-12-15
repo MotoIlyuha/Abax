@@ -75,9 +75,14 @@ export async function computeAssetHash(dataUrlOrBytes: string | Uint8Array): Pro
 export interface AssetStoreOptions {
   /** IndexedDB для долговременного хранения; по умолчанию — глобальный, если он есть; null — только память. */
   idb?: IDBFactory | null;
+  /** Предел памяти в символах при наличии IndexedDB (по умолчанию 64 МиБ). */
+  maxMemChars?: number;
 }
 
 type Dict = Record<string, string>;
+
+const DEFAULT_MAX_MEM_CHARS = 64 * 1024 * 1024;
+const MAX_HASH_CACHE_ENTRIES = 128;
 
 function request<T>(req: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -88,11 +93,47 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 
 export class AssetStore {
   private readonly mem = new Map<string, string>();
+  private readonly srcHashes = new Map<string, string>();
+  private readonly persisted = new Set<string>();
+  private memChars = 0;
   private readonly idb: IDBFactory | null;
+  private readonly maxMemChars: number;
   private dbPromise: Promise<IDBDatabase | null> | null = null;
 
   constructor(opts: AssetStoreOptions = {}) {
     this.idb = opts.idb !== undefined ? opts.idb : (typeof indexedDB !== 'undefined' ? indexedDB : null);
+    this.maxMemChars = opts.maxMemChars ?? DEFAULT_MAX_MEM_CHARS;
+  }
+
+  private trimMem(keepHash?: string): void {
+    if (!this.idb || this.memChars <= this.maxMemChars) return;
+    for (const [key, value] of this.mem) {
+      if (this.mem.size <= 1 || this.memChars <= this.maxMemChars) break;
+      if (key === keepHash || !this.persisted.has(key)) continue;
+      this.mem.delete(key);
+      this.memChars -= value.length;
+    }
+  }
+
+  private rememberMem(hash: string, dataUrl: string): void {
+    const prev = this.mem.get(hash);
+    if (prev !== undefined) {
+      this.memChars -= prev.length;
+      this.mem.delete(hash);
+    }
+    this.mem.set(hash, dataUrl);
+    this.memChars += dataUrl.length;
+    this.trimMem(hash);
+  }
+
+  private rememberSrcHash(src: string, hash: string): void {
+    if (this.srcHashes.has(src)) this.srcHashes.delete(src);
+    this.srcHashes.set(src, hash);
+    while (this.srcHashes.size > MAX_HASH_CACHE_ENTRIES) {
+      const oldest = this.srcHashes.keys().next().value;
+      if (oldest === undefined) break;
+      this.srcHashes.delete(oldest);
+    }
   }
 
   private db(): Promise<IDBDatabase | null> {
@@ -110,21 +151,34 @@ export class AssetStore {
 
   /** Положить картинку под хэшем (в памяти и, если есть, в IndexedDB). */
   async put(hash: string, dataUrl: string): Promise<void> {
-    this.mem.set(hash, dataUrl);
+    this.rememberMem(hash, dataUrl);
     const db = await this.db();
     if (!db) return;
-    try { await request(db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).put(dataUrl, hash)); } catch { /* память остаётся */ }
+    if (this.persisted.has(hash)) return;
+    try {
+      await request(db.transaction(DB_STORE, 'readwrite').objectStore(DB_STORE).put(dataUrl, hash));
+      this.persisted.add(hash);
+      this.trimMem(hash);
+    } catch { /* память остаётся */ }
   }
 
   /** Картинка по хэшу; undefined — неизвестна. */
   async get(hash: string): Promise<string | undefined> {
     const cached = this.mem.get(hash);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      this.mem.delete(hash);
+      this.mem.set(hash, cached);
+      return cached;
+    }
     const db = await this.db();
     if (!db) return undefined;
     try {
       const v = await request(db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(hash));
-      if (typeof v === 'string') { this.mem.set(hash, v); return v; }
+      if (typeof v === 'string') {
+        this.persisted.add(hash);
+        this.rememberMem(hash, v);
+        return v;
+      }
     } catch { /* нет в IndexedDB */ }
     return undefined;
   }
@@ -146,7 +200,8 @@ export class AssetStore {
       if (el.type !== 'image' || !isDataImage(el.src)) return el;
       let hash = hashes.get(el.src);
       if (!hash) {
-        hash = await computeAssetHash(el.src);
+        hash = this.srcHashes.get(el.src) ?? await computeAssetHash(el.src);
+        this.rememberSrcHash(el.src, hash);
         hashes.set(el.src, hash);
         assets[hash] = el.src;
         await this.put(hash, el.src);

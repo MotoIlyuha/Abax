@@ -14,6 +14,11 @@ import { signedIn } from './profile-sync';
 // Облачные комнаты на стороне клиента: гость по приглашению входит в комнату на сервере (а если не получилось —
 // видит проект для чтения), автор автоматически подключается к комнате своего проекта, пока у проекта есть приглашение.
 
+let guestBoard: { id: string; invite: string } | null = null;
+export function callInvite(): string | undefined {
+  return state.collabRole === 'guest' && guestBoard?.id === state.project.id ? guestBoard.invite : undefined;
+}
+
 export type JoinOutcome = 'room' | 'view' | 'none';
 
 /**
@@ -36,7 +41,10 @@ export async function joinCloudInvite(token: string, name: string): Promise<Join
   let session = currentSession();
   if (!session) session = await api.ensureSession().catch(() => null);
   await connectCollab(cloudRoomTransport(api.base, inv.roomCode, { name, invite: token, cursorId: myCursorId(), ...(session ? { session } : {}) }), false);
-  if (await collabReady()) return 'room';
+  if (await collabReady()) {
+    guestBoard = { id: state.project.id, invite: token };
+    return 'room';
+  }
   const closed = lastCollabClose();
   stopCollab();
   const canView = inv.project.pages.length > 0;

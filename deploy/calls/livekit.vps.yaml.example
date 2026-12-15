@@ -1,0 +1,24 @@
+# Шаблон конфигурации LiveKit + TURN/TLS для будущего VPS (не применяется автоматически).
+port: 7880
+bind_addresses:
+  - "127.0.0.1"
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 60000
+  use_external_ip: true
+turn:
+  enabled: true
+  domain: turn.abaxboard.ru
+  tls_port: 5349
+  udp_port: 3478
+  cert_file: /etc/letsencrypt/live/turn.abaxboard.ru/fullchain.pem
+  key_file: /etc/letsencrypt/live/turn.abaxboard.ru/privkey.pem
+room:
+  auto_create: false
+keys:
+  # Сгенерируйте уникальный ключ и 32+ символьный секрет: openssl rand -hex 24
+  abax_prod_key_replace_me: replace_with_openssl_rand_hex_32_secret
+logging:
+  level: info
+  pion_level: warn

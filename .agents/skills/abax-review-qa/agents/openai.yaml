@@ -1,0 +1,4 @@
+interface:
+  display_name: "Abax Review и QA"
+  short_description: "Проверить требования, изменения и регрессии PR"
+  default_prompt: "Используй $abax-review-qa для независимой проверки PR в указанной роли."

@@ -405,15 +405,55 @@ export function parseProject(raw: unknown): Project | null {
   return out as unknown as Project;
 }
 
-const elementJsonCache = new WeakMap<Element, string>();
-const elementsArrayJsonCache = new WeakMap<readonly Element[], string>();
+const SMALL_ELEMENT_JSON_LIMIT = 64 * 1024;
+const LARGE_ELEMENT_CACHE_MAX_ITEMS = 64;
+const LARGE_ELEMENT_CACHE_MAX_CHARS = 32 * 1024 * 1024;
+const ELEMENTS_ARRAY_CACHE_MAX_ITEMS = 16;
+const ELEMENTS_ARRAY_CACHE_MAX_CHARS = 32 * 1024 * 1024;
+
+class BoundedJsonCache<K> {
+  private readonly map = new Map<K, string>();
+  private totalChars = 0;
+
+  constructor(private readonly maxItems: number, private readonly maxChars: number) {}
+
+  get(key: K): string | undefined {
+    const value = this.map.get(key);
+    if (value === undefined) return undefined;
+    this.map.delete(key);
+    this.map.set(key, value);
+    return value;
+  }
+
+  set(key: K, value: string): void {
+    if (value.length > this.maxChars) return;
+    const prev = this.map.get(key);
+    if (prev !== undefined) {
+      this.totalChars -= prev.length;
+      this.map.delete(key);
+    }
+    while (this.map.size >= this.maxItems || this.totalChars + value.length > this.maxChars) {
+      const oldest = this.map.entries().next().value;
+      if (!oldest) break;
+      this.map.delete(oldest[0]);
+      this.totalChars -= oldest[1].length;
+    }
+    this.map.set(key, value);
+    this.totalChars += value.length;
+  }
+}
+
+const smallElementJsonCache = new WeakMap<Element, string>();
+const largeElementJsonCache = new BoundedJsonCache<Element>(LARGE_ELEMENT_CACHE_MAX_ITEMS, LARGE_ELEMENT_CACHE_MAX_CHARS);
+const elementsArrayJsonCache = new BoundedJsonCache<readonly Element[]>(ELEMENTS_ARRAY_CACHE_MAX_ITEMS, ELEMENTS_ARRAY_CACHE_MAX_CHARS);
 
 function serializeElement(el: Element): string {
   if (!el || typeof el !== 'object') return JSON.stringify(el) ?? 'null';
-  let json = elementJsonCache.get(el);
+  let json = smallElementJsonCache.get(el) ?? largeElementJsonCache.get(el);
   if (json === undefined) {
     json = JSON.stringify(el);
-    elementJsonCache.set(el, json);
+    if (json.length <= SMALL_ELEMENT_JSON_LIMIT) smallElementJsonCache.set(el, json);
+    else largeElementJsonCache.set(el, json);
   }
   return json;
 }

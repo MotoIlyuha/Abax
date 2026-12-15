@@ -106,6 +106,9 @@ export function mergeUsers(db: Db, fromId: string, toId: string, now: number): v
     for (const table of ['tutor_students', 'tutor_lessons', 'tutor_payments', 'tutor_operations']) {
       db.prepare(`UPDATE ${table} SET tutor_id = ? WHERE tutor_id = ?`).run(toId, fromId);
     }
+    db.prepare('UPDATE call_rooms SET host_user_id = ? WHERE host_user_id = ?').run(toId, fromId);
+    db.prepare('DELETE FROM call_feature_access WHERE user_id = ? AND EXISTS (SELECT 1 FROM call_feature_access WHERE user_id = ?)').run(fromId, toId);
+    db.prepare('UPDATE call_feature_access SET user_id = ? WHERE user_id = ?').run(toId, fromId);
     db.prepare('DELETE FROM users WHERE id = ?').run(fromId);
     if (hash) db.prepare('UPDATE users SET device_token_hash = ?, updated_at = ? WHERE id = ? AND device_token_hash IS NULL').run(hash, now, toId);
   })();

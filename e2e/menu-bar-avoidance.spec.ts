@@ -28,6 +28,7 @@ test('меню выделения и панель стиля не пересек
     { x: 90, y: 78 },
     { x: 180, y: 150 },
   ]);
+  expect(await board.count('shape')).toBe(1);
 
   // Переключаемся на выбор и выделяем фигуру.
   await page.keyboard.press('KeyV');
@@ -60,6 +61,7 @@ test('меню выделения и панель стиля обходят ве
     { x: 560, y: 130 },
     { x: 680, y: 210 },
   ]);
+  expect(await board.count('shape')).toBe(1);
 
   await page.keyboard.press('KeyV');
   await board.click({ x: 620, y: 170 });
@@ -88,6 +90,7 @@ test('меню выделения и панель стиля обходят пр
     { x: 1220, y: 120 },
     { x: 1340, y: 200 },
   ]);
+  expect(await board.count('shape')).toBe(1);
 
   await page.keyboard.press('KeyV');
   await board.click({ x: 1280, y: 160 });

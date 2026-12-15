@@ -1,0 +1,198 @@
+.bc-side {
+  padding: 12px;
+  gap: 12px;
+}
+
+.bc-side-card,
+.bc-side-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-sunken, var(--bg));
+}
+
+.bc-side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bc-side-title {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.bc-side-hint,
+.bc-side-empty {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.bc-side-empty {
+  padding: 8px 4px;
+}
+
+.bc-side-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bc-side-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.bc-btn-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.bc-hand-btn[aria-pressed='true'] {
+  background: #4356c9;
+  color: #fff;
+  border-color: transparent;
+}
+
+.bc-seg-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--segment-track, var(--bg));
+}
+
+.bc-seg-btn {
+  min-height: 34px;
+  padding: 5px 8px;
+  font-size: 12px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.bc-seg-btn[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: var(--shadow-segment, 0 1px 2px rgba(16, 24, 40, 0.14));
+  border-color: var(--border);
+  font-weight: 600;
+}
+
+.bc-lock-btn[aria-pressed='true'] {
+  background: #c73045;
+  color: #fff;
+  border-color: transparent;
+}
+
+.bc-side-list,
+.bc-hands-queue {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bc-waiting-item,
+.bc-hand-queue-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.bc-waiting-name,
+.bc-hand-name,
+.bc-person-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.bc-hand-queue-item {
+  justify-content: flex-start;
+}
+
+.bc-hand-order {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-soft, #eaf0fe);
+  color: var(--accent, #3273f5);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bc-waiting-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bc-waiting-actions button {
+  min-height: 30px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.bc-approve-btn {
+  background: #4356c9;
+  color: #fff;
+  border-color: transparent;
+}
+
+.bc-side-list .bc-person {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.bc-person-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bc-person-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bc-side-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--surface-muted, #eef0f3);
+  color: var(--fg);
+}
+
+.bc-pill-hand {
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.bc-pill-locked {
+  background: #fee2e2;
+  color: #991b1b;
+  font-weight: 600;
+}

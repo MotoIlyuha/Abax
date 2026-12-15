@@ -35,11 +35,23 @@ export function capturePageTransition(mode: PageTransition, canvases: HTMLCanvas
   return dir => { for (const [c, before] of shots) play(mode, c, before, dir); };
 }
 
+function releaseLayer(layer: Element): void {
+  for (const c of layer.querySelectorAll('canvas')) {
+    c.width = 0;
+    c.height = 0;
+  }
+  layer.remove();
+}
+
 function play(mode: Exclude<PageTransition, 'none'>, canvas: HTMLCanvasElement, before: HTMLCanvasElement, dir: 1 | -1): void {
   const parent = canvas.parentElement;
-  if (!parent || typeof before.animate !== 'function') return;
+  if (!parent || typeof before.animate !== 'function') {
+    before.width = 0;
+    before.height = 0;
+    return;
+  }
   // предыдущий переход ещё идёт — новый начинается с того, что уже на холсте
-  for (const old of parent.querySelectorAll(':scope > .page-transition')) old.remove();
+  for (const old of parent.querySelectorAll(':scope > .page-transition')) releaseLayer(old);
   const layer = canvas.ownerDocument.createElement('div');
   layer.className = 'page-transition';
   // сразу над холстом: интерфейс поверх него остаётся поверх и перехода
@@ -47,15 +59,26 @@ function play(mode: Exclude<PageTransition, 'none'>, canvas: HTMLCanvasElement, 
     + `width:${canvas.clientWidth}px;height:${canvas.clientHeight}px;overflow:hidden;pointer-events:none;z-index:0;`
     + (mode === 'fade' ? '' : 'background:#fff;');
   const after = mode === 'fade' ? canvas : snapshot(canvas);
-  if (!after) return;
+  if (!after) {
+    before.width = 0;
+    before.height = 0;
+    return;
+  }
   layer.append(before);
   if (mode !== 'fade') layer.append(after);
   canvas.after(layer);
   const anims = animatePageLayers(mode, before, after, dir);
-  const done = () => layer.remove();
+  let finished = false;
+  let fallback = 0;
+  const done = () => {
+    if (finished) return;
+    finished = true;
+    window.clearTimeout(fallback);
+    releaseLayer(layer);
+  };
   void Promise.all(anims.map(a => a.finished)).then(done, done);
   // в свёрнутом окне анимации могут не доиграть — слой всё равно убираем
-  window.setTimeout(done, DURATION[mode] + 200);
+  fallback = window.setTimeout(done, DURATION[mode] + 200);
 }
 
 /** Одинаковые кадры перехода для снимков холста и предпросмотра в настройках. */

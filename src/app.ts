@@ -9,6 +9,7 @@ import { renderLocalResourceSettings } from './math/model-settings';
 import { readTableClipboard, writeTableClipboard, pasteRange } from './tables/clipboard';
 import { changeCells, wholeTable } from './tables/model';
 import { openOnboarding } from './onboarding';
+import { confirmCallExit, initBoardCalls, callSections } from './board-call';
 import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
@@ -461,6 +462,7 @@ export function openAllSettings(section?: string): void {
         };
       },
     },
+    ...callSections(),
     { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host, toolbarDetachSetting) },
     {
       id: 'hotkeys',
@@ -2795,7 +2797,7 @@ function wireTopbar(): void {
     const action = target.closest<HTMLButtonElement>('button[data-action]')?.dataset.action;
     if (!action) return;
     setMenuOpen(false);
-    if (action === 'home') void (async () => { finishLocalPlanePlayback(); finishLocalTrigPlayback(); await saveNow(); setView('home'); })();
+    if (action === 'home' && confirmCallExit()) void (async () => { finishLocalPlanePlayback(); finishLocalTrigPlayback(); await saveNow(); setView('home'); })();
     if (action === 'tutor') openTutor();
     if (action === 'import') void importDocument();
     if (action === 'image') void insertImage();
@@ -2857,6 +2859,7 @@ function wireTopbar(): void {
   initTasksPanel(addBankTask, isTeacher);
   wireHelpButton();
   initTopbarFit();
+  void initBoardCalls(openAllSettings);
   // список страниц внизу не должен заходить под правый нижний угол
   const bottombar = document.getElementById('bottombar')!;
   new ResizeObserver(() => {

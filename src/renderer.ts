@@ -1272,6 +1272,15 @@ class SceneCache {
     this.stale = true;
   }
 
+  release(): void {
+    this.canvas.width = 0;
+    this.canvas.height = 0;
+    this.cam = null;
+    this.arr = null;
+    this.drawnPlayback.clear();
+    this.stale = true;
+  }
+
   /** Приводит кэш к текущей сцене; пока камера движется, резкая перерисовка откладывается. */
   sync(cam: Camera, w: number, h: number, dpr: number, camSettled: boolean, board: Page = state.board, pageId: string = state.pageId, held = false, morphing = false): void {
     if (morphing !== this.morphing) camSettled = true;
@@ -1409,14 +1418,49 @@ onTrigPlaybackChange(() => {
 
 // ----- Основной канвас -----
 
+function attachCanvasRecovery(target: HTMLCanvasElement, onRestored: () => void): () => void {
+  const onLost = (event: Event) => {
+    event.preventDefault();
+  };
+  const onRestore = () => {
+    onRestored();
+  };
+  target.addEventListener('contextlost', onLost);
+  target.addEventListener('contextrestored', onRestore);
+  return () => {
+    target.removeEventListener('contextlost', onLost);
+    target.removeEventListener('contextrestored', onRestore);
+  };
+}
+
+function recoverMainCanvas(): void {
+  mainCache.invalidate(true);
+  invalidateImages();
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  requestRender();
+}
+
+let mainRecoveryBound = false;
+
 export function initRenderer(c: HTMLCanvasElement): void {
   canvas = c;
   ctx = c.getContext('2d');
   new ResizeObserver(resize).observe(c.parentElement!);
+  attachCanvasRecovery(c, recoverMainCanvas);
+  if (!mainRecoveryBound) {
+    mainRecoveryBound = true;
+    attachCanvasRecovery(mainCache.canvas, recoverMainCanvas);
+  }
   // после разворота свёрнутого окна rAF заморожен и кадр не приходит — перерисовываем сами
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) {
-      rafId = 0;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       requestRender();
     }
   });
@@ -1935,6 +1979,7 @@ function draw(): void {
   // оверлеи в экранных координатах
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (state.flashes.length > 0) drawFlashes(ctx, cam, cssW, cssH, dpr, mainFlash);
+  else releaseFlashScratch(mainFlash);
   if (state.attachmentPreview?.length) {
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = '#3273f5';
@@ -2028,22 +2073,53 @@ interface PresentTarget {
   dpr: number;
   cache: SceneCache;
   flash: FlashScratch;
+  cleanup: () => void;
 }
 let present: PresentTarget | null = null;
+
+function releaseFlashScratch(scratch: FlashScratch): void {
+  if (scratch.shape.width !== 0 || scratch.shape.height !== 0) {
+    scratch.shape.width = 0;
+    scratch.shape.height = 0;
+  }
+  if (scratch.ring.width !== 0 || scratch.ring.height !== 0) {
+    scratch.ring.width = 0;
+    scratch.ring.height = 0;
+  }
+}
+
+function releasePresentTarget(target: PresentTarget): void {
+  target.cleanup();
+  target.cache.release();
+  releaseFlashScratch(target.flash);
+}
 
 /** Подключает холст окна демонстрации (canvas живёт в документе win). */
 export function attachPresent(win: Window, c: HTMLCanvasElement): void {
   const pctx = c.getContext('2d');
   if (!pctx) return;
+  if (present) releasePresentTarget(present);
+  const cache = new SceneCache();
+  const onRestored = () => {
+    cache.invalidate(true);
+    invalidateImages();
+    requestRender();
+  };
+  const offCanvas = attachCanvasRecovery(c, onRestored);
+  const offCache = attachCanvasRecovery(cache.canvas, onRestored);
   present = {
-    win, canvas: c, ctx: pctx, w: 0, h: 0, dpr: 1, cache: new SceneCache(),
+    win, canvas: c, ctx: pctx, w: 0, h: 0, dpr: 1, cache,
     flash: { shape: document.createElement('canvas'), ring: document.createElement('canvas') },
+    cleanup: () => { offCanvas(); offCache(); },
   };
   requestRender();
 }
 
 export function detachPresent(): void {
+  if (!present) return;
+  const prev = present;
   present = null;
+  releasePresentTarget(prev);
 }
 
 export function presenting(): boolean {
@@ -2057,7 +2133,7 @@ export function presentCanvas(): HTMLCanvasElement | null {
 
 function drawPresent(camSettled: boolean): void {
   const p = present!;
-  if (p.win.closed) { present = null; return; }
+  if (p.win.closed) { detachPresent(); return; }
   const w = p.win.innerWidth;
   const h = p.win.innerHeight;
   const pdpr = Math.min(p.win.devicePixelRatio || 1, 2);
@@ -2094,6 +2170,7 @@ function drawPresent(camSettled: boolean): void {
   c.setTransform(pdpr, 0, 0, pdpr, 0, 0);
   drawReactions(c, pcam, w, h, state.board.elements);
   if (state.flashes.length > 0) drawFlashes(c, pcam, w, h, pdpr, p.flash);
+  else releaseFlashScratch(p.flash);
   // экранные координаты основного холста (указка, курсор) → окно демонстрации
   const k = pcam.zoom / cam.zoom;
   const ox = (cam.x - pcam.x) * pcam.zoom;
@@ -2205,7 +2282,10 @@ function drawFlashes(
 ): void {
   const now = performance.now();
   state.flashes = state.flashes.filter(f => now - f.t < (f.ms ?? FLASH_MS));
-  if (state.flashes.length === 0) return;
+  if (state.flashes.length === 0) {
+    releaseFlashScratch(scratch);
+    return;
+  }
   const W = Math.round(cssW * dpr), H = Math.round(cssH * dpr);
   const { shape: flashShape, ring: flashRing } = scratch;
   for (const c of [flashShape, flashRing]) {
@@ -2402,6 +2482,7 @@ function drawLaser(ctx: CanvasRenderingContext2D): void {
   for (const [uid, r] of remote) {
     r.pts = r.pts.filter(p => now - p.t < LASER_TTL);
     if (r.pts.length === 0 && !r.down) { remote.delete(uid); continue; }
+    if (r.pts.length === 0) continue;
     busy = true;
     const screen = r.pts.map(p => ({ x: (p.x - cam.x) * cam.zoom, y: (p.y - cam.y) * cam.zoom, t: p.t, start: p.start }));
     const segs = laserStrokes(screen);

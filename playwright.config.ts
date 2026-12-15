@@ -24,6 +24,6 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
     // без ретранслятора по умолчанию: тесты поднимают свой (relay/server.cjs), в интернет не ходят
-    env: { DOSKA_RELAY_URL: '' },
+    env: { DOSKA_RELAY_URL: '', ABAX_LABS_BUILD: '1' },
   },
 });
