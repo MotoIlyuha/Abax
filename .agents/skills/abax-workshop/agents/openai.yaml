@@ -1,0 +1,4 @@
+interface:
+  display_name: "Мастерская Abax"
+  short_description: "Мастерская Abax для последовательной разработки"
+  default_prompt: "$abax-workshop Открой мастерскую."

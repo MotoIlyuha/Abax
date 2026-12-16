@@ -1,0 +1,4 @@
+interface:
+  display_name: "Закрытие мастерской Abax"
+  short_description: "Закрытие мастерской Abax для последовательной разработки"
+  default_prompt: "$abax-close-workshop Закрой мастерскую."
