@@ -40,16 +40,30 @@ async function openToolbarSettings(page: Page): Promise<void> {
  * at — доля высоты цели (0.1 — верхний край, 0.5 — середина).
  */
 async function drag(page: Page, from: Locator, to: Locator, at = 0.5, dx = 0.5): Promise<void> {
-  await from.scrollIntoViewIfNeeded();
+  await from.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await from.hover();
   const a = (await from.boundingBox())!;
   await page.mouse.move(a.x + a.width * 0.35, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.move(a.x + a.width * 0.35, a.y + a.height / 2 + 8, { steps: 2 });
+  await expect(page.locator('body')).toHaveClass(/tbe-grabbing/);
   // Уводим указатель из зоны автопрокрутки до измерения цели и сразу попадаем в неё.
   await page.mouse.move(1, a.y + a.height / 2);
   await to.scrollIntoViewIfNeeded();
   const b = (await to.boundingBox())!;
-  await page.mouse.move(b.x + b.width * dx, b.y + b.height * at);
+  if (at === 0.1) {
+    // После прокрутки проверяем реальное место вставки до отпускания кнопки.
+    await expect.poll(async () => {
+      const target = (await to.boundingBox())!;
+      await page.mouse.move(target.x + target.width * dx, target.y + target.height * at);
+      return to.evaluate(el => {
+        const mark = document.querySelector('.tbe-indicator');
+        return !!mark && Math.abs(mark.getBoundingClientRect().bottom - el.getBoundingClientRect().top) < 3;
+      });
+    }).toBe(true);
+  } else {
+    await page.mouse.move(b.x + b.width * dx, b.y + b.height * at);
+  }
   await page.mouse.up();
 }
 
@@ -568,7 +582,7 @@ test.describe('настройка панели инструментов', () => 
 
     // инструмент из скрытой группы — обратно на панель перетаскиванием
     await drag(page, row(page, 'ellipse'), row(page, 'select'), 0.1);
-    expect((await toolbarOrder(page))[0]).toBe('ellipse');
+    await expect.poll(async () => (await toolbarOrder(page))[0]).toBe('ellipse');
 
     await page.keyboard.press('Escape');
     await board.tool('m');
