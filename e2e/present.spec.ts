@@ -62,6 +62,9 @@ test.describe('окно демонстрации', () => {
     const item = page.locator('#main-menu [data-action="present"]');
     await page.locator('#btn-home').click();
     const [popup] = await Promise.all([page.waitForEvent('popup'), item.click()]);
+    // Новое окно забирает фокус. Дожидаемся его запуска до наведения в редакторе.
+    await expect.poll(() => popup.evaluate(() => document.querySelector('canvas')?.width ?? 0)).toBeGreaterThan(0);
+    await page.bringToFront();
     await page.locator('#btn-home').click();
     await expect(item).toHaveAttribute('aria-pressed', 'true');
     await expect(item).toHaveClass(/active/);

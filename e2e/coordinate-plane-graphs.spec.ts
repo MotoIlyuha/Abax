@@ -777,9 +777,10 @@ test('переменные независимы для каждого графи
   await variables.click();
   await expect(value).toBeVisible();
   await expect(ui.getByRole('button', { name: /Остановить анимацию/ })).toHaveCount(0);
-  const { width, height } = (await slider.boundingBox())!;
-  await slider.hover({ position: { x: width * 0.69, y: height / 2 } });
+  await slider.scrollIntoViewIfNeeded();
+  await slider.hover();
   const bounds = (await slider.boundingBox())!;
+  await page.mouse.move(bounds.x + bounds.width * 0.69, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width * 0.3, bounds.y + bounds.height / 2, { steps: 12 });
   const dragged = Number(await slider.inputValue());
@@ -850,6 +851,11 @@ test('переменные независимы для каждого графи
   await page.screenshot({ path: info.outputPath('parameters-running.png') });
   expect((await parameter())?.value).toBe(0);
   await firstGraph.getByRole('button', { name: 'Приостановить анимацию a' }).click();
+  // Считываем значение после отрисовки последнего кадра до паузы.
+  await expect(firstGraph.getByRole('button', { name: 'Продолжить анимацию a' })).toBeVisible();
+  await page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
   const paused = await value.inputValue();
   const wave = ui.getByRole('spinbutton', { name: 'Значение b' });
   const previousB = await wave.inputValue();

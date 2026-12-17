@@ -45,9 +45,11 @@ async function drag(page: Page, from: Locator, to: Locator, at = 0.5, dx = 0.5):
   await page.mouse.move(a.x + a.width * 0.35, a.y + a.height / 2);
   await page.mouse.down();
   await page.mouse.move(a.x + a.width * 0.35, a.y + a.height / 2 + 8, { steps: 2 });
+  // Уводим указатель из зоны автопрокрутки до измерения цели и сразу попадаем в неё.
+  await page.mouse.move(1, a.y + a.height / 2);
   await to.scrollIntoViewIfNeeded();
   const b = (await to.boundingBox())!;
-  await page.mouse.move(b.x + b.width * dx, b.y + b.height * at, { steps: 8 });
+  await page.mouse.move(b.x + b.width * dx, b.y + b.height * at);
   await page.mouse.up();
 }
 
