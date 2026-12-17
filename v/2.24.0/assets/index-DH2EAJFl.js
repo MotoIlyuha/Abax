@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./web-BfVHNwX3.js","./board-CCm_40Fw.js","./modulepreload-polyfill-B5Qt9EMX.js","./style-BplutteU.css"])))=>i.map(i=>d[i]);
+import{G as e,_ as t}from"./board-CCm_40Fw.js";import"./modulepreload-polyfill-B5Qt9EMX.js";/* empty css              */const a=e("Share",{web:()=>t(()=>import("./web-BfVHNwX3.js"),__vite__mapDeps([0,1,2,3]),import.meta.url).then(r=>new r.ShareWeb)});export{a as Share};
