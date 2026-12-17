@@ -6,12 +6,24 @@ import type { MediaManager } from '../../src/calls/media-manager';
 import type { PermissionManager } from '../../src/calls/permissions';
 import { describeCallError } from '../../src/calls/errors';
 import { ReconnectPolicy } from '../../src/calls/reconnect';
+import { ConnectionQuality } from 'livekit-client';
+import { mapQuality } from '../../src/calls/livekit-transport';
 import type {
   AudioProcessingSettings,
   AudioProcessorId,
   CallDevicesState,
   CallMediaPermissions,
 } from '../../src/calls/types';
+
+describe('качество соединения звонка', () => {
+  it('сохраняет три уровня и отдельно помечает потерю связи', () => {
+    expect(mapQuality(ConnectionQuality.Excellent)).toBe('excellent');
+    expect(mapQuality(ConnectionQuality.Good)).toBe('good');
+    expect(mapQuality(ConnectionQuality.Poor)).toBe('poor');
+    expect(mapQuality(ConnectionQuality.Lost)).toBe('lost');
+    expect(mapQuality(ConnectionQuality.Unknown)).toBe('unknown');
+  });
+});
 
 function fakeMediaTrack(kind: 'audio' | 'video', id: string): MediaStreamTrack {
   let ended = false;

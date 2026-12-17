@@ -36,12 +36,20 @@ export interface LiveKitTokenClaims {
   video: LiveKitVideoGrant;
 }
 
+export interface LiveKitTrackInfo {
+  sid: string;
+  type?: string | number;
+  source?: string | number;
+  muted?: boolean;
+}
+
 export interface LiveKitParticipantInfo {
   sid?: string;
   identity: string;
   name?: string;
   state?: string | number;
   joinedAt?: number | string;
+  tracks?: LiveKitTrackInfo[];
 }
 
 export interface LiveKitService {
@@ -54,6 +62,7 @@ export interface LiveKitService {
   listParticipants(room: string): Promise<LiveKitParticipantInfo[] | null>;
   deleteRoom(room: string): Promise<void>;
   removeParticipant(room: string, identity: string): Promise<void>;
+  mutePublishedTrack(room: string, identity: string, trackSid: string, muted: boolean): Promise<boolean>;
 }
 
 const b64url = (value: string | Buffer): string => Buffer.from(value).toString('base64url');
@@ -232,6 +241,15 @@ export function createLiveKitService(deps: {
 
     async removeParticipant(room, identity) {
       await twirp('RemoveParticipant', { room, identity }, { roomAdmin: true, room });
+    },
+
+    async mutePublishedTrack(room, identity, trackSid, muted) {
+      const res = await twirp(
+        'MutePublishedTrack',
+        { room, identity, track_sid: trackSid, muted },
+        { roomAdmin: true, room },
+      );
+      return res.ok;
     },
   };
 }

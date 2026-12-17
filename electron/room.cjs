@@ -228,6 +228,7 @@ class Room {
         cursor: c.cursor || null, pageId: c.pageId || null,
         selection: c.selection || [], rights: this.snapshotRights(c),
         ...(c.cursorId ? { cursorId: c.cursorId } : {}),
+        ...(c.callIdentity ? { callIdentity: c.callIdentity } : {}),
         ...(c.view ? { view: c.view } : {}),
         ...(c.avatar !== undefined ? { avatar: avatars.avatarKey(c.avatar, c.avatarRev) } : {}),
         ...(c.noteId ? { noteId: c.noteId } : {}),
@@ -852,10 +853,15 @@ function createRoomHub({ code, openEdit = false, maxGuests, canFollowHost = true
         // смена имени, курсора и аватара на лету (зеркало src/room-host.ts)
         const nextName = m.name === undefined ? info.name : normalizeName(m.name);
         const nextCursor = m.cursorId === undefined ? info.cursorId : cleanCursorId(m.cursorId) ?? info.cursorId;
+        const nextCallIdentity = m.callIdentity === undefined ? info.callIdentity
+          : m.callIdentity === null ? undefined
+            : typeof m.callIdentity === 'string' && /^(?:u:[A-Za-z0-9_-]{1,128}|g:[a-f0-9]{16})$/.test(m.callIdentity)
+              ? m.callIdentity : info.callIdentity;
         const cleaned = m.avatar === undefined ? undefined : avatars.cleanAvatar(m.avatar);
         const nextAvatar = cleaned === undefined ? info.avatar : cleaned;
-        if (!nextName || (nextName === info.name && nextCursor === info.cursorId && nextAvatar === info.avatar)) return;
+        if (!nextName || (nextName === info.name && nextCursor === info.cursorId && nextAvatar === info.avatar && nextCallIdentity === info.callIdentity)) return;
         info.name = nextName; info.cursorId = nextCursor;
+        info.callIdentity = nextCallIdentity;
         if (nextAvatar !== info.avatar) {
           info.avatar = nextAvatar;
           if (nextAvatar && avatars.isAvatarPhoto(nextAvatar)) {

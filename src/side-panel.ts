@@ -139,11 +139,16 @@ function optionValue(mode: PanelMode): string {
 
 function modeOptions(): SelectOption[] {
   const badge = formatUnread(unreadCount());
-  return [...modes.values()].filter(({ def }) => !def.side).flatMap(({ def }) => {
+  const order: Partial<Record<PanelMode, number>> = { notify: 0, call: 1, history: 2, import: 3, export: 4, help: 5 };
+  return [...modes.values()]
+    .map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => !entry.def.side)
+    .sort((a, b) => (order[a.entry.def.id] ?? 10) - (order[b.entry.def.id] ?? 10) || a.index - b.index)
+    .flatMap(({ entry: { def } }) => {
     const list = entries.get(def.id);
     if (list) return list.map(e => ({ value: e.value, label: e.label, icon: e.icon, badge: e.badge?.() ?? '' }));
     return [{ value: def.id, label: def.label, icon: def.icon, badge: def.id === 'notify' ? badge : '', ...(def.pro ? { pro: def.pro } : {}) }];
-  });
+    });
 }
 
 /** Счётчики и выбранный пункт переключателя заново (сменилась вкладка ЧКУ, пришло уведомление). */

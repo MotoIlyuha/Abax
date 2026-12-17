@@ -1,7 +1,7 @@
 // Аватар, группа аватаров и меню аватара (src/avatar.ts, src/avatar-group.ts, src/avatar-menu.ts),
 // пункты меню в присутствии (src/collab-presence.ts) и видимость чужих курсоров (src/cursor-visibility.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createUserAvatar, updateUserAvatar, type AvatarData } from '../../src/avatar';
+import { createUserAvatar, updateAvatarFrame, updateUserAvatar, type AvatarData } from '../../src/avatar';
 import { createAvatarGroup, type AvatarGroupItem } from '../../src/avatar-group';
 import { avatarMenuOpen, closeAvatarMenu, openAvatarMenu } from '../../src/avatar-menu';
 import { accessSubmenu, avatarData, avatarStatus, groupItems, participantMenuEntries, selfMenuEntries } from '../../src/collab-presence';
@@ -51,7 +51,7 @@ describe('аватар', () => {
     expect(b.getAttribute('aria-label')).toBe('<img src=x onerror=alert(1)> Енот');
   });
 
-  it('обновление на месте: «Отошёл» - серый круг и значок; скрытый курсор и скрытая страница - классы', () => {
+  it('обновление на месте: «Отошёл» - серый круг без значка; скрытый курсор и скрытая страница - классы', () => {
     const b = createUserAvatar(data());
     const circle = b.querySelector('.ua-circle');
     updateUserAvatar(b, data({ status: 'away', cursorHidden: true, title: 'Капибара · Отошёл' }));
@@ -59,11 +59,12 @@ describe('аватар', () => {
     expect(b.classList.contains('away')).toBe(true);
     expect(b.classList.contains('cursor-off')).toBe(true);
     const st = b.querySelector('.ua-status') as HTMLElement;
-    expect(st.hidden).toBe(false);
-    expect(st.dataset.status).toBe('away');
+    expect(st.hidden).toBe(true);
+    expect(st.childElementCount).toBe(0);
     expect(b.title).toBe('Капибара · Отошёл');
     updateUserAvatar(b, data({ status: 'hidden-page' }));
     expect(b.classList.contains('on-hidden')).toBe(true);
+    expect(st.hidden).toBe(false);
     expect(b.classList.contains('away')).toBe(false);
   });
 });
@@ -330,4 +331,21 @@ describe('меню аватара', () => {
     expect(rows[1].querySelector('i')).toBeNull();
     expect(rows.map(r => r.querySelector<HTMLElement>('.avatar-access-select')!.dataset.value)).toEqual(['', 'hidden']);
   });
+});
+
+it('рамка аватара сохраняет голос при обновлении профиля и сбрасывает его при переподключении', () => {
+  const b = createUserAvatar(data({ self: true }));
+  updateAvatarFrame(b, 'good', 0.5);
+  updateUserAvatar(b, data({ self: true, name: 'Иван' }));
+  expect(b.classList.contains('call-speaking')).toBe(true);
+  expect(b.style.getPropertyValue('--ua-speech')).toBe('4px');
+  for (const quality of ['reconnecting', 'lost'] as const) {
+    updateAvatarFrame(b, quality, 0.8);
+    expect(b.dataset.callQuality).toBe(quality);
+    expect(b.classList.contains('call-speaking')).toBe(false);
+    expect(b.style.getPropertyValue('--ua-speech')).toBe('');
+  }
+  updateAvatarFrame(b);
+  expect(b.dataset.callQuality).toBeUndefined();
+  expect(b.classList.contains('self')).toBe(true);
 });

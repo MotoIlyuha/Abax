@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Рамки аватаров · Abax</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <b
+          ><svg
+            width="30"
+            height="30"
+            viewBox="0 0 32 32"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.8"
+            stroke-linejoin="round"
+          >
+            <circle cx="16" cy="16" r="14" />
+            <path d="M16 3 28 23H4Z" />
+            <circle cx="16" cy="16" r="1" /></svg
+          >Abax</b
+        ><span>Лаборатория звонков</span
+        ><button id="reset">
+          <svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8" /></svg>Сбросить
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <h1>Рамки аватаров</h1>
+      <p>Выберите вариант рамки и сравните, как он выглядит у участников.</p>
+      <div id="variants" aria-label="Варианты рамки"></div>
+      <section class="sound">
+        <label for="level"
+          ><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4" /></svg>Громкость речи</label
+        >
+        <input id="level" type="range" min="0" max="100" value="65" /><output for="level" id="value"></output>
+        <button id="auto" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M6 4v16l13-8z" /></svg>Имитировать речь
+        </button>
+      </section>
+      <div class="layout">
+        <section class="people">
+          <div class="heading">
+            <h2>Участники <small>15</small></h2>
+            <select id="scene" aria-label="Сценарий группы">
+              <option>Разные статусы</option>
+              <option>Один говорит</option>
+              <option>Все без звука</option>
+              <option>Вне звонка</option>
+            </select>
+          </div>
+          <div id="group"></div>
+          <div id="legend"></div>
+        </section>
+        <section class="editor">
+          <h2>Статус участника</h2>
+          <div id="selected"></div>
+          <label for="quality">Соединение</label
+          ><select id="quality"></select>
+          <label for="voice">Микрофон</label
+          ><select id="voice">
+            <option>Включён</option>
+            <option>Выключен</option>
+            <option>Говорит</option>
+          </select>
+          <label class="toggle">Отошёл<input id="away" type="checkbox" role="switch" /></label>
+          <label class="toggle">Рука поднята<input id="hand" type="checkbox" role="switch" /></label>
+        </section>
+      </div>
+      <footer>Симуляция работает локально без доступа к микрофону и камере. Изменения видны только на стенде.</footer>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

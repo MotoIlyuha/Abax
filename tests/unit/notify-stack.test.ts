@@ -4,7 +4,7 @@ import {
 } from '../../src/notify-stack';
 import { initNotifyButton, notifyShownCount } from '../../src/notify-button';
 import { openSidePanel, registerPanelMode, resetSidePanelForTests, sidePanelMode, sidePanelOpen } from '../../src/side-panel';
-import { clearNotices, markRead, notices, pushNotice, resetNoticePreviews, setDoNotDisturb, unreadCount, type NoticeIcon } from '../../src/notify-center';
+import { holdNoticePreviews, dismissNoticePreview, clearNotices, markRead, notices, pushNotice, resetNoticePreviews, setDoNotDisturb, unreadCount, type NoticeIcon } from '../../src/notify-center';
 import { showPill } from '../../src/activity-pills';
 
 const stack = () => document.getElementById('notify-stack') as HTMLElement;
@@ -31,6 +31,19 @@ describe('стопка уведомлений («Выкл»: всё сразу)'
   beforeEach(() => {
     vi.useFakeTimers();
     setup('no-motion no-ui-anim');
+  });
+  it('ждёт последнюю анимацию и пропускает отозванные карточки', () => {
+    const first = holdNoticePreviews();
+    const last = holdNoticePreviews();
+    const old = pushNotice({ title: 'Отозвано' });
+    pushNotice({ title: 'Новое' });
+    dismissNoticePreview(old.id);
+    first();
+    first();
+    expect(cards()).toHaveLength(0);
+    last();
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0].textContent).toContain('Новое');
   });
   afterEach(() => {
     clearNotifyStack();

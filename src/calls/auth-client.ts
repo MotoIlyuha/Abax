@@ -38,8 +38,13 @@ export interface CallsApiClient {
   decideAdmission?(callId: string, identity: string, decision: CallAdmissionDecision): Promise<CallRoomStateResponse>;
   setHandRaised?(
     callId: string,
-    opts: { raised: boolean; displayName?: string; joinToken?: string; invite?: string; guestResumeToken?: string },
+    opts:
+      | { raised: false; targetIdentity: string; raisedAt: number }
+      | { raised: boolean; displayName?: string; joinToken?: string; invite?: string; guestResumeToken?: string },
   ): Promise<CallRoomStateResponse>;
+  setParticipantHandBlocked?(callId: string, identity: string, blocked: boolean): Promise<CallRoomStateResponse>;
+  muteParticipant?(callId: string, identity: string): Promise<{ ok: boolean; mutedTracks: number }>;
+  removeParticipant?(callId: string, identity: string): Promise<CallRoomStateResponse>;
   leaveCall?(callId: string, creds?: CallAuthCreds): Promise<{ ok: boolean }>;
   endCall(callId: string): Promise<{ ok: boolean; call: CallRoomInfo }>;
 }
@@ -75,10 +80,25 @@ export function createCallsApiClient(opts: { api?: ApiClient | null; apiBaseUrl?
       });
     },
 
-    issueToken(callId, body = {}) {
-      return api().request<CallTokenResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/token`, body, {
-        optionalAuth: true,
-      });
+    async issueToken(callId, body = {}) {
+      const response = await api().request<CallTokenResponse>(
+        'POST',
+        `/api/calls/${encodeURIComponent(callId)}/token`,
+        body,
+        {
+          optionalAuth: true,
+        },
+      );
+      // Локальный браузер работает через свой /rtc без доверия к сертификату телефона.
+      if (
+        import.meta.env.DEV &&
+        import.meta.env.VITE_ABAX_PHONE_ORIGIN &&
+        ['127.0.0.1', 'localhost'].includes(location.hostname) &&
+        response.url === import.meta.env.VITE_ABAX_PHONE_ORIGIN.replace(/^https:/, 'wss:')
+      ) {
+        return { ...response, url: location.origin.replace(/^http/, 'ws') };
+      }
+      return response;
     },
 
     getCallState(callId, creds = {}) {
@@ -124,6 +144,27 @@ export function createCallsApiClient(opts: { api?: ApiClient | null; apiBaseUrl?
     setHandRaised(callId, body) {
       return api().request<CallRoomStateResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/hand`, body, {
         optionalAuth: true,
+      });
+    },
+
+    setParticipantHandBlocked(callId, identity, blocked) {
+      return api().request<CallRoomStateResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/hand-block`, {
+        identity,
+        blocked,
+      });
+    },
+
+    muteParticipant(callId, identity) {
+      return api().request<{ ok: boolean; mutedTracks: number }>(
+        'POST',
+        `/api/calls/${encodeURIComponent(callId)}/mute`,
+        { identity },
+      );
+    },
+
+    removeParticipant(callId, identity) {
+      return api().request<CallRoomStateResponse>('POST', `/api/calls/${encodeURIComponent(callId)}/kick`, {
+        identity,
       });
     },
 

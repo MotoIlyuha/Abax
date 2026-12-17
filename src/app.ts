@@ -461,7 +461,6 @@ export function openAllSettings(section?: string): void {
         };
       },
     },
-    ...callSections(),
     { id: 'toolbar', title: 'Панель инструментов', icon: ICONS.toolbar, render: host => renderToolbarEditor(host, toolbarDetachSetting) },
     {
       id: 'hotkeys',
@@ -476,6 +475,7 @@ export function openAllSettings(section?: string): void {
         editToolKeys: () => openAllSettings('toolbar'),
       }),
     },
+    ...callSections(),
     { id: 'math-model', title: 'Локальные ресурсы', icon: ICONS.storage, render: renderLocalResourceSettings },
     { id: 'tips', title: 'Советы', icon: ICONS.help, render: host => tips?.renderSettings(host) },
     ...(analyticsAvailable() ? [{
