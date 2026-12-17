@@ -2,6 +2,8 @@ import type { CallController } from './call-controller';
 import type { CallDeviceInfo, VideoQualityPreset } from './types';
 import { button, el, label } from './board-controls';
 import { normalizeCallError } from './errors';
+import { createSpringSelect, type SelectOption, type SpringSelect } from '../spring-select';
+import { createToggleSwitch, setToggleChecked } from '../toggle-switch';
 export function restorePreferences(c: CallController) {
   try {
     const p = JSON.parse(localStorage.getItem('abax.calls') || '{}');
@@ -11,6 +13,20 @@ export function restorePreferences(c: CallController) {
   } catch {
     /* Хранилище недоступно */
   }
+}
+export function syncDeviceSelect(s: SpringSelect, title: string, items: CallDeviceInfo[], id: string) {
+  const key = JSON.stringify(items);
+  const trigger = s.el;
+  if (trigger.dataset.key !== key) {
+    trigger.dataset.key = key;
+    s.setOptions(
+      [
+        { value: '', label: 'По умолчанию' },
+        ...items.map((d, i) => ({ value: d.deviceId, label: d.label || title + ' ' + (i + 1) })),
+      ],
+      id,
+    );
+  } else s.setValue(id, true);
 }
 export function deviceForm(
   c: CallController,
@@ -39,15 +55,14 @@ export function deviceForm(
   meter.max = 1;
   meter.ariaLabel = 'Уровень микрофона';
   error.role = 'alert';
-  const mic = el('input'),
-    cam = el('input');
-  mic.type = cam.type = 'checkbox';
-  mic.checked = true;
-  cam.checked = video;
+  let withMicrophone = true,
+    withCamera = video,
+    microphoneSwitch: HTMLInputElement | undefined,
+    cameraSwitch: HTMLInputElement | undefined;
   function field(title: string, control: HTMLElement) {
-    const l = el('label', '', title);
-    l.append(control);
-    root.append(l);
+    const row = el('div', 'bc-field');
+    row.append(el('span', 'bc-field-label', title), control);
+    root.append(row);
   }
   function stop(k: 'audio' | 'video') {
     updateTest(k, false);
@@ -108,23 +123,33 @@ export function deviceForm(
       if (version === versions[k]) {
         stop(k);
         error.textContent = normalizeCallError(e).message;
-        if (k === 'video') cam.checked = false;
-        else mic.checked = false;
+        if (k === 'video') {
+          withCamera = false;
+          if (cameraSwitch) setToggleChecked(cameraSwitch, false);
+        } else {
+          withMicrophone = false;
+          if (microphoneSwitch) setToggleChecked(microphoneSwitch, false);
+        }
       }
     }
   }
-  function select(title: string, run: (id: string) => Promise<unknown>) {
-    const s = el('select');
-    s.ariaLabel = title;
-    s.onchange = async () => {
-      s.disabled = true;
-      try {
-        await run(s.value);
-      } finally {
-        s.disabled = false;
-      }
-    };
-    return s;
+  function select(title: string, run: (id: string) => Promise<unknown>, options: readonly SelectOption[] = []) {
+    let control: SpringSelect;
+    control = createSpringSelect({
+      className: 'bc-select',
+      label: title,
+      options,
+      value: '',
+      onChange: async (id) => {
+        control.setDisabled(true);
+        try {
+          await run(id);
+        } finally {
+          control.setDisabled(false);
+        }
+      },
+    });
+    return control;
   }
   const audio = select('Микрофон', (id) => {
       stop('audio');
@@ -135,25 +160,25 @@ export function deviceForm(
       return c.selectVideoInput(id);
     }),
     out = select('Динамик', (id) => c.selectAudioOutput(id));
-  function sync(s: HTMLSelectElement, items: CallDeviceInfo[], id: string) {
-    const key = JSON.stringify(items);
-    if (s.dataset.key !== key) {
-      s.dataset.key = key;
-      s.replaceChildren(
-        new Option('По умолчанию', ''),
-        ...items.map((d, i) => new Option(d.label || s.ariaLabel + ' ' + (i + 1), d.deviceId)),
-      );
-    }
-    s.value = id;
-  }
   if (settings)
     root.append(
       el('small', 'bc-beta', 'Бета'),
       el('small', '', 'Возможны перебои со связью.'),
       el('strong', '', 'Звук'),
     );
-  if (!quick && !settings) field('Войти с микрофоном', mic);
-  if (quick !== 'video') field('Микрофон', audio);
+  if (!quick && !settings) {
+    const row = createToggleSwitch({
+      className: 'bc-switch',
+      label: 'Войти с микрофоном',
+      checked: withMicrophone,
+      onChange: (on) => {
+        withMicrophone = on;
+      },
+    });
+    microphoneSwitch = row.querySelector<HTMLInputElement>('input') ?? undefined;
+    root.append(row);
+  }
+  if (quick !== 'video') field('Микрофон', audio.el);
   const audioTest = button('Проверить микрофон', () => test('audio')),
     cameraTest = button('Проверить камеру', () => test('video'));
   function updateTest(k: 'audio' | 'video', running: boolean) {
@@ -170,7 +195,7 @@ export function deviceForm(
   }
   if (!quick) {
     root.append(meter, audioTest);
-    if (snap().devices.sinkIdSupported) field('Динамик', out);
+    if (snap().devices.sinkIdSupported) field('Динамик', out.el);
     if (settings) {
       root.append(
         button('Проверить звук', async () => {
@@ -196,19 +221,33 @@ export function deviceForm(
         ['noiseSuppression', 'Шумоподавление'],
         ['autoGainControl', 'Автоусиление'],
       ] as const) {
-        const box = el('input');
-        box.type = 'checkbox';
-        box.checked = snap().audioSettings[key];
-        box.onchange = async () => {
-          await c.updateAudioSettings({ [key]: box.checked });
-          save();
-        };
-        field(text, box);
+        root.append(
+          createToggleSwitch({
+            className: 'bc-switch',
+            label: text,
+            checked: snap().audioSettings[key],
+            onChange: async (checked) => {
+              await c.updateAudioSettings({ [key]: checked });
+              save();
+            },
+          }),
+        );
       }
       root.append(el('strong', '', 'Видео'));
-    } else field('Войти с камерой', cam);
+    } else {
+      const row = createToggleSwitch({
+        className: 'bc-switch',
+        label: 'Войти с камерой',
+        checked: withCamera,
+        onChange: (on) => {
+          withCamera = on;
+        },
+      });
+      cameraSwitch = row.querySelector<HTMLInputElement>('input') ?? undefined;
+      root.append(row);
+    }
   }
-  if (quick !== 'audio') field('Камера', camera);
+  if (quick !== 'audio') field('Камера', camera.el);
   const flip = button('Сменить камеру', () => {
     stop('video');
     const items = snap().devices.videoInputs;
@@ -226,13 +265,20 @@ export function deviceForm(
     }
   }
   if (settings) {
-    const q = select('Качество', async (v) => {
-      await c.setVideoQualityPreset(v as VideoQualityPreset);
-      save();
-    });
-    for (const v of ['auto', '360p', '480p', '720p']) q.add(new Option(v === 'auto' ? 'Авто' : v, v));
-    q.value = snap().videoQualityPreset;
-    field('Запрошенное качество', q);
+    const qualityOptions: SelectOption[] = ['auto', '360p', '480p', '720p'].map((v) => ({
+      value: v,
+      label: v === 'auto' ? 'Авто' : v,
+    }));
+    const q = select(
+      'Качество',
+      async (v) => {
+        await c.setVideoQualityPreset(v as VideoQualityPreset);
+        save();
+      },
+      qualityOptions,
+    );
+    q.setValue(snap().videoQualityPreset, true);
+    field('Запрошенное качество', q.el);
     const details = el('details');
     details.append(
       el('summary', '', 'Диагностика'),
@@ -249,9 +295,9 @@ export function deviceForm(
   }
   const unsub = c.subscribe((s) => {
     const d = s.devices;
-    sync(audio, d.audioInputs, d.activeAudioInputId);
-    sync(camera, d.videoInputs, d.activeVideoInputId);
-    sync(out, d.audioOutputs, d.activeAudioOutputId);
+    syncDeviceSelect(audio, 'Микрофон', d.audioInputs, d.activeAudioInputId);
+    syncDeviceSelect(camera, 'Камера', d.videoInputs, d.activeVideoInputId);
+    syncDeviceSelect(out, 'Динамик', d.audioOutputs, d.activeAudioOutputId);
     flip.hidden = d.videoInputs.length < 2;
     audioTest.hidden = cameraTest.hidden = inCall();
     if (inCall()) {
@@ -293,7 +339,7 @@ export function deviceForm(
   });
   void c.refreshEnvironment();
   return {
-    options: () => ({ withMicrophone: mic.checked, withCamera: cam.checked }),
+    options: () => ({ withMicrophone, withCamera }),
     dispose() {
       disposed = true;
       unsub();

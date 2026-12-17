@@ -150,9 +150,13 @@ test.describe('совместная работа', () => {
     await guest.board.move({ x: 300, y: 300 });
     await guest.board.move({ x: 310, y: 300 }, 2);
     await expect(host.userRow('Ученик')).toContainText('Ученик · Отошёл', { timeout: 8000 });
-    // метка курсора тоже серая, как только сервер разошлёт состояние
+    // После обновления статуса скрываются курсор на доске и значок на аватаре.
     await host.board.move({ x: 500, y: 500 }, 3);
     await expect(host.page.locator('#remote-cursors .remote-cursor.away')).toContainText('Отошёл');
+    await expect(host.page.locator('#remote-cursors .remote-cursor.away')).toBeHidden();
+    const avatar = host.page.locator('#collab-presence .user-avatar.away').filter({ hasText: 'У' }).first();
+    await expect(avatar).toHaveCSS('filter', 'grayscale(1)');
+    await expect(avatar.locator('.ua-cursor')).toBeHidden();
     // гость вернулся и продолжает двигать мышь: после одного движения он «активен» лишь 1.5 с
     // (DOSKA_AWAY_MS), а диалог автора обновляет список раз в 2 с и может проскочить это окно
     let x = 400;

@@ -62,6 +62,14 @@ const CODE_MESSAGES: Record<CallErrorCode, { message: string; recoverable: boole
     message: 'Действие доступно только подключённым участникам звонка.',
     recoverable: false,
   },
+  'call-hand-blocked': {
+    message: 'Ведущий запретил вам поднимать руку в этом звонке.',
+    recoverable: false,
+  },
+  'participant-not-found': {
+    message: 'Участник уже вышел из звонка.',
+    recoverable: true,
+  },
   'call-full': {
     message: 'Достигнут лимит участников в комнате.',
     recoverable: false,
@@ -144,6 +152,8 @@ const API_CODE_MAP: Record<string, CallErrorCode> = {
   'call-admission-required': 'call-admission-required',
   'call-admission-rejected': 'call-admission-rejected',
   'call-participant-required': 'call-participant-required',
+  'call-hand-blocked': 'call-hand-blocked',
+  'participant-not-found': 'participant-not-found',
   'call-full': 'call-full',
   'rate-limited': 'rate-limited',
   'too-many-active-calls': 'rate-limited',

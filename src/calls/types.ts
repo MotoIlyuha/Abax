@@ -72,7 +72,7 @@ export type AudioProcessorId = 'standard' | 'voice-highpass' | 'raw' | 'rnnoise-
 
 export type VideoQualityPreset = 'auto' | '360p' | '480p' | '720p';
 
-export type CallConnectionQuality = 'unknown' | 'poor' | 'good' | 'excellent';
+export type CallConnectionQuality = 'unknown' | 'poor' | 'good' | 'excellent' | 'lost';
 
 export type CallErrorCode =
   | 'calls-disabled'
@@ -87,6 +87,8 @@ export type CallErrorCode =
   | 'call-admission-required'
   | 'call-admission-rejected'
   | 'call-participant-required'
+  | 'call-hand-blocked'
+  | 'participant-not-found'
   | 'call-full'
   | 'rate-limited'
   | 'permission-denied'
@@ -183,6 +185,8 @@ export interface CallSnapshot {
   waitingRequests: CallWaitingRequest[];
   raisedHands: CallRaisedHand[];
   handRaised: boolean;
+  handBlocked: boolean;
+  handBlockedIdentities: string[];
   micEnabled: boolean;
   cameraEnabled: boolean;
   localAudioLevel: number;

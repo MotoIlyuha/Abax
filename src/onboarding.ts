@@ -11,7 +11,7 @@ import { getApi, type MeResponse } from './api-client';
 import { publicInfoLink } from './public-info';
 import { showToast } from './about';
 import {
-  AuthError, authErrorText, authProviders, canRedirectAuth, startEmail, startRedirect, verifyEmail,
+  AuthError, authErrorText, authProviders, canRedirectAuth, loginTestUser, startEmail, startRedirect, verifyEmail,
   type AuthMode, type AuthResume,
 } from './auth';
 import { createCursorPicker, type CursorPicker } from './cursor-picker';
@@ -56,6 +56,8 @@ export interface OnboardingOptions {
   error?: string | null;
   /** Шаг «Создайте свой первый проект!»: null — шага нет. */
   project?(): FirstProjectStep | null;
+  /** Подготовить стартовую доску после тестового входа. */
+  onTestLogin?(): void;
   /** Окно закрыто (имя и курсор сохранены). */
   onDone?(): void;
 }
@@ -339,6 +341,31 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   }
   const others = el('div', 'ob-others', 'Другие способы входа');
   providers.insertBefore(others, providers.querySelector('.ob-telegram'));
+  const api = getApi();
+  if (api && !signedIn()) void authProviders(api).then(available => {
+    if (!available?.dev || current?.root !== root || signedIn()) return;
+    const testLogin = button('ob-btn ob-provider', 'Войти как тестовый пользователь');
+    testLogin.addEventListener('click', async () => {
+      if (testLogin.disabled) return;
+      testLogin.disabled = true;
+      msg1.hidden = true;
+      try {
+        await loginTestUser(api);
+        if (current?.root !== root || step !== 1) return;
+        if (!subscriptionLogin) {
+          enterStep2();
+          opts.onTestLogin?.();
+        }
+        finish();
+      } catch (e) {
+        say1(authErrorText(e instanceof AuthError ? e.code : 'auth-failed'), 'error');
+      } finally {
+        testLogin.disabled = false;
+      }
+    });
+    providers.appendChild(testLogin);
+    fitHeight();
+  });
   const or = el('div', 'ob-or', 'или');
   const skip = button('ob-btn ob-skip', 'Продолжить без входа');
   skip.addEventListener('click', () => go(2));

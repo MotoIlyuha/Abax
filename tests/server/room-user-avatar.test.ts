@@ -113,4 +113,25 @@ describe.each(kinds)('$name', kind => {
     a.s.recv({ t: 'profile', avatar: null });
     expect(host.me(a.uid).avatar).toBeNull();
   });
+
+  it('эфемерный callIdentity идёт в снимках, проверяется и очищается', () => {
+    const { host, join } = room(kind.make());
+    const a = join('Аня');
+    const b = join('Боря');
+    const identity = 'g:0123456789abcdef';
+    a.s.recv({ t: 'profile', callIdentity: identity });
+    expect(host.me(a.uid).callIdentity).toBe(identity);
+    expect(b.s.me(a.uid).callIdentity).toBe(identity);
+
+    const count = host.all('users').length;
+    a.s.recv({ t: 'profile', callIdentity: identity });
+    expect(host.all('users')).toHaveLength(count);
+    for (const bad of ['u:with spaces', 'g:short', '<img src=x>', 42, {}])
+      a.s.recv({ t: 'profile', callIdentity: bad });
+    expect(host.me(a.uid).callIdentity).toBe(identity);
+
+    a.s.recv({ t: 'profile', callIdentity: null });
+    expect(host.me(a.uid)).not.toHaveProperty('callIdentity');
+    expect(b.s.me(a.uid)).not.toHaveProperty('callIdentity');
+  });
 });

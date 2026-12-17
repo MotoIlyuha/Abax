@@ -1,3 +1,4 @@
+import { createHandWaves } from './calls/hand-wave';
 import { requestUpgrade } from './pro-badge';
 import { state, onChange, onDraft, update } from './state';
 import type { PageRight } from './types';
@@ -11,11 +12,12 @@ import { pageAvatars } from './presence';
 import { pushNotice } from './notify-center';
 import { PLAN_LIMITS } from './limits';
 import { limitsEnforced, userPlan } from './plan';
-import { ACCESS_ICON, COMMENT_ICON, FOLLOW_ICON, ICON_ARROW, ICONS, PROFILE_ICON, REACTION_ICON, SUMMON_ICON } from './icons';
+import { HAND_UP_ICON, MIC_OFF_ICON, ACCESS_ICON, COMMENT_ICON, FOLLOW_ICON, ICON_ARROW, ICONS, PROFILE_ICON, REACTION_ICON, SUMMON_ICON } from './icons';
 import { setAnnotView, showComments, showReactions } from './annot-prefs';
-import { STATUS_TEXT, type AvatarData, type AvatarStatus } from './avatar';
+import { STATUS_TEXT, updateAvatarFrame, type AvatarConnection, type AvatarData, type AvatarStatus } from './avatar';
 import { createAvatarGroup, type AvatarGroup, type AvatarGroupItem } from './avatar-group';
 import { closeAvatarMenu, openAvatarMenu, type AvatarMenuEntry, type AvatarSubmenu } from './avatar-menu';
+import { buildAvatarStatuses, setAvatarTooltip, type AvatarTooltipData } from './avatar-tooltip';
 import { attachOverlayScroll } from './overlay-scroll';
 import { createSpringSelect, type SelectOption, type SpringSelect } from './spring-select';
 import { cursorShown, othersCursorsHidden, setOthersCursorsHidden, setUserCursorHidden, userCursorHidden } from './cursor-visibility';
@@ -123,12 +125,134 @@ export function fillPageAvatars(box: HTMLElement, pageId: string): void {
     items.push({ key: 'more', more: { count: more, title: rest.map(u => String(u.name ?? '') || 'Участник').join(', ') } });
   }
   group.set(items);
+  for (const u of shown) {
+    const node = group.node(`u${u.userId}`);
+    if (!node) continue;
+    const identity = u.callIdentity;
+    const raised = !!identity && raisedHands.has(identity);
+    const connection = identity ? callQuality.get(identity) : undefined;
+    const level = identity ? callSpeaking.get(identity) : undefined;
+    const speaking = level !== undefined && Number.isFinite(level) && connection !== 'reconnecting' && connection !== 'lost';
+    setAvatarTooltip(node, avatarTooltipFor(u, { self: false, includePage: false, raised, speaking, connection, muted: !!identity && mutedParticipants.has(identity) }));
+  }
   box.hidden = shown.length === 0;
 }
 
 // ----- Группа аватаров в шапке -----
 
 let group: AvatarGroup | null = null;
+let callSpeaking = new Map<string, number>();
+let mutedParticipants: ReadonlySet<string> = new Set();
+type HandAction = (identity: string | null) => { raise: boolean; run: () => void } | undefined;
+let handAction: HandAction = () => undefined;
+
+function handEntries(identity: string | null): AvatarMenuEntry[] {
+  const action = handAction(identity);
+  if (!action) return [];
+  return [{
+    kind: 'action', id: action.raise ? 'raise-hand' : 'lower-hand',
+    label: action.raise ? 'Поднять руку' : 'Опустить руку', icon: HAND_UP_ICON, run: action.run,
+  }];
+}
+
+let raisedHands: ReadonlySet<string> = new Set();
+let callQuality = new Map<string, AvatarConnection>();
+
+/** Обновить индикаторы поднятых рук, голоса и качества связи участников звонка по их эфемерному callIdentity. */
+export function setCallParticipantIndicators(
+  speaking: ReadonlyMap<string, number>,
+  quality: ReadonlyMap<string, AvatarConnection>,
+  hands: ReadonlySet<string>,
+  muted: ReadonlySet<string>,
+  action: HandAction,
+): void {
+  callSpeaking = new Map(speaking);
+  callQuality = new Map(quality);
+  raisedHands = hands;
+  handAction = action;
+  mutedParticipants = muted;
+  renderCallIndicators();
+}
+
+const handTargets = new Map<string, HTMLElement>();
+export const callHandWaves = createHandWaves(identity => handTargets.get(identity) ?? group?.node('more') ?? null);
+
+function renderCallIndicators(): void {
+  handTargets.clear();
+  if (!group) return;
+  const me = myCollabId();
+  const users = [...collabUsers()];
+  if (!users.some(user => user.userId === me)) users.unshift(meUser());
+  for (const user of users) {
+    const node = group.node(user.userId === me ? 'me' : `u${user.userId}`);
+    if (!node) continue;
+    const identity = user.callIdentity;
+    if (identity) handTargets.set(identity, node);
+    const raised = !!identity && raisedHands.has(identity);
+    const muted = !!identity && mutedParticipants.has(identity);
+    const mic = node.querySelector('.ua-muted');
+    if (muted && !mic) {
+      const icon = document.createElement('span');
+      icon.className = 'ua-muted';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = MIC_OFF_ICON;
+      node.append(icon);
+    } else if (!muted) mic?.remove();
+    node.toggleAttribute('data-hand-raised', raised);
+    node.toggleAttribute('data-mic-muted', muted);
+    const level = identity ? callSpeaking.get(identity) : undefined;
+    const connection = identity ? callQuality.get(identity) : undefined;
+    updateAvatarFrame(node, connection, level);
+    const title = user.userId === me
+      ? `Вы - ${String(user.name ?? '') || 'Участник'}${user.away ? ' · Отошёл' : ''}`
+      : participantTitle(user);
+    const connectionTitle = connection === 'reconnecting' ? 'Переподключение'
+      : connection === 'lost' ? 'Потеряна связь'
+      : connection === 'poor' ? 'Слабая связь'
+        : connection === 'good' ? 'Связь хорошая'
+          : connection === 'excellent' ? 'Отличная связь' : '';
+    const nextTitle = [title, muted && 'Микрофон выключен', raised && 'Рука поднята', connectionTitle && `Качество связи: ${connectionTitle}`, node.classList.contains('call-speaking') && 'Говорит']
+      .filter(Boolean).join(' · ');
+    if (node.dataset.tip !== undefined) node.dataset.tip = nextTitle;
+    else node.title = nextTitle;
+    node.setAttribute('aria-label', nextTitle);
+    setAvatarTooltip(node, avatarTooltipFor(user, {
+      self: user.userId === me,
+      includePage: true,
+      raised, muted,
+      speaking: node.classList.contains('call-speaking'),
+      connection,
+    }));
+  }
+  callHandWaves.bind();
+}
+
+/** Данные подсказки аватара: цветной бейдж профиля и список статусов с иконками. */
+export function avatarTooltipFor(
+  user: CollabUser,
+  opts: { self: boolean; includePage?: boolean; raised?: boolean; muted?: boolean; speaking?: boolean; connection?: AvatarConnection },
+): AvatarTooltipData {
+  const { bg, fg } = avatarColors(user);
+  const name = String(user.name ?? '') || 'Участник';
+  const role = opts.self ? 'Вы' : user.host ? 'Автор' : undefined;
+  return {
+    name,
+    role,
+    bg,
+    fg,
+    statuses: buildAvatarStatuses({
+      self: opts.self,
+      pageName: opts.includePage === false || user.hiddenPage ? null : pageName(user.pageId),
+      hiddenPage: !!user.hiddenPage,
+      away: !!user.away,
+      raisedHand: !!opts.raised,
+      speaking: !!opts.speaking,
+      muted: opts.muted,
+      connection: opts.connection,
+      cursorHidden: !opts.self && !cursorShown(user.userId),
+    }),
+  };
+}
 /** Открыть настройки профиля (передаёт приложение). */
 let openProfile: () => void = () => {};
 /** Чьё меню открыто: номер участника. */
@@ -173,6 +297,7 @@ function myPageHiddenFor(u: CollabUser): boolean {
 /** Пункты меню моего аватара: профиль, позвать всех, скрыть курсоры других. */
 export function selfMenuEntries(anchor: HTMLElement): AvatarMenuEntry[] {
   const out: AvatarMenuEntry[] = [
+    ...handEntries(null),
     { kind: 'action', id: 'profile', label: 'Настройки профиля', icon: PROFILE_ICON, run: () => openProfile() },
   ];
   if (canSummon()) {
@@ -262,6 +387,7 @@ export function accessSubmenu(u: CollabUser): AvatarSubmenu {
 export function participantMenuEntries(u: CollabUser): AvatarMenuEntry[] {
   const name = String(u.name ?? '') || 'Участник';
   const out: AvatarMenuEntry[] = [
+    ...(u.callIdentity ? handEntries(u.callIdentity) : []),
     {
       kind: 'action', id: 'goto', label: 'Перейти к участнику', icon: ICON_ARROW,
       disabled: !!u.hiddenPage || !u.pageId, title: u.hiddenPage ? 'Участник сейчас на скрытой странице' : undefined,
@@ -364,7 +490,7 @@ function renderStrip(): void {
   const self = meUser();
   // мой аватар виден всегда, даже если на доске больше никого нет
   // фото: в ключе — версия (photo:N) и, пока фото не пришло, признак его отсутствия
-  const key = users.map(u => `${u.userId}:${u.name}:${u.cursorId ?? ''}:${u.avatar ?? ''}${collabAvatar(u) ? '' : '-'}:${u.away ? 1 : 0}:${u.hiddenPage ? 'h' : u.pageId ?? ''}:${cursorShown(u.userId) ? 1 : 0}`).join(',')
+  const key = users.map(u => `${u.userId}:${u.name}:${u.cursorId ?? ''}:${u.avatar ?? ''}${collabAvatar(u) ? '' : '-'}:${u.callIdentity ?? ''}:${u.away ? 1 : 0}:${u.hiddenPage ? 'h' : u.pageId ?? ''}:${cursorShown(u.userId) ? 1 : 0}`).join(',')
     + `|${me}|${self.name}:${self.cursorId ?? ''}:${avatarSig(myAvatar())}|${state.project.pages.map(p => p.name).join('/')}`;
   if (strip.dataset.key === key && group) return;
   strip.dataset.key = key;
@@ -378,6 +504,7 @@ function renderStrip(): void {
   if (menuFor !== null && menuFor !== me && !others.some(u => u.userId === menuFor)) closeAvatarMenu();
   strip.hidden = false;
   group.set(groupItems(users, self));
+  renderCallIndicators();
 }
 
 // ----- Краевые курсоры -----

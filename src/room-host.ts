@@ -168,6 +168,8 @@ interface Client {
   coordinatePlaneParameters?: boolean;
   trigonometricCircles?: boolean;
   cursorId?: string;
+  /** Эфемерный идентификатор участника звонка для рамки активной речи. */
+  callIdentity?: string;
   allowProCursor: boolean;
   /** Аватар: смайл, фото (data:image) или null — буквы; undefined — участник о нём ещё не сообщал (старая версия). */
   avatar?: string | null;
@@ -200,6 +202,8 @@ export interface UserSnapshot {
   rights: { default: string; pages: Record<string, string> };
   /** Персональный курсор (нет — участник со старой версией: курсор классический, бейдж цвета color). */
   cursorId?: string;
+  /** Идентификатор LiveKit-участника только пока он в звонке. */
+  callIdentity?: string;
   /** Камера участника (нет поля — участник её не присылал). */
   view?: ParticipantView | null;
   /**
@@ -548,6 +552,7 @@ export class Room {
         cursor: c.cursor, pageId: c.pageId, selection: c.selection,
         rights: this.snapshotRights(c),
         ...(c.cursorId ? { cursorId: c.cursorId } : {}),
+        ...(c.callIdentity ? { callIdentity: c.callIdentity } : {}),
         ...(c.view ? { view: c.view } : {}),
         ...(c.avatar !== undefined ? { avatar: avatarKey(c.avatar, c.avatarRev) } : {}),
         ...(c.noteId ? { noteId: c.noteId } : {}),
@@ -957,11 +962,16 @@ export function createRoomHub(options: RoomHubOptions): RoomHub {
         // аватар — смайл или фото (src/avatar-value.ts); неподходящее значение не принимается
         const nextName = m.name === undefined ? info.name : normalizeName(m.name);
         const nextCursor = m.cursorId === undefined ? info.cursorId : cleanCursorId(m.cursorId, info.allowProCursor) ?? info.cursorId;
+        const nextCallIdentity = m.callIdentity === undefined ? info.callIdentity
+          : m.callIdentity === null ? undefined
+            : typeof m.callIdentity === 'string' && /^(?:u:[A-Za-z0-9_-]{1,128}|g:[a-f0-9]{16})$/.test(m.callIdentity)
+              ? m.callIdentity : info.callIdentity;
         const cleaned = m.avatar === undefined ? undefined : cleanAvatar(m.avatar);
         const nextAvatar = cleaned === undefined ? info.avatar : cleaned;
-        if (!nextName || (nextName === info.name && nextCursor === info.cursorId && nextAvatar === info.avatar)) return;
+        if (!nextName || (nextName === info.name && nextCursor === info.cursorId && nextAvatar === info.avatar && nextCallIdentity === info.callIdentity)) return;
         info.name = nextName;
         info.cursorId = nextCursor;
+        info.callIdentity = nextCallIdentity;
         if (nextAvatar !== info.avatar) {
           info.avatar = nextAvatar;
           if (nextAvatar && isAvatarPhoto(nextAvatar)) {

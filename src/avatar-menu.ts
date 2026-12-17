@@ -7,6 +7,7 @@
 import { featureLocked, proBadge, requestUpgrade, type ProFeature } from './pro-badge';
 import { createUserAvatar, type AvatarData } from './avatar';
 import { BACK_ARROW_ICON } from './icons';
+import { avatarTipLeave } from './avatar-tooltip';
 import { morphLeave } from './morph-tooltip';
 import { claimMenu, closeMenu, drillMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { createToggleSwitch } from './toggle-switch';
@@ -210,6 +211,7 @@ export function avatarMenuOpen(): boolean {
 
 /** Открыть меню; открытое раньше (в том числе у другого аватара) закрывается. */
 export function openAvatarMenu(spec: AvatarMenuSpec): HTMLElement {
+  avatarTipLeave(true);
   closeAvatarMenu(true);
   const menu = el('div', 'popup-menu menu-list avatar-menu');
   menu.id = 'avatar-menu';

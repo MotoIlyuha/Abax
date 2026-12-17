@@ -66,6 +66,10 @@ export interface CallRoomStateResponse {
   call: CallRoomInfo;
   admissionStatus: CallAdmissionStatus;
   raisedHands: CallRaisedHand[];
+  /** Запрещено ли текущему участнику поднимать руку в этом звонке. */
+  handBlocked?: boolean;
+  /** Список участников с запретом поднимать руку; отдаётся сервером только ведущему. */
+  handBlockedIdentities?: string[];
   /** Список ожидающих допуска; отдаётся сервером только ведущему. */
   waitingRequests?: CallWaitingRequest[];
 }

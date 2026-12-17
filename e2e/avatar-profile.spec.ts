@@ -116,7 +116,8 @@ test('настройки: смайл вместо букв через кнопк
   // окно смайлов — поверх настроек, и клик по нему не закрывает настройки
   const z = await picker.evaluate(el => Number(getComputedStyle(el).zIndex));
   expect(z).toBeGreaterThan(900);
-  await picker.locator('.ip-search').pressSequentially('лиса');
+  await picker.locator('.ip-search').fill('лиса');
+  await expect(picker.locator('.ip-search')).toHaveValue('лиса');
   await expect(picker.locator('.ip-results .ip-emoji').first()).toBeVisible();
   // Esc закрывает окно смайлов, настройки остаются
   await page.keyboard.press('Escape');
