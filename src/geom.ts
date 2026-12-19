@@ -677,7 +677,7 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
   if (el.type === 'shape') {
     const s = el as ShapeEl;
     if (h.kind === 'end') {
-      if (h.i === 0) return { ...s, x: pt.x, y: pt.y };
+      if (h.i === 0) return { ...s, x: pt.x, y: pt.y, w: s.x + s.w - pt.x, h: s.y + s.h - pt.y };
       return { ...s, w: pt.x - s.x, h: pt.y - s.y };
     }
     if (h.kind === 'rotate') {
