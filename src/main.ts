@@ -1,3 +1,4 @@
+import { confirmDevice, watchDeviceSession } from './devices';
 import { isTokenShaped } from './access';
 import { initPanelGrips } from './panel-grip';
 import './style.css';
@@ -23,7 +24,7 @@ import { myCursorId, profileName } from './profile';
 import { account, onAccountChange, startProfileSync, syncAccount } from './profile-sync';
 import { resumeMerge } from './account-merge';
 import { completePendingAuth, type AuthOutcome } from './auth';
-import { needsOnboarding, openOnboarding } from './onboarding';
+import { dismissOnboarding, needsOnboarding, openOnboarding } from './onboarding';
 import { refreshProfessionalPreferences } from './pro-tools-preferences';
 import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openRecentProject, openProfileAfterAuth, replaceStarterWithCloud } from './app';
 import { STARTER_PROJECT_NAME, clearStarter, markStarter } from './sync-state';
@@ -89,6 +90,8 @@ async function boot(): Promise<void> {
 
   // guest-режим: ссылка совместной работы — в локальной сети (?room=CODE, клиент раздаёт компьютер
   // автора) или через интернет (#relay=…&r=…, клиент на GitHub Pages, сообщения через ретранслятор)
+  const pairing = /^#device=([a-zA-Z0-9_-]{32})$/.exec(location.hash)?.[1];
+  if (pairing) history.replaceState(history.state, '', location.pathname + location.search);
   const q = new URLSearchParams(location.search);
   const roomCode = q.get('room');
   const invite = roomCode ? null : parseCloudInvite(location.hash);
@@ -230,13 +233,16 @@ async function boot(): Promise<void> {
   const restoring = !!currentSession() && ((!authOutcome && needsOnboarding()) ||
     (authOutcome?.mode === 'link' && !authOutcome.ok));
   const synced = syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
-  if (restoring || authOutcome?.resume?.merge) await synced;
+  if (pairing || restoring || authOutcome?.resume?.merge) await synced;
   window.addEventListener('focus', refreshProfessionalPreferences);
   window.addEventListener('online', refreshProfessionalPreferences);
   // вошли или вышли без перезагрузки (почта, выход) — проекты аккаунта появляются в списке
   document.addEventListener('doska:account-changed', () => { startBackgroundSync(); void refreshIncomingInvites(true); });
   // автор подключается к облачной комнате своего проекта, пока у проекта есть приглашение
-  if (!viewRoute) watchOwnerRoom();
+  if (!viewRoute) {
+    watchOwnerRoom();
+    watchDeviceSession(() => { closeSettingsDialog(); dismissOnboarding(); }, () => openAllSettings('profile'));
+  }
   if (viewRoute) {
     startLinkViewCamera(viewRoute);
     // из просмотра в просмотр — без перезагрузки; во всё остальное (своя доска, совместная работа) — с ней
@@ -260,7 +266,8 @@ async function boot(): Promise<void> {
   (window as unknown as Record<string, unknown>).__doska = { state, undo, redo, requestRender, importPdfFromDataUrl, startLocalRoom, notify: pushNotice };
 
   // окно первого входа — на обычной доске (не в просмотре по ссылке), когда интерфейс уже показан
-  if (!viewRoute) afterStartup = q.has('tutorProfile') && !authOutcome ? () => openAllSettings('profile') : () => startOnboarding(authOutcome);
+  if (pairing && !viewRoute) afterStartup = () => { if (!account() || account()?.user.isAnonymous) startOnboarding(authOutcome); confirmDevice(pairing); };
+  else if (!viewRoute) afterStartup = q.has('tutorProfile') && !authOutcome ? () => openAllSettings('profile') : () => startOnboarding(authOutcome);
 }
 
 /** Что сделать, когда экран загрузки скрыт. */

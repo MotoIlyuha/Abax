@@ -1,6 +1,7 @@
 // Раздел настроек «Профиль» (SPEC_NIGHT4 §10): аватар, имя, курсор с превью, вход, привязка способов входа и выход.
 // Пользовательские данные (имя, почта, @username) — только textContent.
 
+import { qrButton } from './devices';
 import { getApi } from './api-client';
 import { publicInfoLink } from './public-info';
 import { AuthError, authErrorText, logout } from './auth';
@@ -158,6 +159,7 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
       });
       row.appendChild(b);
     }
+    if (getApi()) row.append(qrButton(rerender, true));
     acc.append(row, formHost);
   }
   if (getApi()) {

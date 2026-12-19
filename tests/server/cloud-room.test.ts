@@ -66,6 +66,22 @@ async function setup(plan = 'pro', over: Parameters<typeof makeApp>[0] = {}) {
   return { app, owner };
 }
 
+it('отзыв сеанса закрывает его сокет и запрещает повторный вход владельца', async () => {
+  const { app, owner } = await setup();
+  app.db.prepare("UPDATE users SET email='owner@example.org' WHERE id=?").run(owner.id);
+  const remote = await anon(app, owner.device);
+  const client = join(app, 'a', { session: remote.token, name: 'Автор' });
+  await until(() => client.last('init'));
+  const { current } = (await call(app, 'GET', '/api/devices', undefined, { token: remote.token })).body;
+  expect((await call(app, 'POST', '/api/devices/revoke', { id: current }, { token: owner.token })).status).toBe(200);
+  expect((await client.closed).reason).toBe('session revoked');
+  const again = join(app, 'a', { session: remote.token, name: 'Автор' });
+  await again.closed;
+  expect(again.last('init')).toBeUndefined();
+  const here = join(app, 'a', { session: owner.token, name: 'Автор' });
+  await until(() => here.last('init'));
+});
+
 describe('комната без автора (pro)', () => {
   it('гость заходит по приглашению при отсутствующем авторе: проект без ответов, права из приглашения', async () => {
     const { app } = await setup();

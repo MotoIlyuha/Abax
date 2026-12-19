@@ -56,7 +56,7 @@ export function registerMiniAppAuth(router: Router): void {
       if (!token) throw new HttpError(503, 'telegram-disabled');
       const identity = miniAppIdentity(body?.initData, token, app.now());
       const user = app.db.transaction(() => resolveIdentity(app.db, identity, 'login', ctx.user, app.now()))();
-      return sessionReply(app, user);
+      return sessionReply(ctx, user, 'Telegram');
     },
     { maxBody: 32768 },
   );

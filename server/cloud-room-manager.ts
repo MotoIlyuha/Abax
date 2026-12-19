@@ -7,7 +7,7 @@ import { sanitizePermissionsForPlan } from '../src/limits';
 import { createRoomHub, normalizeName, type AttachAccess, type ChangeKind, type RoomHub, type RoomSocket } from '../src/room-host';
 import type { PlanTier, Project } from '../src/types';
 import { ingestElement, ingestProjectImages } from './assets';
-import { verifySession } from './auth';
+import { sessionId, sessionUser } from './auth';
 import type { AppContext } from './context';
 import { findActiveInvite, setMemberPageRights, touchInvite, withMemberRights, type InviteRights } from './invites';
 import { getActiveProject, getProjectRow, mergeStale, ownerPlanOf, projectOf, writeProject } from './projects';
@@ -61,7 +61,7 @@ class WsRoomSocket implements RoomSocket {
 }
 
 /** linkToken — настоящий токен приглашения (вход по именному адресу закрывается вместе с общей ссылкой). */
-interface Conn { sock: WsRoomSocket; isHost: boolean; linkToken: string | null; uid: number; userId: string | null }
+interface Conn { session: string | null; sock: WsRoomSocket; isHost: boolean; linkToken: string | null; uid: number; userId: string | null }
 
 interface CloudRoom {
   id: string;
@@ -76,6 +76,7 @@ interface CloudRoom {
 
 export interface CloudRooms {
   /** Сколько комнат сейчас в памяти. */
+  disconnectSession(id: string): void;
   inRoom(userId: string): boolean;
   count(): number;
   /** Проект в памяти комнаты (с настоящими ответами) — для проверок; null — комнаты нет. */
@@ -225,8 +226,7 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
     // кто подключается: владелец по сессии или гость по приглашению
     let user = null as ReturnType<typeof getUser>;
     if (typeof hello.session === 'string') {
-      const s = verifySession(app.opts.jwtSecret, hello.session, app.now());
-      user = s ? getUser(app.db, s.sub) : null;
+      user = sessionUser(app, hello.session);
     }
     const isOwner = !!user && user.id === row.owner_id;
     const invite = !isOwner && typeof hello.invite === 'string' ? findActiveInvite(app, hello.invite, projectId, user?.id ?? null) : null;
@@ -242,7 +242,7 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
     }
 
     const sock = new WsRoomSocket(ws, makePreprocess(app, user?.id ?? null));
-    const conn: Conn = { sock, isHost: isOwner, linkToken: invite?.linkToken ?? null, uid: -1, userId: user?.id ?? null };
+    const conn: Conn = { session: user ? sessionId(hello.session as string) : null, sock, isHost: isOwner, linkToken: invite?.linkToken ?? null, uid: -1, userId: user?.id ?? null };
     const name = normalizeName(hello.name) || (user && (!isAnonymousUser(user) || user.name_custom === 1) ? user.display_name : '');
     // Pro-курсор — только при эффективном тарифе pro/tutor того, чья это сессия (гость без сессии — классический)
     const allowProCursor = !!user && effectivePlan(user, app.now()) !== 'free';
@@ -319,6 +319,11 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
   }
 
   return {
+    disconnectSession: id => {
+      for (const room of rooms.values()) for (const c of room.conns) {
+        if (c.session === id) c.sock.close(CLOSE_BAD_CODE, 'session revoked');
+      }
+    },
     inRoom: id => [...rooms.values()].some(room => [...room.conns].some(conn => conn.userId === id)),
     count: () => rooms.size,
     projectOf: id => rooms.get(id)?.hub.room.project ?? null,

@@ -210,12 +210,12 @@ export function registerAuthFlowRoutes(router: Router): void {
     const { app } = ctx;
     if (!app.opts.devAuth) throw new HttpError(404, 'not-found');
     const current = requireUser(ctx);
-    if (!isAnonymousUser(current)) return sessionReply(app, current);
+    if (!isAnonymousUser(current)) return sessionReply(ctx, current, 'Тестовый вход');
     const user = resolveIdentity(app.db, {
       provider: 'email', subject: `test-${randomBytes(12).toString('hex')}@example.invalid`,
       displayName: 'Тестовый пользователь',
     }, 'link', current, app.now());
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, 'Тестовый вход');
   });
 
   // ----- почта -----
@@ -290,7 +290,7 @@ export function registerAuthFlowRoutes(router: Router): void {
     }
     if (body?.merge !== undefined) return prove(ctx, mergeMode(ctx, body.merge), findByIdentity(app.db, 'email', email));
     const user = resolveIdentity(app.db, { provider: 'email', subject: email }, mode, ctx.user, now);
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, 'Почта');
   }, { maxBody: 4096 });
 
   // ----- потоки с переходом на сайт провайдера -----
@@ -457,6 +457,6 @@ export function registerAuthFlowRoutes(router: Router): void {
     const user = flow.result_user_id ? getUser(app.db, flow.result_user_id) : null;
     if (flow.mode.startsWith('merge:')) return prove(ctx, flow.mode, user);
     if (!user) throw new HttpError(400, 'flow-pending');
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, flow.provider === 'google' ? 'Google' : 'Telegram');
   }, { maxBody: 8192 });
 }

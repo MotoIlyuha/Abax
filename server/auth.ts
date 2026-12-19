@@ -1,4 +1,4 @@
-import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
+import { randomUUID, createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { AppContext } from './context';
 import type { UserRow } from './db';
@@ -33,7 +33,7 @@ function safeEqual(a: Buffer, b: Buffer): boolean {
 
 export function signSession(secret: string, userId: string, nowMs: number, ttlMs = SESSION_TTL_MS): string {
   const head = b64(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const body = b64(JSON.stringify({ sub: userId, iat: Math.floor(nowMs / 1000), exp: Math.floor((nowMs + ttlMs) / 1000) }));
+  const body = b64(JSON.stringify({ sub: userId, sid: randomUUID(), iat: Math.floor(nowMs / 1000), exp: Math.floor((nowMs + ttlMs) / 1000) }));
   return `${head}.${body}.${b64(hmac(secret, `${head}.${body}`))}`;
 }
 
@@ -75,8 +75,46 @@ export function sessionTokenOf(req: IncomingMessage, preview = false): string | 
 export function authenticate(app: AppContext, req: IncomingMessage): UserRow | null {
   const token = sessionTokenOf(req, app.opts.preview);
   if (!token) return null;
-  const s = verifySession(app.opts.jwtSecret, token, app.now());
-  return s ? getUser(app.db, s.sub) : null;
+  return sessionUser(app, token, req);
+}
+
+export function deviceName(req?: IncomingMessage): string {
+  const ua = req?.headers['user-agent'] ?? '';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android'
+    : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Устройство';
+  const browser = /Electron/.test(ua) ? 'Abax' : /Edg/.test(ua) ? 'Edge' : /YaBrowser/.test(ua) ? 'Яндекс Браузер'
+    : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'Браузер';
+  return os + ' · ' + browser;
+}
+
+// Идентификатор не зависит от варианта кодирования подписи.
+export function sessionId(token: string): string {
+  return sha256Hex(token.slice(0, token.lastIndexOf('.')));
+}
+
+export function sessionUser(app: AppContext, token: string, req?: IncomingMessage): UserRow | null {
+  const now = app.now();
+  const valid = verifySession(app.opts.jwtSecret, token, now);
+  if (!valid) return null;
+  const id = sessionId(token);
+  const row = app.db.prepare('SELECT revoked, seen FROM device_sessions WHERE id=? AND user_id=?').get(id, valid.sub) as { revoked: number; seen: number } | undefined;
+  if (row?.revoked) return null;
+  if (!row) {
+    // Сессии до миграции появятся в списке при первом обращении.
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    if (claims.sid || !app.db.prepare('SELECT 1 FROM users WHERE id=? AND block_legacy_sessions=0').get(valid.sub)) return null;
+    app.db.prepare('INSERT INTO device_sessions VALUES(?,?,?,?,?,?,?,0)').run(id, valid.sub, deviceName(req), 'Ранее выполненный вход', claims.iat * 1000, now, claims.exp * 1000);
+  } else if (now - row.seen >= 30000) {
+    app.db.prepare('UPDATE device_sessions SET seen=? WHERE id=?').run(now, id);
+  }
+  return getUser(app.db, valid.sub);
+}
+
+export function revokeSession(app: AppContext, user: UserRow, id: string): void {
+  if (!app.db.prepare('UPDATE device_sessions SET revoked=1 WHERE user_id=? AND id=? AND revoked=0').run(user.id, id).changes) return;
+  // Старый ключ гостя не должен восстанавливать отозванный вход.
+  if (!isAnonymousUser(user)) app.db.prepare('UPDATE users SET device_token_hash=NULL WHERE id=?').run(user.id);
+  app.disconnectSession(id);
 }
 
 export function sessionCookie(app: AppContext, token: string): string {
@@ -158,10 +196,20 @@ export function telegramIdentity(p: TelegramPayload): Identity {
 }
 
 /** Ответ входа: токен сессии, cookie и то же, что /api/me. */
-export function sessionReply(app: AppContext, user: UserRow, status = 200): Reply {
+export function sessionReply(ctx: Ctx, user: UserRow, method: string): Reply {
+  const app = ctx.app;
   const token = signSession(app.opts.jwtSecret, user.id, app.now());
+  const now = app.now();
+  app.db.prepare('DELETE FROM device_sessions WHERE expires<=?').run(now);
+  const old = sessionTokenOf(ctx.req, app.opts.preview);
+  if (old && ctx.user?.id === user.id && !isAnonymousUser(user)) {
+    const id = sessionId(old);
+    app.db.prepare('UPDATE device_sessions SET revoked=1 WHERE id=? AND user_id=?').run(id, user.id);
+    app.disconnectSession(id);
+  }
+  app.db.prepare('INSERT INTO device_sessions VALUES(?,?,?,?,?,?,?,0)').run(sessionId(token), user.id, deviceName(ctx.req), method, now, now, now + SESSION_TTL_MS);
   return {
-    status,
+    status: 200,
     json: { token, ...meResponse(user, app.now(), app.opts.enforceLimits) },
     headers: { 'Set-Cookie': sessionCookie(app, token) },
   };
@@ -179,7 +227,7 @@ export function registerAuthRoutes(router: Router): void {
       if (!app.rateLimit(`anon:${ctx.ip}`, app.opts.anonRateMax, app.opts.anonRateWindowMs)) throw new HttpError(429, 'rate-limited');
       user = createUser(app.db, app.now(), { device_token_hash: hash });
     }
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, 'По ключу устройства');
   });
 
   router.post('/api/auth/telegram', async ctx => {
@@ -190,10 +238,14 @@ export function registerAuthRoutes(router: Router): void {
     if (!verifyTelegramLogin(payload, botToken, app.now())) throw new HttpError(401, 'bad-telegram-signature');
     const p = payload as TelegramPayload;
     const user = resolveIdentity(app.db, telegramIdentity(p), 'login', ctx.user, app.now());
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, 'Telegram');
   });
 
-  router.post('/api/auth/logout', ctx => ({ json: { ok: true }, headers: { 'Set-Cookie': clearedCookie(ctx.app) } }));
+  router.post('/api/auth/logout', ctx => {
+    const token = sessionTokenOf(ctx.req, ctx.app.opts.preview);
+    if (ctx.user && token) revokeSession(ctx.app, ctx.user, sessionId(token));
+    return { json: { ok: true }, headers: { 'Set-Cookie': clearedCookie(ctx.app) } };
+  });
 
   router.get('/api/me', ctx => {
     const user = requireUser(ctx);

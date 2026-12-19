@@ -7,6 +7,7 @@
 // о страницах; проект не создаётся — переименовывается стартовый (шаг есть, только пока он открыт).
 // Весь текст пользователя — через textContent; иконки — константы.
 
+import { qrButton } from './devices';
 import { mergeButton } from './account-merge';
 import { getApi, type MeResponse } from './api-client';
 import { publicInfoLink } from './public-info';
@@ -325,6 +326,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const others = el('div', 'ob-others', 'Другие способы входа');
   providers.insertBefore(others, providers.querySelector('.ob-telegram'));
   const api = getApi();
+  if (api && !signedIn()) providers.append(qrButton(() => go(2)));
   if (api && !signedIn()) void authProviders(api).then(available => {
     if (!available?.dev || current?.root !== root || signedIn()) return;
     const testLogin = button('ob-btn ob-provider', 'Войти как тестовый пользователь');
@@ -889,6 +891,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       } });
     } else focusWin();
   }
+}
+
+export function dismissOnboarding(): void {
+  current?.close();
 }
 
 /** Для тестов: закрыть окно без сохранения. */

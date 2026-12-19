@@ -514,7 +514,16 @@ const MIGRATIONS: (string | ((db: Db) => void))[] = [SCHEMA_V1, SCHEMA_V2, SCHEM
   'ALTER TABLE tutor_lessons ADD COLUMN removed_at INTEGER', migrateTaskCatalog, migrateCatalogTaskSubjects, migrateCatalogKes,
   'ALTER TABLE users ADD COLUMN professional_tools TEXT', SCHEMA_CALLS,
   'ALTER TABLE call_rooms ADD COLUMN media_closed_at INTEGER', SCHEMA_CALL_CONTROLS, SCHEMA_CALL_HAND_BANS,
-  'ALTER TABLE users ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 1'];
+  'ALTER TABLE users ADD COLUMN onboarding_complete INTEGER NOT NULL DEFAULT 1', `
+  CREATE TABLE device_sessions (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device TEXT NOT NULL, method TEXT NOT NULL, started INTEGER NOT NULL,
+    seen INTEGER NOT NULL, expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX device_owner ON device_sessions(user_id, revoked, seen);
+  CREATE INDEX device_expiry ON device_sessions(expires);
+  ALTER TABLE users ADD COLUMN block_legacy_sessions INTEGER NOT NULL DEFAULT 0;
+  `];
 
 /** target — до какой версии (по умолчанию — до последней; меньше — только в тестах миграций). */
 export function migrate(db: Db, target = MIGRATIONS.length): void {

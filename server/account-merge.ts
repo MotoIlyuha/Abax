@@ -211,6 +211,6 @@ export function registerMerge(router: Router) {
       })
       .immediate();
     records(ctx.app).delete(body.key);
-    return sessionReply(ctx.app, user);
+    return sessionReply(ctx, user, 'Объединение аккаунтов');
   });
 }

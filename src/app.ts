@@ -41,6 +41,7 @@ import { animateCameraTo, cameraAnimating, clampZoom } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { fillPageAvatars, initCollabPresence } from './collab-presence';
 import { closePresent, openPresent, presentOpen } from './present';
+import { DEVICES_ICON, renderDevices } from './devices';
 import { renderProfileSettings } from './profile-settings';
 import { authErrorText, logout, type AuthOutcome } from './auth';
 import { myAvatar, myCursorId, onProfileChange, profileName } from './profile';
@@ -424,6 +425,12 @@ export function openAllSettings(section?: string): void {
       title: 'Профиль',
       icon: PROFILE_ICON,
       render: (host, rerender) => renderProfileSettings(host, rerender, { notice: takeProfileNotice(), openSubscription: () => openAllSettings('subscription') }),
+    },
+    {
+      id: 'devices',
+      title: 'Устройства',
+      icon: DEVICES_ICON,
+      render: host => renderDevices(host, () => openAllSettings('profile')),
     },
     {
       id: 'subscription',
