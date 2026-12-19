@@ -120,7 +120,7 @@ describe('объект тригонометрической окружности
     );
   });
 
-  it('при блокировке сохраняет рамку и оформление ЦТ, позволяя владельцу менять угол и настройки', () => {
+  it('при блокировке сохраняет рамку и оформление палитры, позволяя владельцу менять угол и настройки', () => {
     const locked = { ...circle, locked: true, color: '#235ccc', width: 2 };
     expect(isElementLocked(locked)).toBe(true);
     expect(elementHandles(locked, 1)).toEqual([]);

@@ -1026,7 +1026,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     else if (textTargets().length) setTextProps({ [key]: !activeTextFlags()[key] });
   }
 
-  // ----- Контекстная панель (цвет и толщина / липкие стикеры) -----
+  // ----- Контекстная панель (палитра / липкие стикеры) -----
 
   /** 'style', 'stikyNote' или id группы инструментов (у групп свои id, с этими двумя не совпадают). */
   type CtxKind = string;
@@ -1228,7 +1228,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   function buildCtxBar(cp: CtxPanel): HTMLElement {
     const titles: Record<string, string> = {
-      style: 'Цвет и толщина',
+      style: 'Палитра',
       stikyNote: 'Стикеры',
       font: 'Размер текста',
       align: 'Выравнивание текста',
@@ -3249,7 +3249,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       if (!qm.hidden) positionQuickMenu();
       return;
     }
-    // цвет и толщина — одна кнопка и одна панель; толщина — только для «линейных» элементов и рамок картинок
+    // палитра открывается одной кнопкой; толщина доступна для «линейных» элементов и рамок картинок
     const hasInk = selEls.some(
       (e) =>
         e.type === 'stroke' ||
@@ -3271,14 +3271,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
           (e.type === 'trigonometricCircle' && (e.locked || !canManageTrigCircle())),
       )
     ) {
-      const title =
-        selEls.length > 0 && selEls.every((e) => e.type === 'image')
-          ? 'Рамка и скругление'
-          : selEls.length === 1 && (selEls[0].type === 'coordinatePlane' || selEls[0].type === 'trigonometricCircle')
-            ? 'Цвет и толщина рамки'
-            : hasInk
-              ? 'Цвет и толщина'
-              : 'Цвет';
+      const title = 'Палитра';
       qm.appendChild(quickColorButton(title, hasInk, editedTextColor() ?? state.style.color));
     }
     if (selEls.length === 1 && selEls[0].type === 'task' && isTeacher() && canEditBoard()) {

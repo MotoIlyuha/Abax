@@ -1374,7 +1374,7 @@ body:not(.no-motion) .stiky-note-stack.peeling .stiky-note-sheet--next {
 .ctx-align-row { display: flex; gap: 2px; }
 .ctx-align-row + .ctx-align-row { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
 
-/* настройки линии в ЦТ: тип изгиба и тип линии */
+/* настройки линии в палитре: тип изгиба и тип линии */
 .ctx-line-opts { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 8px; }
 .ctx-line-seg {
   position: relative;

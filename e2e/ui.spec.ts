@@ -192,7 +192,7 @@ test.describe('панель цвета и толщины', () => {
     expect((await board.state()).style.width).toBeLessThan(1.5);
   });
 
-  test('цвет и толщина применяются к выделенному через быстрое меню', async ({ board, page }) => {
+  test('цвет и толщина из палитры применяются к выделенному через быстрое меню', async ({ board, page }) => {
     await board.rect(400, 300, 500, 400);
     await board.tool('v');
     await board.click({ x: 450, y: 350 });

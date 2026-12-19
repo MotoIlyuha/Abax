@@ -214,7 +214,7 @@ export const РучкаПанели: Story = {
     useEffect(() => {
       const grip = createPanelGrip({
         panel,
-        title: 'Цвет и толщина',
+        title: 'Палитра',
         detached: isDetached,
         move: (left, top) => {
           setDetached(true);

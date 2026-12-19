@@ -373,7 +373,7 @@ test('фон страницы, группировка, слои и копиро�
   expect((await board.state()).project.pages.map((item) => item.count)).toEqual([2, 2]);
 });
 
-test('ЦТ меняет только рамку, а шестерёнка появляется при наведении', async ({ page }) => {
+test('Палитра меняет только рамку, а шестерёнка появляется при наведении', async ({ page }) => {
   const board = await openBoard(page);
   await tool(page).click();
   await board.click({ x: 470, y: 440 });

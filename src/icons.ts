@@ -347,14 +347,14 @@ export function lineCapIcon(cap: LineCap, side: 'start' | 'end'): string {
 /** Иконка «Поменять местами» для наконечников начала и конца. */
 export const LINE_SWAP_ICON = svg('<path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/>');
 
-/** Иконки типа изгиба линии в ЦТ. */
+/** Иконки типа изгиба линии в палитре. */
 export const LINE_CURVE_ICONS: Record<LineCurve, string> = {
   straight: svg('<path d="M4 18L10 10L15 14L20 6"/>'),
   ortho: svg('<path d="M4 18H9.5A2.5 2.5 0 0 0 12 15.5V8.5A2.5 2.5 0 0 1 14.5 6H20"/>'),
   curve: svg('<path d="M4 18C12 18 12 6 20 6"/>'),
 };
 
-/** Иконки типа штриха линии в ЦТ. */
+/** Иконки типа штриха линии в палитре. */
 export const LINE_DASH_ICONS: Record<LineDash, string> = {
   solid: svg('<path d="M3 12h18"/>'),
   dashed: svg('<path d="M3 12h4.5M9.75 12h4.5M16.5 12H21"/>'),

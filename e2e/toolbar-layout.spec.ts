@@ -37,7 +37,7 @@ test('стандартные островки и пресеты внутри г�
   expect(await board.count('stroke')).toBe(1);
 });
 
-test('возврат откреплённой ЦТ при закрытой группе', async ({ page }) => {
+test('возврат откреплённой палитры при закрытой группе', async ({ page }) => {
   await page.locator('#btn-draw').click();
   const group = page.locator('.ctx-panel[data-kind="shapes"]');
   const current = group.locator('.style-btn.current');

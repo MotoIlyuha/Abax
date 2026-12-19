@@ -137,13 +137,13 @@ test('создание, перетаскивание точки P через +X,
   expect(modelRequests).toEqual([]);
 });
 
-test('блокировка, дочерние штрихи/маркер, ЦТ, дублирование, экспорт/импорт и скрытие инструмента', async ({ page }) => {
+test('блокировка, дочерние штрихи/маркер, палитра, дублирование, экспорт/импорт и скрытие инструмента', async ({ page }) => {
   const { board, modelRequests } = await openBoard(page);
   await trigTool(page).click();
   await board.click({ x: 600, y: 420 });
   const [circle] = await circles(board);
 
-  // ЦТ рамка: задаём цвет и убеждаемся, что рамка применилась
+  // Рамка в палитре: задаём цвет и убеждаемся, что рамка применилась
   await board.quickMenu.locator('[data-ctx="style"]').click();
   const stylePanel = page.locator('.ctx-panel[data-kind="style"]');
   await stylePanel.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]').click();
