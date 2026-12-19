@@ -347,6 +347,10 @@ test.describe('прозрачность и скругление', () => {
     const icon = panel.locator('.ctx-radius .ctx-range-icon path');
     await expect(icon).toHaveAttribute('d', 'M5 19V5.00H19');
     const track = panel.locator('.ctx-radius .ctx-range-track');
+    await track.hover();
+    await expect(page.locator('#tooltip')).toBeVisible();
+    await expect(page.locator('#tooltip')).toContainText('Скругление углов');
+    await expect(page.locator('#tooltip')).toHaveAttribute('data-side', 'right');
     const box = (await track.boundingBox())!;
     await page.mouse.move(box.x + 1, box.y + box.height / 2);
     await page.mouse.down();

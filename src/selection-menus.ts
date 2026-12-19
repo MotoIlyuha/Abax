@@ -1752,6 +1752,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       // как у прозрачности и скругления: иконка — «капля» — значение
       const row = document.createElement('div');
       row.className = 'ctx-range ctx-width';
+      row.dataset.tipSide = 'right';
       row.title = 'Толщина';
       const icon = document.createElement('span');
       icon.className = 'ctx-range-icon';
@@ -2042,6 +2043,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function buildRange(o: RangeOpts): HTMLElement {
     const row = document.createElement('div');
     row.className = `ctx-range ctx-${o.kind}`;
+    if (o.kind === 'radius') row.dataset.tipSide = 'right';
     row.title = o.title;
     const icon = document.createElement('span');
     icon.className = 'ctx-range-icon';
@@ -2236,6 +2238,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   ): HTMLElement {
     const group = document.createElement('div');
     group.className = 'ctx-line-seg';
+    group.dataset.tipSide = 'right';
     group.dataset.lineGroup = kind;
     group.setAttribute('role', 'radiogroup');
     group.setAttribute('aria-label', label);

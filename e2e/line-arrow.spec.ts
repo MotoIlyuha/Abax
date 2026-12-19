@@ -113,6 +113,18 @@ test.describe('единый объект линии и стрелки', () => {
     const stylePanel = page.locator('.ctx-panel[data-kind="style"]');
     await expect(stylePanel).toBeVisible();
     await expect(stylePanel.locator('.panel-grip span')).toHaveText('Палитра');
+    const tooltip = page.locator('#tooltip');
+    for (const control of [
+      stylePanel.locator('.ctx-width [role="slider"]'),
+      stylePanel.locator('[data-line-group="curve"] [role="radio"]').first(),
+      stylePanel.locator('[data-line-group="dash"] [role="radio"]').first(),
+    ]) {
+      const label = (await control.getAttribute('aria-label'))!;
+      await control.hover();
+      await expect(tooltip).toBeVisible();
+      await expect(tooltip).toContainText(label);
+      await expect(tooltip).toHaveAttribute('data-side', 'right');
+    }
     await stylePanel.getByRole('radio', { name: 'Ступенчатая (ортогональная)' }).click();
     await stylePanel.getByRole('radio', { name: 'Штриховая' }).click();
 
