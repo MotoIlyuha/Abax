@@ -16,6 +16,7 @@ import { createUserAvatar } from './avatar';
 import { notePerson } from './note-people';
 import { claimMenu, closeMenu, openMenu, releaseMenu } from './menu-motion';
 import { onBoardFrame } from './renderer';
+import { BAR_LAYOUT_EVENT, collectBarObstacles, placeRectAvoidingObstacles, viewportRect } from './floating-bounds';
 
 // Интерфейс реакций и комментариев (SPEC_COMMENTS): постановка и снятие реакций, панель обсуждения объекта.
 // Работает у автора, у участников комнаты (читатель — только читает) и скрыт при просмотре
@@ -414,13 +415,21 @@ function place(p: Pop): void {
     ax1 = (wrap?.left ?? 0) + (pt.x - cam.x) * cam.zoom;
     ay0 = ay1 = (wrap?.top ?? 0) + (pt.y - cam.y) * cam.zoom;
   }
-  let left = ax1 - w;
-  let top = ay1 + 8;
-  if (top + h > window.innerHeight - m && ay0 - 8 - h >= m) top = ay0 - 8 - h;
-  left = Math.max(m, Math.min(left, window.innerWidth - w - m));
-  top = Math.max(m, Math.min(top, window.innerHeight - h - m));
-  p.el.style.left = `${Math.round(left)}px`;
-  p.el.style.top = `${Math.round(top)}px`;
+  const vp = viewportRect();
+  const placed = placeRectAvoidingObstacles({
+    bounds: { left: m, top: m, right: vp.width - m, bottom: vp.height - m },
+    obstacles: collectBarObstacles(vp, m, undefined, p.el),
+    width: w,
+    height: h,
+    minHeight: 80,
+    candidates: [
+      { x: ax1 - w, y: ay1 + 8 },
+      { x: ax1 - w, y: ay0 - 8 - h },
+    ],
+  });
+  p.el.style.maxHeight = `${Math.max(80, placed.maxHeight)}px`;
+  p.el.style.left = `${Math.round(placed.left)}px`;
+  p.el.style.top = `${Math.round(placed.top)}px`;
 }
 
 let inited = false;
@@ -430,7 +439,9 @@ export function initCommentsUi(): void {
   onChange(refresh);
   if (inited) return;
   inited = true;
-  onBoardFrame(() => { if (pop && !pop.el.classList.contains('mm-morph')) place(pop); });
+  const reposition = () => { if (pop && !pop.el.classList.contains('mm-morph')) place(pop); };
+  onBoardFrame(reposition);
+  document.addEventListener(BAR_LAYOUT_EVENT, reposition);
   window.addEventListener('keydown', e => {
     if (e.key === 'Escape' && pop && !(e.target instanceof Node && pop.el.contains(e.target))) { e.stopPropagation(); closeThread(); }
   }, true);

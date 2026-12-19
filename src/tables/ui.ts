@@ -3,6 +3,7 @@ import type { TextLayoutStyle } from '../types';
 import { GRIP_ICON, ICONS, svg } from '../icons';
 import { showToast } from '../about';
 import { onBoardFrame } from '../renderer';
+import { BAR_LAYOUT_EVENT, collectBarObstacles, placeRectAvoidingObstacles, viewportRect } from '../floating-bounds';
 import { canCopyCurrentBoard, canTouchElement, deleteSelected, pushHistory, replaceElements, setSelection, state, uid } from '../state';
 import { RichTextEditor } from '../rich-text-editor';
 import { clearRunField, styledSegments, TEXT_FLAGS, type TextFlag } from '../text-runs';
@@ -127,6 +128,7 @@ export class TableUI {
     this.layer.hidden = this.popup.hidden = true;
     document.body.append(this.layer);
     onBoardFrame(() => this.draw());
+    document.addEventListener(BAR_LAYOUT_EVENT, () => { if (!this.popup.hidden) this.draw(); });
     document.addEventListener('pointerdown', e => {
       if (!this.layer.contains(e.target as Node) && !this.options.insideTextMenus(e.target)) {
         this.closeEditor(true);
@@ -667,8 +669,31 @@ export class TableUI {
     });
     if (!this.popup.hidden) {
       const menu = document.getElementById('quick-menu')!.getBoundingClientRect();
-      frame(this.popup, Math.min(menu.left, window.innerWidth - this.popup.offsetWidth - 8),
-        Math.min(menu.bottom + 4, window.innerHeight - this.popup.offsetHeight - 8));
+      const vp = viewportRect();
+      const margin = 8;
+      const gap = 4;
+      const obstacles = collectBarObstacles(vp, margin, undefined, this.popup);
+      if (menu.width > 0 && menu.height > 0) {
+        obstacles.push({
+          left: menu.left - gap,
+          top: menu.top - gap,
+          right: menu.right + gap,
+          bottom: menu.bottom + gap,
+        });
+      }
+      const placed = placeRectAvoidingObstacles({
+        bounds: { left: margin, top: margin, right: vp.width - margin, bottom: vp.height - margin },
+        obstacles,
+        width: this.popup.offsetWidth,
+        height: this.popup.offsetHeight,
+        minHeight: 40,
+        candidates: [
+          { x: menu.left, y: menu.bottom + gap },
+          { x: menu.left, y: menu.top - gap - this.popup.offsetHeight },
+        ],
+      });
+      this.popup.style.maxHeight = `${Math.max(40, placed.maxHeight)}px`;
+      frame(this.popup, placed.left, placed.top);
     }
     this.current.dataset.placeholder = !this.editor && r.top === r.bottom && r.left === r.right && !t.cells[cellKey(t, r.top, r.left)]?.text ? 'Напишите что-нибудь' : '';
     this.current.style.fontSize = 16 * z + 'px';
