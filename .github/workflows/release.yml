@@ -103,7 +103,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             src-tauri/target
-          key: webview2-cargo-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/src/**/*.rs') }}
+          key: webview2-cargo-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/src/**/*.rs') }}
           restore-keys: webview2-cargo-
       - name: Кэш Tauri CLI
         uses: actions/cache@v4
