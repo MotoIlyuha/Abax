@@ -3082,16 +3082,21 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (el.source === 'keyboard') {
       const edit = document.createElement('button');
       edit.type = 'button';
-      edit.className = 'qm-btn qm-math-action';
-      edit.textContent = 'Редактировать';
+      edit.className = 'qm-btn';
+      edit.title = 'Редактировать';
+      edit.setAttribute('aria-label', edit.title);
+      edit.innerHTML = ICONS.pen;
       edit.addEventListener('click', () => editKeyboardMath(el));
       return edit;
     }
     const menu = document.createElement('details');
     menu.className = 'qm-math-copy';
     const label = document.createElement('summary');
-    label.className = 'qm-btn qm-math-action';
-    label.textContent = 'Редактировать';
+    label.className = 'qm-btn qm-math-dropdown';
+    label.title = 'Редактировать';
+    label.setAttribute('role', 'button');
+    label.setAttribute('aria-label', label.title);
+    label.innerHTML = ICONS.pen;
     const list = document.createElement('div');
     list.className = 'qm-math-formats';
     const ink = document.createElement('button');
@@ -3157,8 +3162,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     menu.className = 'qm-math-copy';
     menu.dataset.elementId = el.id;
     const label = document.createElement('summary');
-    label.className = 'qm-btn qm-math-action';
-    label.textContent = 'Копировать как';
+    label.className = 'qm-btn qm-math-dropdown';
+    label.title = 'Копировать формулу как';
+    label.setAttribute('role', 'button');
+    label.setAttribute('aria-label', label.title);
+    label.innerHTML = ICONS.textFormat;
     menu.append(label);
     const list = document.createElement('div');
     list.className = 'qm-math-formats';
@@ -3217,14 +3225,16 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const previousGraphMenu = qm.querySelector<HTMLDetailsElement>('[data-graph-for][open]');
     qm.textContent = '';
     const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
-    if (formula && canCopyCurrentBoard()) {
+    const appendMathCopy = () => {
+      if (!formula || !canCopyCurrentBoard()) return;
       const menu = mathCopyMenu(formula);
       menu.open = previousCopyMenu?.dataset.elementId === formula.id;
       qm.append(menu);
-    }
+    };
     // читатель (править доску не может): если автор разрешил — копия картинкой и в чат; реакции и комментарии —
     // кнопками под объектом (src/annot-layer.ts)
     if (!canEditBoard()) {
+      appendMathCopy();
       if (canCopyCurrentBoard()) qm.appendChild(copyImageButton());
       const toChat = sendToChatButton();
       if (toChat) qm.appendChild(toChat);
@@ -3314,6 +3324,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       if (format) syncFormatPanel(format);
       qm.appendChild(buildAlignButton(tp.align));
     }
+    appendMathCopy();
     if (selectedTextLayouts().length) qm.append(...textLayoutControls());
     else boardFontSelect?.close(true);
     // при вводе — только оформление: слои, группы и удаление — когда ввод закончат

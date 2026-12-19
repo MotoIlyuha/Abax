@@ -76,7 +76,7 @@ test('выбор режима, редактирование, буфер обме
     ['LaTeX', created.latex],
     ['MathML', created.mathml],
   ]) {
-    await board.quickMenu.getByText('Копировать как').click();
+    await board.quickMenu.getByRole('button', { name: 'Копировать формулу как' }).click();
     await board.quickMenu.getByRole('button', { name: label, exact: true }).click();
     await expect
       .poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n')))

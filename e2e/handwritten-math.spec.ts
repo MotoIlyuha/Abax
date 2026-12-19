@@ -249,7 +249,7 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(initial.strokes).toHaveLength(2);
   expect(await page.evaluate(() => (window as any).mathTest.inks)).toEqual([1, 2]);
 
-  const menu = board.quickMenu.locator('details').filter({ has: page.getByText('Копировать как', { exact: true }) });
+  const menu = board.quickMenu.locator('details').filter({ has: page.getByRole('button', { name: 'Копировать формулу как' }) });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const motion = await menu.evaluate((details: HTMLDetailsElement) => {
     const list = details.querySelector('.qm-math-formats')!;
@@ -267,7 +267,7 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(motion).toEqual({ disabled: 'none', enabled: 'ui-pop', delays: ['0.045s', '0.09s', '0.135s'] });
 
   for (const label of ['Math', 'LaTeX', 'MathML']) {
-    await board.quickMenu.getByText('Копировать как').click();
+    await board.quickMenu.getByRole('button', { name: 'Копировать формулу как' }).click();
     await board.quickMenu.getByRole('button', { name: label, exact: true }).click();
   }
   expect(await page.evaluate(() => (window as any).mathTest.copied)).toEqual([
@@ -306,7 +306,7 @@ test('штрихи, превью, копирование, экспорт, пов
   expect(original.w).toBeGreaterThan(moved.w);
   expect(original.strokes).toEqual(initial.strokes);
 
-  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
+  await board.quickMenu.getByRole('button', { name: 'Редактировать', exact: true }).click();
   await board.quickMenu.getByRole('button', { name: 'Редактировать от руки' }).click();
   await expect(panel.locator('img')).toHaveAttribute('alt', '(1)/(2)');
   await panel.getByRole('button', { name: 'Очистить' }).click();
@@ -314,7 +314,7 @@ test('штрихи, превью, копирование, экспорт, пов
   await panel.getByRole('button', { name: 'Отмена' }).click();
   expect(await board.elements()).toEqual([original]);
 
-  await board.quickMenu.getByText('Редактировать', { exact: true }).click();
+  await board.quickMenu.getByRole('button', { name: 'Редактировать', exact: true }).click();
   await board.quickMenu.getByRole('button', { name: 'Редактировать от руки' }).click();
   await board.drag(
     [

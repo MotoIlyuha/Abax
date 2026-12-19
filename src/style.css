@@ -7912,7 +7912,7 @@ body.no-ui-anim .math-model-popup { animation: none; }
 .qm-math-copy { position: relative; }
 .qm-math-copy summary { list-style: none; }
 .qm-math-copy summary::-webkit-details-marker { display: none; }
-.qm-btn.qm-math-action { width: auto; padding: 0 7px; white-space: nowrap; font-size: 12px; }
+.qm-math-dropdown::after { content: ''; position: absolute; right: 3px; bottom: 4px; border: 3px solid transparent; border-bottom-color: currentColor; border-right-color: currentColor; }
 .qm-math-formats {
   position: absolute;
   left: 0;
