@@ -39,6 +39,13 @@ interface Draft {
   revision: number;
 }
 
+const QUICK_INPUT = [
+  { label: 'Квадратный корень', symbol: '√x', latex: String.raw`\sqrt{#0}` },
+  { label: 'Степень', symbol: 'xⁿ', latex: '^{#?}' },
+  { label: 'Дробь', symbol: 'a⁄b', latex: String.raw`\frac{#0}{#?}` },
+  { label: 'Нижний индекс', symbol: 'xₙ', latex: '_{#?}' },
+];
+
 let keyboard: ReturnType<typeof createKeyboardInput> | undefined;
 
 export function initMathKeyboard(canvas: HTMLCanvasElement, options: KeyboardOptions) {
@@ -67,6 +74,23 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
   panel.hidden = true;
   const frame = document.createElement('div');
   frame.className = 'math-keyboard-frame';
+  const shortcuts = document.createElement('div');
+  shortcuts.className = 'math-input-actions math-keyboard-shortcuts';
+  shortcuts.setAttribute('role', 'group');
+  shortcuts.setAttribute('aria-label', 'Быстрый ввод формул');
+  shortcuts.hidden = true;
+  for (const { label, symbol, latex } of QUICK_INPUT) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.textContent = symbol;
+    control.title = label;
+    control.setAttribute('aria-label', label);
+    control.addEventListener('mousedown', (event) => event.preventDefault());
+    control.addEventListener('click', () => {
+      draft?.field?.insert(latex, { mode: 'math', selectionMode: 'placeholder', focus: true });
+    });
+    shortcuts.append(control);
+  }
   const status = document.createElement('div');
   status.className = 'math-input-status';
   status.setAttribute('role', 'status');
@@ -116,7 +140,7 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
   const cancelButton = button('Отмена', () => cancel());
   const insert = button('Вставить', () => commit());
   insert.className = 'math-convert';
-  panel.append(frame, status, preview, actions);
+  panel.append(frame, shortcuts, status, preview, actions);
   canvas.parentElement!.append(panel);
 
   function position(cam: Camera = state.camera) {
@@ -127,6 +151,7 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
     const height = virtual?.visible
       ? Math.min(canvas.clientHeight, virtual.boundingRect.top - canvas.getBoundingClientRect().top)
       : canvas.clientHeight;
+    panel.style.maxHeight = Math.max(0, height - 2 * margin) + 'px';
     const x = (current.x - cam.x) * cam.zoom;
     const y = (current.y - cam.y) * cam.zoom;
     const available = Math.max(margin, height - panel.offsetHeight - margin);
@@ -210,6 +235,7 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
       virtual.hide();
     }
     frame.replaceChildren();
+    shortcuts.hidden = true;
     panel.hidden = true;
     if (current.original && state.hideElId === current.original.id) {
       state.hideElId = null;
@@ -283,6 +309,7 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
       configureMathfield(field, 'Математическое выражение');
       if (original) field.value = mathExpression(original);
       frame.append(field);
+      shortcuts.hidden = false;
       current.initialValue = field.getValue('latex');
       field.addEventListener('input', refresh);
       window.mathVirtualKeyboard.addEventListener('geometrychange', syncKeyboard);
