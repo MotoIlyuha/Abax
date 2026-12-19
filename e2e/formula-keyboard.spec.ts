@@ -188,6 +188,7 @@ test.describe('сенсорный экран', () => {
     await page.setViewportSize({ width: 390, height: 700 });
     const board = new Board(page);
     await board.open('/', 'pen');
+    await page.getByRole('button', { name: 'Скрыть советы до конца сеанса' }).click();
     await selectKeyboard(page);
     await page.touchscreen.tap(200, 300);
     const keyboard = page.locator('.ML__keyboard.is-visible');
