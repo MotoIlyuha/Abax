@@ -135,41 +135,55 @@
           <div>
             <div class="kicker">ВАШИ ИДЕИ</div>
             <h2>Давайте сделаем лучше</h2>
-            <p>Предлагайте и оценивайте идеи. Примеры ниже показывают будущий сценарий.</p>
+            <p>Делитесь предложениями и поддерживайте идеи, которые вам близки.</p>
           </div>
-          <button class="primary demo-action">Предложить идею</button>
+          <button class="primary" id="new-idea">Предложить идею</button>
         </div>
-        <div class="example-label">ПРИМЕРЫ ИДЕЙ</div>
-        <div class="list">
-          <article class="item">
-            <div>
-              <span class="tag green">Взято в работу</span>
-              <h3>Быстрый доступ к недавним доскам</h3>
-              <p>Было бы удобно возвращаться к последним занятиям прямо с главной страницы.</p>
-              <small>Пример пользователя · Задача в GitHub: пример ссылки</small>
-            </div>
-            <div class="votes" aria-label="Оценка идеи">
-              <button data-vote="up" aria-pressed="false">👍 <span>24</span></button
-              ><button data-vote="down" aria-pressed="false">👎 <span>2</span></button>
-            </div>
-          </article>
-          <article class="item">
-            <div>
-              <span class="tag">На обсуждении</span>
-              <h3>Больше шаблонов для занятий</h3>
-              <p>Хочется начинать урок с заготовок для разных предметов.</p>
-              <small>Пример пользователя</small>
-            </div>
-            <div class="votes" aria-label="Оценка идеи">
-              <button data-vote="up" aria-pressed="false">👍 <span>18</span></button
-              ><button data-vote="down" aria-pressed="false">👎 <span>1</span></button>
-            </div>
-          </article>
+        <div id="ideas-feed">
+          <div class="idea-controls">
+            <label>Поиск<input id="idea-search" type="search" placeholder="Найти идею" /></label
+            ><label
+              >Статус<select id="idea-filter">
+                <option value="all">Все статусы</option>
+                <option>На обсуждении</option>
+                <option>Взято в работу</option>
+              </select></label
+            ><label
+              >Сортировка<select id="idea-sort">
+                <option value="new">Сначала новые</option>
+                <option value="popular">Популярные</option>
+              </select></label
+            >
+          </div>
+          <div class="example-label">ИДЕИ СООБЩЕСТВА <span id="idea-count"></span></div>
+          <div class="list" id="idea-list"></div>
+          <p class="hint">
+            В будущей версии публиковать и оценивать идеи смогут авторизованные пользователи. Здесь действия
+            демонстрационные.
+          </p>
         </div>
-        <p class="hint">
-          В будущей версии для предложения и оценки идеи потребуется вход. Статус и ссылку на задачу назначает
-          администратор.
-        </p>
+        <div id="idea-detail" hidden>
+          <button class="secondary" id="idea-back">К списку идей</button>
+          <article class="item idea-detail-card" id="idea-content"></article>
+        </div>
+        <div id="idea-create" hidden>
+          <button class="secondary" id="idea-cancel">К списку идей</button>
+          <form id="idea-form" class="form-card idea-form">
+            <h3>Новая идея</h3>
+            <p class="hint">Демонстрационный вход. Идея доступна только до обновления страницы.</p>
+            <label for="idea-title">Название</label
+            ><input id="idea-title" required maxlength="100" placeholder="Коротко опишите идею" /><label
+              for="idea-description"
+              >Описание</label
+            ><textarea
+              id="idea-description"
+              required
+              maxlength="2000"
+              placeholder="Расскажите, что вы предлагаете и чем это поможет"
+            ></textarea
+            ><button class="primary" type="submit">Опубликовать идею</button>
+          </form>
+        </div>
       </section>
       <section class="view" id="discussions" hidden>
         <div class="section-heading">

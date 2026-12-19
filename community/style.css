@@ -753,3 +753,44 @@ textarea {
   stroke-linejoin: round;
   vertical-align: middle;
 }
+.idea-controls {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 12px;
+}
+.idea-controls label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #68796c;
+}
+.idea-controls input,
+.idea-controls select {
+  margin-top: 7px;
+}
+.idea-title {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.idea-title:hover {
+  color: #477453;
+  text-decoration: underline;
+}
+.idea-detail-card,
+.idea-form {
+  margin-top: 18px;
+}
+.idea-form {
+  max-width: 760px;
+}
+.idea-form .primary {
+  margin-top: 18px;
+}
+@media (max-width: 700px) {
+  .idea-controls {
+    grid-template-columns: 1fr;
+  }
+}

@@ -23,25 +23,6 @@ document.querySelectorAll<HTMLButtonElement>('.demo-action').forEach((button) =>
   button.addEventListener('click', () => window.alert('Это прототип. Создание публикаций и вход пока не подключены.'));
 });
 
-document.querySelectorAll<HTMLButtonElement>('[data-vote]').forEach((button) => {
-  button.addEventListener('click', () => {
-    const group = button.closest('.votes');
-    if (!group) return;
-    const wasPressed = button.getAttribute('aria-pressed') === 'true';
-    group.querySelectorAll<HTMLButtonElement>('button').forEach((other) => {
-      const count = other.querySelector('span');
-      if (count && other.getAttribute('aria-pressed') === 'true')
-        count.textContent = String(Number(count.textContent) - 1);
-      other.setAttribute('aria-pressed', 'false');
-    });
-    if (!wasPressed) {
-      const count = button.querySelector('span');
-      if (count) count.textContent = String(Number(count.textContent) + 1);
-      button.setAttribute('aria-pressed', 'true');
-    }
-  });
-});
-
 const replyForm = document.querySelector<HTMLFormElement>('#reply-form');
 const replyText = document.querySelector<HTMLTextAreaElement>('#reply-text');
 const replyLabel = document.querySelector<HTMLElement>('#reply-label');
@@ -92,3 +73,5 @@ document.querySelector<HTMLFormElement>('#feedback-form')?.addEventListener('sub
   const result = document.querySelector<HTMLElement>('.result');
   if (result) result.textContent = 'Форма заполнена. Это прототип: сообщение не отправлено и не сохранено.';
 });
+
+import './ideas';
