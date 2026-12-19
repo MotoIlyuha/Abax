@@ -1649,7 +1649,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     for (const c of list) grid.appendChild(makeSwatch(c, c === currentPanelColor(), chooseColor, true));
     // Пустые ячейки последнего ряда обозначают место для новых цветов.
     const count = 4 - (list.length % 4);
-    const fullRow = list.length % 4 === 0;
+    const fullRow = list.length > 0 && list.length % 4 === 0;
     const row = fullRow ? document.createElement('div') : grid;
     if (fullRow) {
       row.className = 'ctx-drop-row';
@@ -1864,7 +1864,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     scroll.className = 'ctx-scroll';
     const add = document.createElement('button');
     add.className = 'ctx-add-color';
-    add.textContent = '+ Добавить цвет';
+    add.textContent = '+ Добавить';
     // пикер стоит над свотчами: новый свотч не сдвигает его под курсором
     const pickerHost = document.createElement('div');
     pickerHost.className = 'ctx-picker';
@@ -1888,7 +1888,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         updateCollapsed(true);
       }
       setShown(pickerHost, pickerOpen, reposition);
-      add.textContent = pickerOpen ? 'Готово' : '+ Добавить цвет';
+      add.textContent = pickerOpen ? 'Готово' : '+ Добавить';
     });
     const custom = document.createElement('div');
     custom.className = 'ctx-swatches custom';
