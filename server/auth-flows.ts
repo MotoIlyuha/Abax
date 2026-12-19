@@ -321,8 +321,8 @@ export function registerAuthFlowRoutes(router: Router): void {
     const flow = getFlow(app, ctx.query.get('flow'));
     if (!flow || flow.expires_at <= app.now() || !devFor(app, flow.provider as 'telegram' | 'google')) throw new HttpError(400, 'bad-flow');
     const identity: Identity = flow.provider === 'telegram'
-      ? { provider: 'telegram', ...DEV_TELEGRAM }
-      : { provider: 'google', ...DEV_GOOGLE };
+      ? { provider: 'telegram', avatarUrl: 'dev:telegram', ...DEV_TELEGRAM }
+      : { provider: 'google', avatarUrl: 'dev:google', ...DEV_GOOGLE };
     settleFlow(app, flow, identity);
     return backToApp(flow);
   });

@@ -7,7 +7,7 @@ import { ApiError, getApi, type ApiClient, type MeResponse } from './api-client'
 import { applyServerPlan } from './plan';
 import { getProfile, notifyProfileChanged, onProfileChange, setProfile } from './profile';
 import { isCursorId } from './cursors';
-import { cleanAvatar } from './avatar-value';
+import { AVATAR_PHOTO_PX, MAX_AVATAR_PHOTO, cleanAvatar, isAvatarEmoji } from './avatar-value';
 import { applyProfessionalAccount } from './pro-tools-preferences';
 
 let current: MeResponse | null = null;
@@ -69,6 +69,49 @@ export async function syncAccount(api: ApiClient | null = getApi()): Promise<boo
     setAccount(me, api);
     return true;
   } catch { return false; }
+}
+
+/** Привести фото провайдера к формату, общему для профиля и комнаты. */
+export async function providerAvatar(api: ApiClient | null): Promise<string | null> {
+  if (!api) return null;
+  try {
+    const { photo } = await api.request<{ photo: string }>('GET', '/api/me/provider-avatar');
+    if (isAvatarEmoji(photo)) return photo;
+    if (!/^data:image\/(png|jpeg|webp);base64,/.test(photo)) return null;
+    const img = new Image();
+    img.src = photo;
+    await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight);
+    if (!side) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = AVATAR_PHOTO_PX;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, AVATAR_PHOTO_PX, AVATAR_PHOTO_PX);
+    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, AVATAR_PHOTO_PX, AVATAR_PHOTO_PX);
+    for (const quality of [0.86, 0.72, 0.55, 0.4]) {
+      const value = canvas.toDataURL('image/jpeg', quality);
+      if (value.length <= MAX_AVATAR_PHOTO && cleanAvatar(value)) return value;
+    }
+  } catch { /* Фото необязательно для входа. */ }
+  return null;
+}
+
+// Вход не ждёт фото. Если за время загрузки аватар выбрали вручную, он имеет приоритет.
+export async function importProviderAvatar(api: ApiClient): Promise<string | null> {
+  const user = current?.user;
+  if (!user?.avatarUrl || user.avatar || user.isAnonymous || getProfile().avatar) return null;
+  const photo = await providerAvatar(api);
+  if (!photo || current?.user.id !== user.id || current.user.avatar || getProfile().avatar) return null;
+  try {
+    const saved = await api.request<MeResponse>('PATCH', '/api/me', { avatar: photo, providerAvatarOwner: user.id });
+    if (current?.user.id !== user.id || getProfile().avatar || !saved.user.avatar) return null;
+    current = { ...current, user: { ...current.user, avatar: saved.user.avatar } };
+    applying = true;
+    try { setProfile({ avatar: saved.user.avatar }); } finally { applying = false; }
+    return saved.user.avatar;
+  } catch { return null; }
 }
 
 /** Подтверждение входа меняет только локальную отметку о знакомстве. */

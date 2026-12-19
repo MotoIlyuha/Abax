@@ -15,12 +15,12 @@ import {
   type AuthMode, type AuthResume,
 } from './auth';
 import { createCursorPicker, type CursorPicker } from './cursor-picker';
-import { createUserAvatar } from './avatar';
+import { createUserAvatar, updateUserAvatar } from './avatar';
 import { paintIcon } from './icon-button';
 import { dayLabel, pagesLabel } from './format';
 import type { ProjectMeta } from './types';
 import { createAvatarEditor } from './avatar-editor';
-import { AVATAR_PHOTO_PX, MAX_AVATAR_PHOTO, cleanAvatar } from './avatar-value';
+import { cleanAvatar } from './avatar-value';
 import { DEFAULT_CURSOR_ID } from './cursors';
 import { BACK_CHEVRON_ICON, CLOSE_ICON, ICON_CHECK, ICONS, PROVIDER_ICONS, TOOL_ICONS } from './icons';
 import { createEmailLogin, springLayout, type EmailLogin, type EmailStage } from './email-login';
@@ -31,7 +31,7 @@ import { createLetterLimit } from './letter-limit';
 import { introEnabled, playIntro } from './onboarding-intro';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, resolveName, tabFill, type CursorChoice } from './onboarding-logic';
 import { cursorEntitled, getProfile, setProfile } from './profile';
-import { acceptAccountProfile, account, pushProfile, signedIn } from './profile-sync';
+import { acceptAccountProfile, account, importProviderAvatar, providerAvatar, pushProfile, signedIn } from './profile-sync';
 import { preferencesForSubjects, PROFESSIONAL_TOOLS, SUBJECTS, type ProfessionalTool } from '../shared/pro-tools';
 import { onboardingDraftKey, readOnboardingDraft, writeOnboardingDraft, type OnboardingStep } from './onboarding-draft';
 import { professionalPreferences, saveProfessionalPreferences } from './pro-tools-preferences';
@@ -85,32 +85,6 @@ export function accountName(me: MeResponse | null): string {
   if (!me || me.user.isAnonymous) return '';
   if (me.user.nameCustom) return me.user.displayName;
   return me.user.displayName && me.user.displayName !== 'Гость' ? me.user.displayName : '';
-}
-
-/** Привести фото провайдера к формату, общему для профиля и комнаты. */
-async function providerAvatar(): Promise<string | null> {
-  const api = getApi();
-  if (!api) return null;
-  try {
-    const { photo } = await api.request<{ photo: string }>('GET', '/api/me/provider-avatar');
-    const img = new Image();
-    img.src = photo;
-    await img.decode();
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    if (!side) return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = AVATAR_PHOTO_PX;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, AVATAR_PHOTO_PX, AVATAR_PHOTO_PX);
-    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, AVATAR_PHOTO_PX, AVATAR_PHOTO_PX);
-    for (const quality of [0.86, 0.72, 0.55, 0.4]) {
-      const value = canvas.toDataURL('image/jpeg', quality);
-      if (value.length <= MAX_AVATAR_PHOTO && cleanAvatar(value)) return value;
-    }
-  } catch { /* Фото необязательно для входа. */ }
-  return null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -582,9 +556,17 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     returning = true;
     const title = el('h2', 'ob-title', 'Вы вошли как ' + name);
     const user = account()!.user;
-    const avatar = createUserAvatar({
-      name, avatar: user.avatar, cursorId: user.cursorId, status: 'online', bg: 'var(--accent-soft)', fg: 'var(--fg)',
-    }, 'ob-account-avatar');
+    const face = {
+      name, avatar: user.avatar, cursorId: user.cursorId, status: 'online' as const, bg: 'var(--accent-soft)', fg: 'var(--fg)',
+    };
+    const avatar = createUserAvatar(face, 'ob-account-avatar');
+    if (!user.avatar && user.avatarUrl && api) {
+      void importProviderAvatar(api).then(photo => {
+        if (photo && avatar.isConnected && account()?.user.id === owner) {
+          updateUserAvatar(avatar, { ...face, avatar: photo });
+        }
+      });
+    }
     avatar.inert = true;
     avatar.disabled = true;
     const change = button('ob-btn ob-switch', 'Это не вы? Войти заново');
@@ -679,7 +661,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     if (!accountAvatar && avatarValue === null && !avatarChanged && !avatarLoading && signedIn() && account()?.user.avatarUrl) {
       avatarLoading = true;
       const accountId = account()?.user.id;
-      void providerAvatar().then(photo => {
+      void providerAvatar(getApi()).then(photo => {
         if (!photo || avatarChanged || avatarValue !== null || account()?.user.id !== accountId) return;
         if (finished) {
           if (getProfile().avatar === null) { setProfile({ avatar: photo }); void pushProfile(); }

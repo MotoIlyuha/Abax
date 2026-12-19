@@ -10,7 +10,7 @@ import { createLetterLimit } from './letter-limit';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, previewLocked } from './onboarding-logic';
 import { PROVIDER_ICONS } from './icons';
 import { PROVIDER_NAMES, button, chooseProvider, emailForm, nameRowWithDice } from './onboarding';
-import { cursorEntitled, getProfile, setProfile } from './profile';
+import { cursorEntitled, getProfile, onProfileChange, setProfile } from './profile';
 import { account, onAccountChange, signedIn } from './profile-sync';
 import type { SectionView } from './settings-dialog';
 import { userPlan } from './plan';
@@ -172,6 +172,10 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
   box.append(acc);
   host.appendChild(box);
   // вошли / вышли / сменился тариф — раздел перерисовывается
+  const offAvatar = onProfileChange(p => {
+    avatar.setValue(p.avatar);
+    picker?.setAvatar(p.avatar);
+  });
   const off = onAccountChange(() => rerender());
-  return { dispose: () => { off(); offBilling(); limited.destroy(); picker?.dispose(); avatar.dispose(); } };
+  return { dispose: () => { offAvatar(); off(); offBilling(); limited.destroy(); picker?.dispose(); avatar.dispose(); } };
 }

@@ -203,6 +203,9 @@ export function registerAuthRoutes(router: Router): void {
   // Фото только из проверенного профиля провайдера; произвольные адреса и перенаправления запрещены.
   router.get('/api/me/provider-avatar', async ctx => {
     const user = requireUser(ctx);
+    if (ctx.app.opts.devAuth && (user.avatar_url === 'dev:google' || user.avatar_url === 'dev:telegram')) {
+      return { json: { photo: user.avatar_url === 'dev:google' ? '🐼' : '🐳' }, headers: { 'Cache-Control': 'no-store' } };
+    }
     let url: URL;
     try { url = new URL(user.avatar_url ?? ''); } catch { throw new HttpError(404, 'avatar-unavailable'); }
     const host = url.hostname.toLowerCase();
@@ -234,7 +237,7 @@ export function registerAuthRoutes(router: Router): void {
     const user = requireUser(ctx);
     const body = await ctx.body() as {
       displayName?: unknown; cursorId?: unknown; avatar?: unknown;
-      onboardingOwner?: unknown;
+      onboardingOwner?: unknown; providerAvatarOwner?: unknown;
       professionalTools?: unknown; professionalToolsOwner?: unknown; professionalToolsIfUnset?: unknown;
     } | undefined;
     if (!body || typeof body !== 'object') throw new HttpError(400, 'bad-request');
@@ -263,13 +266,19 @@ export function registerAuthRoutes(router: Router): void {
       if (!prefs) throw new HttpError(400, 'bad-professional-tools');
       professionalTools = JSON.stringify(prefs);
     }
+    if (body.providerAvatarOwner !== undefined && (isAnonymousUser(user) || body.providerAvatarOwner !== user.id)) {
+      throw new HttpError(409, 'account-changed');
+    }
     if (body.onboardingOwner !== undefined) {
       if (isAnonymousUser(user) || body.onboardingOwner !== user.id) throw new HttpError(409, 'account-changed');
       app.db.prepare('UPDATE users SET onboarding_complete = 1 WHERE id = ?').run(user.id);
     }
     if (name !== null) app.db.prepare('UPDATE users SET display_name = ?, name_custom = 1, updated_at = ? WHERE id = ?').run(name, now, user.id);
     if (cursor !== null) app.db.prepare('UPDATE users SET cursor_id = ?, updated_at = ? WHERE id = ?').run(cursor, now, user.id);
-    if (avatar !== undefined) app.db.prepare('UPDATE users SET avatar = ?, updated_at = ? WHERE id = ?').run(avatar, now, user.id);
+    if (avatar !== undefined) {
+      app.db.prepare('UPDATE users SET avatar = ?, updated_at = ? WHERE id = ? AND (? = 0 OR avatar IS NULL)')
+        .run(avatar, now, user.id, body.providerAvatarOwner !== undefined ? 1 : 0);
+    }
     if (professionalTools !== undefined) {
       app.db.prepare(`UPDATE users SET professional_tools = ?, updated_at = ?
         WHERE id = ? AND (? = 0 OR professional_tools IS NULL)`)

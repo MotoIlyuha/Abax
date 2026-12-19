@@ -2,7 +2,7 @@
 // и возврат), привязка дополнительных способов, выход. Без облака функции отвечают ошибкой 'no-cloud'.
 
 import { ApiError, getApi, saveSession, type ApiClient, type MeResponse } from './api-client';
-import { setAccount, syncAccount } from './profile-sync';
+import { importProviderAvatar, setAccount, syncAccount } from './profile-sync';
 import { isNativeApp } from './native';
 
 export type AuthProvider = 'email' | 'telegram' | 'google';
@@ -186,6 +186,7 @@ export async function completePendingAuth(api: ApiClient | null = getApi()): Pro
       flowId: pending.flowId, secret: pending.secret,
     }, { optionalAuth: true });
     adopt(r, api);
+    if (pending.mode === 'login' && pending.resume?.where !== 'onboarding') void importProviderAvatar(api);
     return out(true, null);
   } catch (e) { return out(false, codeOf(e)); }
 }

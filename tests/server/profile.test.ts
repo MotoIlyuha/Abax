@@ -109,6 +109,15 @@ describe('миграция V6 (свой аватар)', () => {
 });
 
 describe('GET/PATCH /api/me', () => {
+  it('запоздавшее фото провайдера не заменяет свой аватар и не переходит в другой аккаунт', async () => {
+    const app = await makeApp();
+    const login = await call(app, 'POST', '/api/auth/telegram', tgPayload(app.clock.t));
+    const patch = (body: unknown) => call(app, 'PATCH', '/api/me', body, { token: login.body.token });
+    expect((await patch({ avatar: '🐼', providerAvatarOwner: 'other' })).status).toBe(409);
+    await patch({ avatar: '🦊' });
+    expect((await patch({ avatar: '🐼', providerAvatarOwner: login.body.user.id })).body.user.avatar).toBe('🦊');
+  });
+
   it('помнит завершение знакомства только для своего аккаунта', async () => {
     const app = await makeApp();
     const login = () => call(app, 'POST', '/api/auth/telegram', tgPayload(app.clock.t));

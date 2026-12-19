@@ -75,6 +75,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
       await second.locator('.ob-link [data-provider="telegram"]').click();
       await expect(second.locator('.ob-link [data-provider="telegram"]')).toHaveCount(0);
       await expect(second.getByText('Вы вошли как Мария')).toBeVisible();
+      await expect(second.locator('.ob-account-avatar .ua-circle')).toHaveText('🐳');
       await second.getByRole('button', { name: /Это не вы/ }).click();
       await expect(second.locator('#onboarding')).toHaveAttribute('data-step', '1');
       expect((await me(second)).isAnonymous).toBe(true);
@@ -120,7 +121,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
       try {
         await second.setViewportSize({ width: 390, height: 844 });
         await second.locator('.ob-step1 .ob-google').click();
-        await expect(second.locator('.ob-account-avatar .ua-circle')).toHaveText('АО');
+        await expect(second.locator('.ob-account-avatar .ua-circle')).toHaveText('🐼');
         const rows = second.locator('.ob-summary .project-row');
         await expect(rows.locator('.project-name')).toHaveText(['Геометрия', 'Алгебра']);
         await expect(rows.locator('button, .project-actions')).toHaveCount(0);
@@ -131,6 +132,23 @@ test.describe('вход через облако (dev-провайдеры)', () 
         await expect(second.locator('#project-name')).toHaveValue('Алгебра');
       } finally { await second.context().close(); }
     } finally { await first.context().close(); }
+  });
+
+  test('фото Google подставляется при повторном входе и сохраняется в аккаунте', async ({ browser }) => {
+    const page = await device(browser);
+    try {
+      srv.db.prepare(`INSERT INTO users (id, google_sub, display_name, plan, created_at, updated_at)
+        VALUES ('returning', 'dev-google-1', 'Анна', 'free', 1, 1)`).run();
+      const photo = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.getContext('2d')!.fillRect(0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL();
+      });
+      await page.context().route('**/api/me/provider-avatar', route => route.fulfill({ json: { photo } }));
+      await page.locator('.ob-step1 .ob-google').click();
+      await expect(page.locator('.ob-account-avatar img')).toBeVisible();
+      expect((await me(page)).avatar).toMatch(/^data:image\/jpeg;base64,/);
+    } finally { await page.context().close(); }
   });
 
   test('вход тестового пользователя одним нажатием без кода', async ({ browser }) => {
