@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# сборка фронтенда для desktop (npm run build:desktop, Tauri)
+dist-desktop/
 release/
 *.log
 .vite/

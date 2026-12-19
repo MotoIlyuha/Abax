@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Главное окно Abax: события окна (развернуто ли). Остальные команды проверяют метку окна в Rust.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

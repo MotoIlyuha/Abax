@@ -7,7 +7,10 @@ export const REPO_URL = `https://github.com/${REPO}`;
 export const LATEST_RELEASE_API = `https://abaxboard.ru/downloads/latest.json`;
 
 /** Где запущено приложение: от этого зависит, какой файл релиза предлагать. */
-export type UpdatePlatform = 'win-setup' | 'win-portable' | 'android' | 'web' | 'desktop';
+export type UpdatePlatform = 'win-setup' | 'win-portable' | 'webview2' | 'android' | 'web' | 'desktop';
+
+/** Экспериментальная сборка на WebView2 (Tauri) выходит рядом с Electron и имеет свои имена файлов. */
+export const WEBVIEW2_SETUP_PATTERN = /^Abax-WebView2\.Setup\.[^/\\]+\.exe$/i;
 
 export interface ReleaseAsset {
   name: string;
@@ -57,12 +60,16 @@ export function isNewer(candidate: string, current: string): boolean {
   return false;
 }
 
+/** Имена файлов сборки WebView2 содержат «WebView2»: Electron-клиенты их не берут. */
+const WEBVIEW2_NAME = /webview2/i;
+
 /** Файл релиза под платформу (по именам, которые даёт сборка: «Abax.Setup.2.1.0.exe», «Abax.2.1.0.exe», «Abax-2.1.0.apk»). */
 export function pickAsset(assets: ReleaseAsset[], platform: UpdatePlatform): ReleaseAsset | null {
   const test = (re: RegExp) => assets.find(a => re.test(a.name)) ?? null;
   switch (platform) {
-    case 'win-setup': return test(/setup.*\.exe$/i);
-    case 'win-portable': return assets.find(a => /\.exe$/i.test(a.name) && !/setup/i.test(a.name)) ?? null;
+    case 'win-setup': return assets.find(a => /setup.*\.exe$/i.test(a.name) && !WEBVIEW2_NAME.test(a.name)) ?? null;
+    case 'win-portable': return assets.find(a => /\.exe$/i.test(a.name) && !/setup/i.test(a.name) && !WEBVIEW2_NAME.test(a.name)) ?? null;
+    case 'webview2': return assets.find(a => WEBVIEW2_SETUP_PATTERN.test(a.name)) ?? null;
     case 'android': return test(/\.apk$/i);
     // веб-версию разворачивают у себя, macOS и Linux сборок нет — им страница релиза
     default: return null;
@@ -120,11 +127,22 @@ export function boldParts(s: string): { text: string; bold: boolean }[] {
   return out;
 }
 
+/** Точное имя файла релиза для платформы (как его выкладывает release.yml); для web и desktop — пусто. */
+export function expectedName(platform: UpdatePlatform, version: string): string {
+  switch (platform) {
+    case 'win-setup': return `Abax.Setup.${version}.exe`;
+    case 'win-portable': return `Abax.${version}.exe`;
+    case 'webview2': return `Abax-WebView2.Setup.${version}.exe`;
+    case 'android': return `Abax-${version}.apk`;
+    default: return '';
+  }
+}
+
 /** Релиз → обновление для этой платформы; не новее current — null. */
 export function updateFromRelease(r: Release, current: string, platform: UpdatePlatform): UpdateInfo | null {
   if (!r || typeof r.tag_name !== 'string' || !isNewer(r.tag_name, current)) return null;
   const version = r.tag_name.replace(/^v/, '');
-  const expected = platform === 'win-setup' ? `Abax.Setup.${version}.exe` : platform === 'win-portable' ? `Abax.${version}.exe` : platform === 'android' ? `Abax-${version}.apk` : '';
+  const expected = expectedName(platform, version);
   const asset = Array.isArray(r.assets) ? r.assets.find(a => a && a.name === expected) : undefined;
   const url = asset ? `https://abaxboard.ru/downloads/versions/${version}/${expected}` : null;
   const published = r.published_at ? Date.parse(r.published_at) : NaN;

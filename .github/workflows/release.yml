@@ -6,6 +6,8 @@ name: release
 # и, если в секретах репозитория есть ключ подписи, APK для Android; публикует релиз
 # v<версия> с контрольными суммами. Приложение проверяет обновления по этим релизам
 # и ищет файлы по именам: Abax.Setup.X.exe, Abax.X.exe, Abax-X.apk (см. src/updates.ts).
+# Экспериментальная Windows-сборка на Tauri v2 и WebView2 (job windows-webview2, src-tauri/)
+# выходит рядом с Electron: Abax-WebView2.Setup.X.exe и Abax-WebView2.X.exe. Секретов не нужно.
 # Гостевой клиент совместной работы через интернет публикуется на GitHub Pages (pages.yml),
 # веб-версия — на сайт https://abax-board.website.yandexcloud.net/ (site.yml; нужны секреты
 # YC_S3_ACCESS_KEY_ID и YC_S3_SECRET_ACCESS_KEY — см. начало site.yml).
@@ -75,6 +77,69 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
+          path: out/
+          if-no-files-found: error
+
+  # Экспериментальная сборка на Tauri v2 (системный WebView2, см. src-tauri/README.md).
+  # Не блокирует выпуск: при падении job релиз выходит без файлов WebView2, а Electron-сборка идёт как обычно.
+  # Секретов не требует. Rust и Tauri CLI ставятся через Cargo, кэш — по Cargo.toml и исходникам.
+  windows-webview2:
+    needs: version
+    runs-on: windows-latest
+    continue-on-error: true
+    env:
+      DOSKA_API_URL: https://board.abaxboard.ru
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Кэш Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: webview2-cargo-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/src/**/*.rs') }}
+          restore-keys: webview2-cargo-
+      - name: Кэш Tauri CLI
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: webview2-tauri-cli-v2
+      - name: Tauri CLI через Cargo
+        shell: bash
+        run: |
+          if ! command -v cargo-tauri > /dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
+          cargo tauri --version
+      # cargo test: generate_context! читает dist-desktop, поэтому фронтенд собираем до тестов
+      - name: Тесты Rust (паритет с Electron)
+        run: |
+          npm run build:desktop
+          cd src-tauri
+          cargo test
+      # beforeBuildCommand в tauri.conf.json собирает фронтенд: npm run build:desktop (dist-desktop/)
+      - name: Сборка установщика
+        working-directory: src-tauri
+        run: cargo tauri build --bundles nsis
+      - name: Файлы
+        shell: bash
+        run: |
+          v=${{ needs.version.outputs.version }}
+          mkdir out
+          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
+          test -n "$setup" || { echo "::error::Не найден установщик NSIS"; exit 1; }
+          cp "$setup" "out/Abax-WebView2.Setup.$v.exe"
+          cp src-tauri/target/release/abax-webview2.exe "out/Abax-WebView2.$v.exe"
+          ls -lh out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-webview2
           path: out/
           if-no-files-found: error
 
@@ -250,7 +315,10 @@ jobs:
   release:
     permissions:
       contents: write
-    needs: [version, windows, web, android, pages, site, tutor-vps]
+    needs: [version, windows, windows-webview2, web, android, pages, site, tutor-vps]
+    # Экспериментальная сборка не блокирует выпуск: её результат допустим любой, кроме отмены.
+    # Остальные задачи должны быть успешны, как и раньше.
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.windows.result == 'success' && needs.web.result == 'success' && needs.android.result == 'success' && needs.pages.result == 'success' && needs.site.result == 'success' && needs.tutor-vps.result == 'success' && needs.windows-webview2.result != 'cancelled' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -270,6 +338,8 @@ jobs:
             echo '|---|---|'
             row 'Windows — установщик' "Abax.Setup.$v.exe"
             row 'Windows — без установки' "Abax.$v.exe"
+            row 'Windows WebView2 (экспериментально) — установщик' "Abax-WebView2.Setup.$v.exe"
+            row 'Windows WebView2 (экспериментально) — без установки' "Abax-WebView2.$v.exe"
             row 'Android (планшет)' "Abax-$v.apk"
             row 'Веб-версия' "Abax-$v-web.zip"
           } > files.md
