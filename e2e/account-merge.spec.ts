@@ -18,6 +18,7 @@ for (const qr of [false, true])
         jwtSecret: 'test-merge',
         staticDir: path.resolve('dist'),
       });
+      const phone = qr ? await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true }) : null;
       try {
         const base = (await srv.listen(0, '127.0.0.1')).url;
         srv.db
@@ -39,27 +40,23 @@ for (const qr of [false, true])
         await page.locator('.ob-step2 .merge-entry').click();
         const dialog = page.locator('.account-merge');
         await dialog.getByText('Google', { exact: true }).click();
-        if (qr) {
-          const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
-          try {
-            await phone.addInitScript((url) => {
-              localStorage.setItem('doska.apiUrl', url);
-              localStorage.setItem('abax.analytics-consent', 'rejected');
-            }, base);
-            await phone.route('https://**', (r) => r.abort());
-            await phone.goto(base);
-            await phone.locator('.ob-step1 .ob-telegram').click();
-            await expect(phone.locator('.ob-returning')).toBeVisible();
-            const started = page.waitForResponse((r) => r.url().endsWith('/qr/start'));
-            await dialog.locator('.device-login').click();
-            const ticket = await (await started).json();
-            await phone.goto(base + '/?route=board#device=' + ticket.key);
-            await expect(phone.locator('.device-check')).toHaveText(await page.locator('.device-check').innerText());
-            await phone.getByText('Разрешить объединение', { exact: true }).click();
-            await expect(dialog.locator('label')).toHaveCount(2);
-          } finally {
-            await phone.close();
-          }
+        if (phone) {
+          await phone.addInitScript((url) => {
+            localStorage.setItem('doska.apiUrl', url);
+            localStorage.setItem('abax.analytics-consent', 'rejected');
+          }, base);
+          await phone.route('https://**', (r) => r.abort());
+          await phone.goto(base);
+          await phone.locator('.ob-step1 .ob-telegram').click();
+          await expect(phone.locator('.ob-returning')).toBeVisible();
+          const started = page.waitForResponse((r) => r.url().endsWith('/qr/start'));
+          await dialog.locator('.device-login').click();
+          const ticket = await (await started).json();
+          await phone.goto(base + '/?route=board#device=' + ticket.key);
+          await expect(phone.locator('.device-check')).toHaveText(await page.locator('.device-check').innerText());
+          await phone.getByText('Разрешить объединение', { exact: true }).click();
+          await expect(dialog.locator('label')).toHaveCount(2);
+          await expect(dialog).toContainText('На обоих устройствах');
         } else await dialog.getByText('Telegram', { exact: true }).click();
         await expect(dialog.locator('label')).toHaveCount(2);
         await dialog.getByText('Мария', { exact: true }).click();
@@ -70,10 +67,20 @@ for (const qr of [false, true])
           srv.db.prepare('SELECT tg_id,display_name,avatar FROM users WHERE google_sub=?').get(DEV_GOOGLE.subject),
         ).toMatchObject({ tg_id: DEV_TELEGRAM.subject, display_name: 'Мария', avatar: '🦊' });
         await expect(page.locator('#collab-presence .user-avatar.self')).toHaveAttribute('aria-label', /Мария/);
+        if (phone) {
+          await phone.evaluate(() => window.dispatchEvent(new Event('focus')));
+          await expect(phone.locator('.device-dialog')).toContainText('Аккаунты объединены');
+          await phone.getByText('Начать работу', { exact: true }).click();
+          await phone.reload();
+          await expect(phone.locator('#collab-presence .user-avatar.self')).toHaveAttribute('aria-label', /Мария/);
+          const devices = await phone.request.get(base + '/api/devices');
+          expect((await devices.json()).devices).toHaveLength(2);
+        }
         await page.keyboard.press('Control+Comma');
         await page.locator('.sd-nav-item', { hasText: 'Профиль' }).click();
         await expect(page.locator('.ps-account .merge-entry')).toBeVisible();
       } finally {
+        await phone?.close();
         await srv.close();
         rmSync(tmp, { recursive: true, force: true });
       }

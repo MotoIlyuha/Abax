@@ -1,5 +1,5 @@
 import { ApiError, currentSession, getApi, saveSession, type MeResponse } from './api-client';
-import { account, setAccount, signedIn } from './profile-sync';
+import { account, setAccount, signedIn, syncAccount, acceptAccountProfile } from './profile-sync';
 import { clearServerPlan } from './plan';
 import { deviceQr } from './device-qr';
 
@@ -205,7 +205,7 @@ export function confirmDevice(key: string, refresh?: () => void) {
               'p',
               merge
                 ? allow
-                  ? 'Завершите выбор профиля на другом устройстве. После объединения здесь потребуется войти заново.'
+                  ? 'Завершите выбор профиля на другом устройстве. После объединения вы останетесь в аккаунте на обоих устройствах.'
                   : 'Оба аккаунта сохранены.'
                 : allow
                   ? 'Дождитесь открытия профиля на другом устройстве.'
@@ -213,6 +213,7 @@ export function confirmDevice(key: string, refresh?: () => void) {
             ),
           );
           close.disabled = false;
+          if (allow && merge) d.dataset.mergeApproved = '';
           close.textContent = 'Готово';
           if (allow && refresh) window.setTimeout(refresh, 2000);
         } catch (e) {
@@ -263,11 +264,36 @@ export function watchDeviceSession(onEnd: () => void, login: () => void) {
     if (checking || !token || !signedIn() || document.hidden) return;
     checking = true;
     try {
-      const data = await api!.request<{ userId: string }>('GET', '/api/devices/status', undefined, {
-        anonymous: true,
-        headers: { Authorization: 'Bearer ' + token },
-      });
-      if (data.userId === id) return;
+      const data = await api!.request<{ userId: string; transferred?: boolean }>(
+        'GET',
+        '/api/devices/status',
+        undefined,
+        {
+          anonymous: true,
+          headers: { Authorization: 'Bearer ' + token },
+        },
+      );
+      if (data.userId === id || currentSession() !== token || account()?.user.id !== id) return;
+      // Смена аккаунта в другой вкладке не является объединением.
+      if (!data.transferred) {
+        if (await syncAccount(api)) document.dispatchEvent(new CustomEvent('doska:account-changed'));
+        return;
+      }
+      if ((await syncAccount(api)) && account()?.user.id === data.userId && currentSession() === token) {
+        acceptAccountProfile();
+        onEnd();
+        document.dispatchEvent(new CustomEvent('doska:account-changed'));
+        document.querySelector<HTMLDialogElement>('.device-dialog[data-merge-approved]')?.close();
+        const { d, body } = modal('Аккаунты объединены');
+        body.append(
+          el(
+            'p',
+            'Вы вошли как ' + account()?.user.displayName + '. Проекты обоих профилей доступны в общем аккаунте.',
+          ),
+          btn('Начать работу', () => d.close(), 'ob-primary'),
+        );
+      }
+      return;
     } catch (e) {
       if (!(e instanceof ApiError && (e.status === 401 || e.status === 403))) return;
     } finally {

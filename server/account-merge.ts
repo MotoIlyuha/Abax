@@ -125,12 +125,12 @@ function inspect(app: AppContext, a: Attempt) {
   const limit = limitsFor(plan(paid)).maxProjects;
   if (!conflict && app.opts.enforceLimits && limit !== null && profiles[0].projects + profiles[1].projects > limit)
     conflict = 'После объединения будет превышен лимит проектов. Освободите место или выберите подходящий тариф.';
-  const view = { profiles, plan: plan(paid), conflict };
+  const view = { profiles, plan: plan(paid), conflict, keepDevice: !!a.approver };
   return { x, y, paid, view, stamp: sha256Hex(JSON.stringify([view, x, y])) };
 }
 
-// Новый идентификатор исключает доступ по прежним сессиям и токенам устройств.
-function combine(app: AppContext, data: ReturnType<typeof inspect>, choice: number) {
+// Новый идентификатор исключает доступ по остальным прежним сессиям и ключам устройств.
+function combine(app: AppContext, data: ReturnType<typeof inspect>, choice: number, approver?: string) {
   const { x, y, paid } = data;
   const db = app.db,
     now = app.now();
@@ -176,6 +176,13 @@ function combine(app: AppContext, data: ReturnType<typeof inspect>, choice: numb
     db.prepare('UPDATE ' + table + ' SET ' + column + '=? WHERE ' + column + ' IN (?,?)').run(target, ...ids);
   db.prepare('UPDATE OR IGNORE call_feature_access SET user_id=? WHERE user_id IN (?,?)').run(target, ...ids);
   db.prepare('DELETE FROM auth_flows WHERE user_id IN (?,?) OR result_user_id IN (?,?)').run(...ids, ...ids);
+  // До каскадного удаления переносим только сеанс, разрешивший объединение.
+  if (approver) {
+    const moved = db
+      .prepare('UPDATE device_sessions SET user_id=? WHERE id=? AND user_id=? AND revoked=0 AND expires>?')
+      .run(target, approver, y.id, now);
+    if (moved.changes !== 1) throw new HttpError(409, 'merge-expired');
+  }
   db.prepare('DELETE FROM users WHERE id IN (?,?)').run(...ids);
   db.prepare(
     `UPDATE users SET email=?,google_sub=?,google_email=?,tg_id=?,tg_username=?,display_name=?,name_custom=1,avatar=?,avatar_url=?,cursor_id=?,professional_tools=?,plan=?,plan_trial=?,plan_expires_at=?,trial_used_at=?,created_at=?,onboarding_complete=1 WHERE id=?`,
@@ -230,7 +237,7 @@ export function registerMerge(router: Router) {
       .transaction(() => {
         const data = inspect(ctx.app, a);
         if (!a.preview || a.preview !== data.stamp || data.view.conflict) throw new HttpError(409, 'merge-changed');
-        return combine(ctx.app, data, body.choice);
+        return combine(ctx.app, data, body.choice, a.approver);
       })
       .immediate();
     finishRooms();

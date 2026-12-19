@@ -27,6 +27,7 @@ interface Comparison {
   profiles: [Profile, Profile];
   plan: string;
   conflict: string;
+  keepDevice: boolean;
 }
 const tariff = (p: string) => (p === 'free' ? 'Бесплатный' : p === 'tutor' ? 'Tutor' : 'Pro');
 const names = { google: 'Google', telegram: 'Telegram', email: 'Почта' };
@@ -164,7 +165,9 @@ async function openMerge(resume: AuthResume, error?: string | null) {
         ),
         node(
           'p',
-          'Все привязанные способы входа откроют общий аккаунт. На других устройствах потребуется войти заново. Разделить аккаунты обратно нельзя.',
+          data.keepDevice
+            ? 'На обоих устройствах вы останетесь в общем аккаунте. Остальные сеансы завершатся. Разделить аккаунты обратно нельзя.'
+            : 'Все привязанные способы входа откроют общий аккаунт. На других устройствах потребуется войти заново. Разделить аккаунты обратно нельзя.',
         ),
       );
       body.append(

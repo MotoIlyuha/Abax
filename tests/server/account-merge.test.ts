@@ -132,3 +132,25 @@ it('отказ и истечение QR оставляют оба профиля
   expect((await action('preview')).status).toBe(409);
   expect(app.db.prepare('SELECT count(*) n FROM users').get()).toEqual({ n: 2 });
 });
+it('после объединения остаются два устройства, телефон можно отозвать отдельно', async () => {
+  const { app, a, b, key, post, mail, action } = await pair();
+  const other = await anon(app, b.device);
+  expect(other.id).toBe(b.id);
+  await mail();
+  const ticket = (await post('qr/start', { merge: key })).body;
+  await post('qr/inspect', ticket, b.token);
+  await post('qr/approve-merge', ticket, b.token);
+  await post('qr/poll', ticket);
+  expect((await action('preview')).body.keepDevice).toBe(true);
+  const merged = (await action('confirm')).body;
+  const me = (token: string) => call(app, 'GET', '/api/me', undefined, { token });
+  expect((await me(merged.token)).body.user.id).toBe(merged.user.id);
+  expect((await me(b.token)).body.user.id).toBe(merged.user.id);
+  expect((await me(other.token)).status).toBe(401);
+  expect((await me(a.token)).status).toBe(401);
+  const list = (await call(app, 'GET', '/api/devices', undefined, { token: b.token })).body;
+  expect(list.devices).toHaveLength(2);
+  await call(app, 'POST', '/api/devices/revoke', { id: list.current }, { token: merged.token });
+  expect((await me(b.token)).status).toBe(401);
+  expect((await me(merged.token)).status).toBe(200);
+});

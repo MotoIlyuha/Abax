@@ -97,7 +97,9 @@ export function sessionUser(app: AppContext, token: string, req?: IncomingMessag
   const valid = verifySession(app.opts.jwtSecret, token, now);
   if (!valid) return null;
   const id = sessionId(token);
-  const row = app.db.prepare('SELECT revoked, seen FROM device_sessions WHERE id=? AND user_id=?').get(id, valid.sub) as { revoked: number; seen: number } | undefined;
+  // После QR-объединения запись подтверждающего устройства указывает на общий аккаунт.
+  // Идентификатор сессии вычислен из проверенного подписанного содержимого токена.
+  const row = app.db.prepare('SELECT user_id, revoked, seen FROM device_sessions WHERE id=?').get(id) as { user_id: string; revoked: number; seen: number } | undefined;
   if (row?.revoked) return null;
   if (!row) {
     // Сессии до миграции появятся в списке при первом обращении.
@@ -107,7 +109,7 @@ export function sessionUser(app: AppContext, token: string, req?: IncomingMessag
   } else if (now - row.seen >= 30000) {
     app.db.prepare('UPDATE device_sessions SET seen=? WHERE id=?').run(now, id);
   }
-  return getUser(app.db, valid.sub);
+  return getUser(app.db, row?.user_id ?? valid.sub);
 }
 
 export function revokeSession(app: AppContext, user: UserRow, id: string): void {

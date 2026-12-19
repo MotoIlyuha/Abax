@@ -1,6 +1,15 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import { mergeRequester, proveByDevice } from './account-merge';
-import { deviceName, requireUser, revokeSession, sessionId, sessionReply, sessionTokenOf, sessionUser } from './auth';
+import {
+  deviceName,
+  requireUser,
+  revokeSession,
+  sessionId,
+  sessionReply,
+  sessionTokenOf,
+  sessionUser,
+  verifySession,
+} from './auth';
 import { HttpError, type Ctx, type Router } from './router';
 import { getUser, isAnonymousUser, mergeUsers } from './users';
 
@@ -36,7 +45,12 @@ function jsonOnly(ctx: Ctx) {
 export function registerDevices(router: Router) {
   router.get('/api/devices/status', (ctx) => {
     const user = owner(ctx);
-    return { json: { userId: user.id }, headers: { 'Cache-Control': 'no-store' } };
+    const token = sessionTokenOf(ctx.req, ctx.app.opts.preview);
+    const original = token && verifySession(ctx.app.opts.jwtSecret, token, ctx.app.now())?.sub;
+    return {
+      json: { userId: user.id, transferred: !!original && original !== user.id },
+      headers: { 'Cache-Control': 'no-store' },
+    };
   });
   router.get('/api/devices', (ctx) => {
     const user = owner(ctx);
