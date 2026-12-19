@@ -7,6 +7,7 @@
 // о страницах; проект не создаётся — переименовывается стартовый (шаг есть, только пока он открыт).
 // Весь текст пользователя — через textContent; иконки — константы.
 
+import { mergeButton } from './account-merge';
 import { getApi, type MeResponse } from './api-client';
 import { publicInfoLink } from './public-info';
 import { showToast } from './about';
@@ -408,7 +409,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const say2 = (text: string, kind: 'error' | 'info' = 'error') => { msg2.hidden = false; msg2.textContent = text; msg2.dataset.kind = kind; fitHeight(); };
   const done = button('ob-btn ob-primary ob-continue', 'Продолжить');
   done.addEventListener('click', next2);
-  s2.append(head, identity, cursorCaption, picker.el, link, msg2, done);
+  const previous = mergeButton(resumeNow, 'Уже пользовались Abax?');
+  previous.title = 'Найти второй аккаунт и объединить профили';
+  previous.hidden = true;
+  s2.append(head, previous, identity, cursorCaption, picker.el, link, msg2, done);
 
   // ----- шаг 3 -----
   const s3 = el('section', 'ob-step ob-step3');
@@ -539,7 +543,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       b.addEventListener('click', () => {
         void chooseProvider(p, 'link', resumeNow, say2, () => {
           if (!form.firstChild) {
-            const login = createEmailLogin({ mode: 'link', onDone: () => { renderLink(); say2('Почта привязана', 'info'); }, onResize: fitHeight });
+            const login = createEmailLogin({ mode: 'link', onIdentityTaken: () => { previous.textContent = 'Объединить аккаунты'; fitHeight(); }, onDone: () => { renderLink(); say2('Почта привязана', 'info'); }, onResize: fitHeight });
             b.hidden = true;
             form.appendChild(login.el);
           }
@@ -573,7 +577,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     const summary = el('div', 'ob-summary', 'Загружаем проекты…');
     summary.setAttribute('role', 'status');
     done.textContent = 'Начать работу';
-    s2.replaceChildren(avatar, title, change, summary, link, msg2, done);
+    s2.replaceChildren(avatar, title, change, summary, link, msg2, mergeButton(resumeNow), done);
     s2.classList.add('ob-returning');
     renderLink();
     if (opts.error) say2(authErrorText(opts.error));
@@ -674,7 +678,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
         saveDraft();
       });
     }
-    h2.textContent = signedIn() ? 'Вы вошли. Как вас называть?' : 'Как вас зовут?';
+    previous.hidden = !signedIn();
+    if (opts.error === 'identity-taken') previous.textContent = 'Объединить аккаунты';
+    h2.textContent = signedIn() ? 'Создаём ваш профиль' : 'Как вас зовут?';
+    if (opts.step === 2 && opts.error) say2(authErrorText(opts.error));
     showName();
     renderLink();
   }

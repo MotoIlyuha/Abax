@@ -9,6 +9,7 @@ import { studentsView } from './tutor-students-ui';
 import { renderProfileSettings } from './profile-settings';
 import { renderSubscriptionSettings } from './subscription-settings';
 import { startProfileSync, syncAccount } from './profile-sync';
+import { resumeMerge } from './account-merge';
 import { authErrorText, completePendingAuth } from './auth';
 import type { SectionView } from './settings-dialog';
 import { setUpgradeHandler } from './pro-badge';
@@ -53,7 +54,7 @@ export async function bootTutor() {
   const store = new TutorStore();
   const authOutcome = await completePendingAuth();
   let view: View = authOutcome?.resume?.where === 'tutor-profile' ? 'profile' : 'calendar';
-  const profileNotice = authOutcome?.resume?.where === 'tutor-profile' ? {
+  const profileNotice = authOutcome?.resume?.where === 'tutor-profile' && !authOutcome.resume.merge ? {
     text: authOutcome.ok ? (authOutcome.mode === 'link' ? 'Способ входа привязан' : 'Вы вошли в аккаунт') : authErrorText(authOutcome.error ?? 'auth-failed'),
     kind: authOutcome.ok ? 'info' as const : 'error' as const,
   } : null;
@@ -221,6 +222,7 @@ export async function bootTutor() {
   }
   await syncAccount();
   startProfileSync(400, true);
+  resumeMerge(authOutcome);
   ui.render();
   const refresh = () => {
     void store

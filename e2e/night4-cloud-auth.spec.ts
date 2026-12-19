@@ -230,7 +230,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     });
   }
 
-  test('почта на шаге 1 → шаг 2 «Вы вошли», привязка Telegram и возврат на шаг 2, имя уходит на сервер', async ({ browser }) => {
+  test('почта на шаге 1 → шаг 2 «Создаём ваш профиль», привязка Telegram и возврат на шаг 2, имя уходит на сервер', async ({ browser }) => {
     const page = await device(browser);
     await page.locator('.ob-step1 [data-provider="email"]').click();
     await page.locator('.ob-step1 .em-input').fill('anya@mailinator.com');
@@ -244,7 +244,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     const code = /(\d{6})/.exec((await hint.textContent())!)![1];
     await page.locator('.ob-step1 .em-code').fill(code);
     await expect(page.locator('#onboarding')).toHaveAttribute('data-step', '2');
-    await expect(page.locator('.ob-step2 .ob-title')).toContainText('Вы вошли');
+    await expect(page.locator('.ob-step2 .ob-title')).toHaveText('Создаём ваш профиль');
     await expect(page.locator('.ob-link [data-provider]')).toHaveCount(2);
     await expect(page.locator('.ob-link')).toContainText('в любой момент в Настройках');
 

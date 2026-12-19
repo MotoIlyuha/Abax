@@ -4088,6 +4088,26 @@ form.ob-email { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin
 .ob-chip { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 99px; }
 .ob-chip .ob-icon, .ob-chip .ob-icon svg { width: 16px; height: 16px; }
 .ob-link-note { margin: 8px 0 0; font-size: 12px; color: var(--fg-tertiary); }
+.merge-entry.ob-btn { margin: 6px auto 12px; min-height: 36px; border: 0; color: var(--accent); background: transparent; font-size: 14px; }
+.merge-entry.ob-btn:hover { background: var(--accent-soft); }
+.merge-entry.ob-btn[hidden] { display: none; }
+.account-merge { margin: auto; width: min(520px, calc(100vw - 24px)); box-sizing: border-box; max-height: 92dvh; border: 0; padding: 24px; border-radius: 20px; background: var(--panel); color: var(--fg); font: inherit; }
+.account-merge::backdrop { background: rgb(12 22 42 / 42%); }
+.account-merge > .ob-btn { width: 100%; margin-top: 12px; }
+.account-merge .ob-title { margin-bottom: 20px; }
+.merge-body { display: grid; gap: 12px; min-width: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.merge-body:empty { display: none; }
+.merge-body p { margin: 0; color: var(--fg-secondary); }
+.merge-methods { display: flex; flex-wrap: wrap; gap: 8px; }
+.merge-methods button { flex: 1; }
+.merge-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.merge-cards label { position: relative; display: grid; align-content: start; gap: 5px; padding: 14px; border-radius: 14px; border: 1px solid var(--border-input); cursor: pointer; }
+.merge-cards label:has(:checked) { background: var(--accent-soft); border-color: var(--accent); }
+.merge-cards input { position: absolute; top: 10px; right: 10px; accent-color: var(--accent); }
+.merge-cards .user-avatar { --ua-size: 36px; pointer-events: none; }
+.merge-cards span { color: var(--fg-secondary); font-size: 13px; }
+.merge-body .merge-warning { padding: 12px; border-radius: 10px; background: var(--surface-sunken); color: var(--fg); }
+@media (max-width: 480px) { .merge-cards { grid-template-columns: 1fr; } }
 .ob-returning .ob-title { overflow-wrap: anywhere; padding-inline: 16px; }
 .ob-returning .ob-switch { margin: 0 auto 12px; min-height: 36px; border: 0; color: var(--accent); background: transparent; font-size: 14px; }
 .ob-returning .ob-switch:hover { background: var(--accent-soft); }

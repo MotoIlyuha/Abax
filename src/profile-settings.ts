@@ -5,6 +5,7 @@ import { getApi } from './api-client';
 import { publicInfoLink } from './public-info';
 import { AuthError, authErrorText, logout } from './auth';
 import { createCursorPicker } from './cursor-picker';
+import { mergeButton } from './account-merge';
 import { createAvatarEditor } from './avatar-editor';
 import { createLetterLimit } from './letter-limit';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, previewLocked } from './onboarding-logic';
@@ -141,7 +142,7 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
       out.disabled = true;
       void logout().then(() => rerender(), e => { out.disabled = false; say(authErrorText(e instanceof AuthError ? e.code : 'network')); });
     });
-    acc.append(list, formHost, out);
+    acc.append(list, formHost, mergeButton(resume), out);
   } else {
     acc.appendChild(el('p', 'ps-text', 'Вы не вошли. Войдите, чтобы доски синхронизировались между устройствами и не пропали при очистке браузера - все доски этого устройства сохранятся.'));
     const row = el('div', 'ps-providers');

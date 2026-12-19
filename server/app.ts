@@ -200,6 +200,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   const log = options.log ?? (() => {});
   const logError = (e: unknown) => log(`Ошибка обработчика: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
   const app: AppContext = {
+    inRoom: id => rooms.inRoom(id),
     liveProject: id => rooms.projectOf(id),
     db,
     opts: resolveOptions(options),

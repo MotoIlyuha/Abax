@@ -355,7 +355,7 @@ describe('окно первого входа с сервером', () => {
     await until(() => { type($<HTMLInputElement>('.em-code'), code2); return $<HTMLInputElement>('.em-code').value === code2; });
     await until(() => step() === '2');
     expect(account()?.user.email).toBe('kapi@bara.ru');
-    expect($('.ob-step2 .ob-title').textContent).toContain('Вы вошли');
+    expect($('.ob-step2 .ob-title').textContent).toContain('Создаём ваш профиль');
     const link = $('.ob-link');
     expect(link.hidden).toBe(false);
     expect([...link.querySelectorAll('[data-provider]')].map(b => (b as HTMLElement).dataset.provider)).toEqual(['telegram', 'google']);

@@ -21,6 +21,7 @@ import { startLocalRoom } from './browser-host';
 import { initCloudSync, mergeRemoteMetas, openFresh, startBackgroundSync } from './cloud-sync';
 import { myCursorId, profileName } from './profile';
 import { account, onAccountChange, startProfileSync, syncAccount } from './profile-sync';
+import { resumeMerge } from './account-merge';
 import { completePendingAuth, type AuthOutcome } from './auth';
 import { needsOnboarding, openOnboarding } from './onboarding';
 import { refreshProfessionalPreferences } from './pro-tools-preferences';
@@ -229,7 +230,7 @@ async function boot(): Promise<void> {
   const restoring = !!currentSession() && ((!authOutcome && needsOnboarding()) ||
     (authOutcome?.mode === 'link' && !authOutcome.ok));
   const synced = syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
-  if (restoring) await synced;
+  if (restoring || authOutcome?.resume?.merge) await synced;
   window.addEventListener('focus', refreshProfessionalPreferences);
   window.addEventListener('online', refreshProfessionalPreferences);
   // вошли или вышли без перезагрузки (почта, выход) — проекты аккаунта появляются в списке
@@ -275,14 +276,16 @@ function startOnboarding(outcome: AuthOutcome | null): void {
   }
   const resume = outcome?.resume ?? null;
   if (outcome && resume?.where === 'onboarding') {
-    const showProfile = outcome.ok || (outcome.mode === 'link' && account()?.user.onboardingComplete);
-    openOnboarding({ step: showProfile ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
+    const showProfile = outcome.ok || (outcome.mode === 'link' && !!account() && !account()?.user.isAnonymous);
+    openOnboarding({ step: showProfile ? 2 : 1, resume: { ...resume, merge: undefined }, error: outcome.ok || resume.merge ? null : outcome.error, project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
   } else if (outcome && resume?.where === 'settings') {
-    openProfileAfterAuth(outcome);
+    if (resume.merge) openAllSettings('profile');
+    else openProfileAfterAuth(outcome);
     showAnalyticsBanner();
   } else if (needsOnboarding()) {
     openOnboarding({ project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
   } else showAnalyticsBanner();
+  resumeMerge(outcome);
 }
 
 // Метка в документе общая даже для копий скрипта, загруженных по разным адресам.

@@ -43,6 +43,7 @@ export interface EmailLoginOptions {
   mode: AuthMode;
   /** Код подтверждён — вошли (или почта привязана). */
   onDone(): void;
+  onIdentityTaken?(): void;
   /** Высота блока поменялась (окно подстраивает свою); now — меняется покадрово, подстроиться без перехода. */
   onResize(now?: boolean): void;
   /** Сменился этап: адрес ↔ код (окно перестраивает соседние способы входа). */
@@ -183,7 +184,7 @@ export function createEmailLogin(o: EmailLoginOptions): EmailLogin {
   const toEmail = (value: string, fromPill: boolean) =>
     show(springyView(value, fromPill, (addr, dev) => toCode(addr, dev), o.onResize));
   const toCode = (addr: string, dev?: string) =>
-    show(codeView(addr, dev, o.mode, () => toEmail(addr, true), o.onDone, o.onResize, setStage));
+    show(codeView(addr, dev, o.mode, () => toEmail(addr, true), o.onDone, o.onResize, setStage, o.onIdentityTaken));
 
   toEmail('', false);
   return { el: host, focus: () => view?.focus() };
@@ -409,7 +410,7 @@ function springyView(value: string, fromPill: boolean, sent: (addr: string, dev?
 
 // ----- клетки кода (OTP Code) -----
 function codeView(addr: string, devCode: string | undefined, mode: AuthMode, back: () => void, done: () => void,
-  resize: (now?: boolean) => void, setStage: (s: EmailStage) => void): View {
+  resize: (now?: boolean) => void, setStage: (s: EmailStage) => void, onIdentityTaken?: () => void): View {
   const wrap = el('div', 'em-otp');
   wrap.classList.add('intro');
   // подпись над клетками раскрывается по высоте, сдвигая полосу вниз
@@ -517,6 +518,7 @@ function codeView(addr: string, devCode: string | undefined, mode: AuthMode, bac
     try {
       await verifyEmail(addr, val, mode);
     } catch (e) {
+      if (e instanceof AuthError && e.code === 'identity-taken') onIdentityTaken?.();
       T.clear();
       M.t = 0;
       shake.v -= 420;

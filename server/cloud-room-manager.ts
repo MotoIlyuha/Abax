@@ -76,6 +76,7 @@ interface CloudRoom {
 
 export interface CloudRooms {
   /** Сколько комнат сейчас в памяти. */
+  inRoom(userId: string): boolean;
   count(): number;
   /** Проект в памяти комнаты (с настоящими ответами) — для проверок; null — комнаты нет. */
   projectOf(id: string): Project | null;
@@ -318,6 +319,7 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
   }
 
   return {
+    inRoom: id => [...rooms.values()].some(room => [...room.conns].some(conn => conn.userId === id)),
     count: () => rooms.size,
     projectOf: id => rooms.get(id)?.hub.room.project ?? null,
     connections: id => rooms.get(id)?.conns.size ?? 0,

@@ -18,6 +18,7 @@ export interface Providers {
 
 /** Что восстановить после возврата от провайдера: где был пользователь и что успел выбрать. */
 export interface AuthResume {
+  merge?: { key: string; stage: number };
   where: 'onboarding' | 'settings' | 'tutor-profile';
   /** Вход из окна тарифов: не показывать заставку и создание проекта. */
   subscriptionLogin?: boolean;
@@ -51,7 +52,7 @@ const TEXTS: Record<string, string> = {
   'too-many-attempts': 'Слишком много попыток - запросите новый код.',
   'rate-limited': 'Слишком много запросов. Попробуйте чуть позже.',
   'mail-failed': 'Не получилось отправить письмо. Попробуйте позже.',
-  'identity-taken': 'Этот способ входа уже привязан к другому аккаунту.',
+  'identity-taken': 'Этот способ входа уже привязан к другому аккаунту. Вы можете объединить аккаунты.',
   'flow-expired': 'Время на вход истекло - попробуйте ещё раз.',
   'bad-flow': 'Не удалось завершить вход - попробуйте ещё раз.',
   'cancelled': 'Вход отменён.',
@@ -143,7 +144,7 @@ export async function startRedirect(provider: 'telegram' | 'google', mode: AuthM
   if (!canRedirectAuth()) throw new AuthError('native');
   try {
     await a.ensureSession();
-    const r = await a.request<{ flowId: string; secret: string; url: string }>('POST', '/api/auth/flow', { provider, mode, returnTo: returnUrl() });
+    const r = await a.request<{ flowId: string; secret: string; url: string }>('POST', '/api/auth/flow', { provider, mode, returnTo: returnUrl(), ...(resume?.merge ? { merge: resume.merge.key } : {}) });
     const pending: Pending = { flowId: r.flowId, secret: r.secret, provider, mode, resume };
     sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
     go(r.url);
@@ -185,6 +186,7 @@ export async function completePendingAuth(api: ApiClient | null = getApi()): Pro
     const r = await api.request<{ token: string } & MeResponse>('POST', '/api/auth/flow/complete', {
       flowId: pending.flowId, secret: pending.secret,
     }, { optionalAuth: true });
+    if (pending.resume?.merge) return out(true, null);
     adopt(r, api);
     if (pending.mode === 'login' && pending.resume?.where !== 'onboarding') void importProviderAvatar(api);
     return out(true, null);
