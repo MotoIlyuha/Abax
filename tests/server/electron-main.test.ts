@@ -763,5 +763,47 @@ describe('сборка Electron (electron-builder.yml)', () => {
       .filter(rel => !fs.existsSync(path.join(ROOT, rel)));
     expect(missing).toEqual([]);
   });
+
+  it('исключает страницы сайта, promo и math-model, но сохраняет доску, шрифты и WASM', () => {
+    const rules = readBuilderFiles();
+    expect(isPackagedFile('dist/index.html', rules)).toBe(true);
+    expect(isPackagedFile('dist/assets/ort-wasm-simd-threaded-qh98TCA_.wasm', rules)).toBe(true);
+    expect(isPackagedFile('dist/board-fonts/fonts.css', rules)).toBe(true);
+    for (const excluded of [
+      'dist/math-model/rev/encoder.onnx',
+      'dist/landing/index.html',
+      'dist/promo/hero-dark.mp4',
+      'dist/plans/index.html',
+      'dist/contacts/index.html',
+      'dist/offer/index.html',
+      'dist/terms/index.html',
+      'dist/privacy/index.html',
+    ]) {
+      expect(isPackagedFile(excluded, rules), excluded).toBe(false);
+    }
+  });
+
+  it('в dependencies package.json остаётся только ws (фронтенд-пакеты не дублируются в app.asar)', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['ws']);
+  });
 });
 
+describe('модель распознавания формул (electron/math-model.cjs)', () => {
+  const { resolveMathModelWasmPath } = require('../../electron/math-model.cjs');
+
+  it('берёт обычный ort-wasm-simd-threaded*.wasm из dist/assets и игнорирует .jsep/.asyncify', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'abax-assets-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'ort-wasm-simd-threaded.jsep-aaa.wasm'), 'jsep');
+      fs.writeFileSync(path.join(dir, 'ort-wasm-simd-threaded.asyncify-bbb.wasm'), 'asyncify');
+      const expected = path.join(dir, 'ort-wasm-simd-threaded-qh98TCA_.wasm');
+      fs.writeFileSync(expected, 'plain');
+      expect(await resolveMathModelWasmPath(dir)).toBe(expected);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
