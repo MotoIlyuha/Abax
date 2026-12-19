@@ -98,6 +98,7 @@ export function transformPlaneContent<T extends StrokeEl | ShapeEl | PolyEl>(
       w: el.w * sx,
       h: el.h * sy,
       width,
+      ...(el.pts ? { pts: el.pts.map((p) => ({ x: p.x * sx, y: p.y * sy })) } : {}),
       ...(el.radius !== undefined ? { radius: el.radius * Math.min(sx, sy) } : {}),
       ...(el.textSize !== undefined ? { textSize: el.textSize * sy } : {}),
     };

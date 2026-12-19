@@ -154,7 +154,8 @@ test.describe('фигуры', () => {
     await board.drag([{ x: 400, y: 500 }, { x: 600, y: 450 }]);
     const [l, a] = await board.elements();
     expect(l).toMatchObject({ shape: 'line', x: 600, y: 400, w: -200, h: -100 });
-    expect(a).toMatchObject({ shape: 'arrow', x: 400, y: 500, w: 200, h: -50 });
+    expect(l.endCap).toBeUndefined();
+    expect(a).toMatchObject({ shape: 'line', endCap: 'arrow', x: 400, y: 500, w: 200, h: -50 });
   });
 
   test('Shift: квадрат и линия под 45°', async ({ board }) => {

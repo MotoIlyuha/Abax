@@ -17,7 +17,7 @@ export function geometricFoundationFor(item: Element, elements: Element[], exclu
   const itemIndex = elements.findIndex(e => e.id === item.id);
   // Only objects below the item in the layer stack can be foundations.
   const candidates = elements.slice(0, itemIndex < 0 ? elements.length : itemIndex).filter(e => !excluded.has(e.id) && e.id !== item.id &&
-    (item.type === 'stikyNote' ? e.type === 'image' || e.type === 'task' : e.type === 'image' || e.type === 'stikyNote' || e.type === 'task' || (e.type === 'shape' && !e.planeId && e.shape !== 'line' && e.shape !== 'arrow')));
+    (item.type === 'stikyNote' ? e.type === 'image' || e.type === 'task' : e.type === 'image' || e.type === 'stikyNote' || e.type === 'task' || (e.type === 'shape' && !e.planeId && e.shape !== 'line')));
   for (const base of candidates.reverse()) {
     let inside = 0, total = 0;
     if (item.type === 'stikyNote') {

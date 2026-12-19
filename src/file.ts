@@ -17,6 +17,7 @@ import type { TaskAttempt, CommentMessage, CommentThread, Element, GridMode, Pag
 import { MAX_AUTHOR_NAME, MAX_COMMENT_TEXT, MAX_REACTION_LEN } from './comments';
 import { EXAM_TYPES, MAX_ATTEMPTS, MAX_DRAFT, SUBJECTS, fipiUrl } from './task-element';
 import { isPageRight, isPlanTier } from './limits';
+import { isLineCap, isLineCurve, isLineDash, sanitizeLinePts } from './line';
 import { sanitizeRuns } from './text-runs';
 import { isTaskIllustrations } from './task-illustration';
 import { isTaskBoardContent } from '../shared/task-content';
@@ -35,7 +36,7 @@ const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 type Check = (v: unknown) => boolean;
 
 const GRIDS: readonly GridMode[] = ['none', 'dots', 'square', 'coord'];
-const SHAPES = ['rect', 'ellipse', 'triangle', 'line', 'arrow'];
+const SHAPES = ['rect', 'ellipse', 'triangle', 'line'];
 const SOLIDS = ['cube', 'box', 'prism', 'pyramid', 'truncPyramid', 'cylinder', 'cone', 'truncCone', 'sphere'];
 const ALIGNS = ['left', 'center', 'right'];
 const VALIGNS = ['top', 'middle', 'bottom'];
@@ -86,6 +87,7 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
       font: isStr, vertical: isBool, list: v => v === 'bullet' || v === 'number',
       fill: isStr, fillOpacity: isNum, opacity: isNum, rot: isNum, radius: isNum, text: isStr, textSize: isNum,
       bold: isBool, italic: isBool, underline: isBool, strike: isBool, runs: Array.isArray, align: v => ALIGNS.includes(v as string), valign: v => VALIGNS.includes(v as string),
+      startCap: isLineCap, endCap: isLineCap, lineCurve: isLineCurve, lineDash: isLineDash, pts: Array.isArray,
     },
   },
   poly: {
@@ -164,6 +166,9 @@ function sanitizeAttempts(raw: unknown): TaskAttempt[] {
 export function sanitizeElement(rawInput: unknown): Element | null {
   if (!isObj(rawInput) || !isStr(rawInput.id) || rawInput.id === '' || !isStr(rawInput.type)) return null;
   let raw: Rec = isLegacyStikyNote(rawInput.type) ? { ...rawInput, type: 'stikyNote' } : rawInput;
+  if (raw.type === 'shape' && raw.shape === 'arrow') {
+    raw = { ...raw, shape: 'line', ...(raw.endCap === undefined ? { endCap: 'arrow' } : {}) };
+  }
   if (raw.type === 'task') {
     // у задания из старой или чужой версии тип экзамена и тема восстанавливаются, а не отбрасывают задание
     raw = { ...raw };
@@ -261,6 +266,25 @@ export function sanitizeElement(rawInput: unknown): Element | null {
     const pts = sanitizePts(raw.pts);
     if (!pts) return null;
     out.pts = pts;
+  }
+  if (raw.type === 'shape') {
+    if (out.shape === 'line') {
+      if (out.startCap === 'none') delete out.startCap;
+      if (out.endCap === 'none') delete out.endCap;
+      if (out.lineCurve === 'straight') delete out.lineCurve;
+      if (out.lineDash === 'solid') delete out.lineDash;
+      if ('pts' in out) {
+        const pts = sanitizeLinePts(out.pts);
+        if (pts) out.pts = pts;
+        else delete out.pts;
+      }
+    } else {
+      delete out.startCap;
+      delete out.endCap;
+      delete out.lineCurve;
+      delete out.lineDash;
+      delete out.pts;
+    }
   }
   if ((raw.type === 'text' || raw.type === 'shape' || raw.type === 'stikyNote') && 'runs' in out) {
     const runs = sanitizeRuns(out.runs, isStr(out.text) ? out.text.length : 0);
