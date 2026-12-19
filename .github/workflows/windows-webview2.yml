@@ -1,0 +1,127 @@
+name: windows-webview2
+
+# Проверка экспериментальной сборки на Tauri v2 (src-tauri/, см. src-tauri/README.md): cargo test и
+# сборка установщика на windows-latest. Запускается при изменениях Rust-кода и фронтенда для desktop,
+# на pull request и вручную. Не публикует релиз: release.yml собирает ту же сборку для выпуска.
+# Артефакт webview2-check содержит установщик, переносимый exe, журнал размера и Cargo.lock: его
+# нужно закоммитить в src-tauri/, чтобы сборка была воспроизводимой.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src-tauri/**'
+      - 'src/desktop/**'
+      - 'vite.desktop.config.ts'
+      - 'src/updates.ts'
+      - '.github/workflows/windows-webview2.yml'
+  pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'src/desktop/**'
+      - 'vite.desktop.config.ts'
+      - 'src/updates.ts'
+      - '.github/workflows/windows-webview2.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-webview2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    # contents: write нужен только для однократной фиксации Cargo.lock при push (см. ниже)
+    permissions:
+      contents: write
+    env:
+      DOSKA_API_URL: https://board.abaxboard.ru
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Кэш Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: webview2-cargo-${{ hashFiles('src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/src/**/*.rs') }}
+          restore-keys: webview2-cargo-
+      - name: Кэш Tauri CLI
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-tauri.exe
+          key: webview2-tauri-cli-v2
+      - name: Tauri CLI через Cargo
+        shell: bash
+        run: |
+          if ! command -v cargo-tauri > /dev/null 2>&1; then
+            cargo install tauri-cli --version "^2" --locked
+          fi
+          cargo tauri --version
+      - name: Фронтенд для desktop
+        run: npm run build:desktop
+      - name: Тесты Rust
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          set -o pipefail
+          cargo test 2>&1 | tee "$RUNNER_TEMP/cargo-test.log"
+          grep -E '^test result|^running' "$RUNNER_TEMP/cargo-test.log" | sed 's/^/::notice title=cargo test::/'
+      - name: Сборка установщика
+        working-directory: src-tauri
+        run: cargo tauri build --bundles nsis
+      - name: Файлы и размеры
+        shell: bash
+        run: |
+          mkdir -p check
+          setup=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -n 1)
+          cp "$setup" check/Abax-WebView2.Setup.check.exe
+          cp src-tauri/target/release/abax-webview2.exe check/Abax-WebView2.check.exe
+          cp src-tauri/Cargo.lock check/Cargo.lock
+          {
+            echo '### Размеры экспериментальной сборки WebView2'
+            echo
+            echo '| Файл | Байт | МБ |'
+            echo '|---|---:|---:|'
+            for f in check/Abax-WebView2.Setup.check.exe check/Abax-WebView2.check.exe; do
+              bytes=$(stat -c %s "$f")
+              echo "| $(basename "$f") | $bytes | $(awk "BEGIN{printf \"%.2f\", $bytes/1048576}") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          for f in check/Abax-WebView2.Setup.check.exe check/Abax-WebView2.check.exe; do
+            echo "::notice title=размер::$(basename "$f"): $(stat -c %s "$f") байт"
+          done
+          ls -lh check/
+      # Cargo.lock создаётся при первой сборке. Если его ещё нет в git, фиксируем его в ветке
+      # (только для push, не для pull_request и не для main). Дальнейшие запуски его не трогают.
+      - name: Зафиксировать Cargo.lock
+        if: github.event_name == 'push' && github.ref_name != 'main' && success()
+        shell: bash
+        run: |
+          if git ls-files --error-unmatch src-tauri/Cargo.lock > /dev/null 2>&1; then
+            echo "Cargo.lock уже в репозитории"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src-tauri/Cargo.lock
+          git commit -m "chore(desktop): зафиксировать Cargo.lock экспериментальной сборки"
+          git push origin "HEAD:refs/heads/${GITHUB_REF_NAME}"
+          echo "::notice title=Cargo.lock::зафиксирован в ветке ${GITHUB_REF_NAME}"
+      - name: Артефакт
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webview2-check
+          path: |
+            check/
+            src-tauri/Cargo.lock
+          if-no-files-found: warn

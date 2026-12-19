@@ -19,7 +19,7 @@ export interface DoskaApi {
   pickPdf(): Promise<string | null>;
   pickImage(): Promise<string | null>;
   /** ОС и переносная ли версия — для выбора файла обновления (в старом preload нет). */
-  appInfo?(): Promise<{ platform: string; portable: boolean }>;
+  appInfo?(): Promise<{ platform: string; portable: boolean; edition?: string }>;
   /** Иконка окна приложения (PNG data URL) — свои цвета логотипа. */
   setAppIcon?(png: string): Promise<boolean>;
 }

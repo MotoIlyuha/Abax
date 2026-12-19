@@ -1,3 +1,5 @@
+// Мост для сборки Tauri должен быть первым: storage.ts читает window.doskaAPI при загрузке модуля.
+import './desktop/tauri-bridge';
 import { isTokenShaped } from './access';
 import { initPanelGrips } from './panel-grip';
 import './style.css';

@@ -18,6 +18,7 @@ const START_DELAY_MS = 2000;
 const AFTER_DOWNLOAD: Partial<Record<UpdatePlatform, string>> = {
   'win-setup': 'Запустите скачанный установщик - он обновит Abax. Проекты и настройки сохранятся.',
   'win-portable': 'Запускайте теперь скачанный файл вместо этого. Проекты и настройки сохранятся.',
+  webview2: 'Запустите скачанный установщик Abax WebView2. Он обновит только экспериментальную версию: Electron-версия Abax останется прежней.',
   android: 'Откройте скачанный файл, чтобы установить обновление. Проекты и настройки сохранятся.',
 };
 
@@ -30,6 +31,7 @@ export function detectPlatform(): Promise<UpdatePlatform> {
     if (!doskaApi) return 'web';
     try {
       const info = await doskaApi.appInfo?.();
+      if (info?.edition === 'webview2') return 'webview2';
       if (info) return info.platform === 'win32' ? (info.portable ? 'win-portable' : 'win-setup') : 'desktop';
     } catch { /* старый preload — по userAgent */ }
     return /Windows/i.test(navigator.userAgent) ? 'win-setup' : 'desktop';
