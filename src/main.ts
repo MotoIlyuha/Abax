@@ -64,6 +64,12 @@ function placeBoardReturn(back: HTMLElement): void {
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(position).observe(projectGroup);
 }
 
+function takeDeviceLink(): string | undefined {
+  const key = /^#device=([a-zA-Z0-9_-]{32})$/.exec(location.hash)?.[1];
+  if (key) history.replaceState(history.state, '', location.pathname + location.search);
+  return key;
+}
+
 async function boot(): Promise<void> {
   if (launchesTutor()) { await (await import('./tutor-app')).bootTutor(); return; }
   initTooltips();
@@ -90,8 +96,7 @@ async function boot(): Promise<void> {
 
   // guest-режим: ссылка совместной работы — в локальной сети (?room=CODE, клиент раздаёт компьютер
   // автора) или через интернет (#relay=…&r=…, клиент на GitHub Pages, сообщения через ретранслятор)
-  const pairing = /^#device=([a-zA-Z0-9_-]{32})$/.exec(location.hash)?.[1];
-  if (pairing) history.replaceState(history.state, '', location.pathname + location.search);
+  const pairing = takeDeviceLink();
   const q = new URLSearchParams(location.search);
   const roomCode = q.get('room');
   const invite = roomCode ? null : parseCloudInvite(location.hash);
@@ -256,6 +261,8 @@ async function boot(): Promise<void> {
   } else {
     // со своей доски на ссылку просмотра или приглашение — перезагрузка: у них другой запуск
     const onNavigate = () => {
+      const key = takeDeviceLink();
+      if (key) { confirmDevice(key); return; }
       if (parseBoardUrl(location.href).mode !== 'none') location.reload();
     };
     window.addEventListener('popstate', onNavigate);

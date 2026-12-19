@@ -48,12 +48,18 @@ test('Вход по QR-коду, отказ на телефоне, ручной 
     await expect(phone.locator('.device-check')).toHaveText(await page.locator('.device-check').innerText());
     await phone.getByText('Отклонить', { exact: true }).click();
     await expect(page.locator('.device-dialog')).toContainText('Вход отклонён');
+    const retry = page.waitForResponse((r) => r.url().endsWith('/qr/start'));
     await page.getByText('Получить новый код').click();
+    const next = await (await retry).json();
     await page.locator('.device-dialog summary').click();
     const number = await page.locator('.device-number').innerText();
     await phone.locator('.device-dialog').getByText('Готово').click();
     await phone.keyboard.press('Control+Comma');
     await phone.locator('.sd-nav-item', { hasText: 'Устройства' }).click();
+    // Повторное сканирование в открытой вкладке меняет только фрагмент адреса.
+    await phone.goto(base + '/#device=' + next.key);
+    await expect(phone.locator('.device-check')).toHaveText(await page.locator('.device-check').innerText());
+    await phone.locator('.device-dialog > button').click();
     await phone.getByText('Подключить устройство', { exact: true }).click();
     await phone.getByLabel('Код подключения').fill(number);
     await phone.locator('.device-connect button').click();
