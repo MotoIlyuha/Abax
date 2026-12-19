@@ -82,6 +82,24 @@ it('отзыв сеанса закрывает его сокет и запрещ
   await until(() => here.last('init'));
 });
 
+it('объединение сохраняет личную комнату, но не закрывает доску с гостем', async () => {
+  const { app, owner } = await setup();
+  const host = join(app, 'a', { session: owner.token });
+  await until(() => host.last('init'));
+  expect(app.app.inRoom(owner.id)).toBe(false);
+  const guest = join(app, 'a', { invite: 'inv-edit', name: 'Маша' });
+  await until(() => guest.last('init'));
+  expect(app.app.inRoom(owner.id)).toBe(true);
+  expect(() => app.app.prepareMerge([owner.id])).toThrow('merge-room');
+  guest.ws.close();
+  await until(() => !app.app.inRoom(owner.id));
+  const finish = app.app.prepareMerge([owner.id]);
+  expect(app.rooms.connections('a')).toBe(1);
+  finish();
+  await host.closed;
+  expect(app.rooms.connections('a')).toBe(0);
+});
+
 describe('комната без автора (pro)', () => {
   it('гость заходит по приглашению при отсутствующем авторе: проект без ответов, права из приглашения', async () => {
     const { app } = await setup();

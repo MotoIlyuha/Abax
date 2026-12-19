@@ -1,3 +1,4 @@
+import { qrButton } from './devices';
 import { ApiError, getApi, saveSession, type MeResponse } from './api-client';
 import { account, acceptAccountProfile, setAccount } from './profile-sync';
 import {
@@ -260,9 +261,21 @@ async function openMerge(resume: AuthResume, error?: string | null) {
       b.prepend(icon);
       providers.append(b);
     }
-    if (!providers.childElementCount)
+    if (stage === 0 && !providers.childElementCount)
       providers.append(node('p', 'Нет доступных способов. Проверьте подключение или откройте Abax в браузере.'));
     body.append(providers, form);
+    if (stage === 1 && key)
+      body.append(
+        qrButton(
+          () =>
+            void run(async () => {
+              stage = 2;
+              await screen();
+            }),
+          false,
+          key,
+        ),
+      );
   }
   await run(async () => {
     if (!key) key = (await api.request<{ key: string }>('POST', '/api/auth/merge/start', {})).key;

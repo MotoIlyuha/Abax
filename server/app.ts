@@ -203,6 +203,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   const app: AppContext = {
     disconnectSession: id => rooms.disconnectSession(id),
     inRoom: id => rooms.inRoom(id),
+    prepareMerge: ids => rooms.prepareMerge(ids),
     liveProject: id => rooms.projectOf(id),
     db,
     opts: resolveOptions(options),

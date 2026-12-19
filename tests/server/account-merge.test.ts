@@ -101,3 +101,34 @@ it('ошибка переноса откатывает даже ранее пе�
   expect(app.db.prepare('SELECT owner_id FROM projects').get()).toEqual({ owner_id: a.id });
   expect(app.db.prepare('SELECT count(*) n FROM users').get()).toEqual({ n: 2 });
 });
+it('QR объединения требует проверки первого аккаунта и отдельного согласия второго', async () => {
+  const { post, mail, b, key, action } = await pair();
+  const start = () => post('qr/start', { merge: key });
+  expect((await start()).status).toBe(409);
+  await mail();
+  const t = (await start()).body;
+  expect((await post('qr/inspect', t)).body.error).toBe('merge-same');
+  expect((await post('qr/approve-merge', t, b.token)).status).toBe(403);
+  expect((await post('qr/inspect', { key: t.number }, b.token)).body.mergeName).toBe('Анна');
+  expect((await post('qr/approve', t, b.token)).status).toBe(400);
+  expect((await post('qr/approve-merge', t, b.token)).status).toBe(200);
+  expect((await post('qr/poll', t)).body).toEqual({ verified: true });
+  expect((await post('qr/poll', t)).status).toBe(410);
+  expect((await action('preview')).body.profiles).toHaveLength(2);
+  await post('logout', {}, b.token);
+  expect((await action('confirm')).status).toBe(409);
+});
+it('отказ и истечение QR оставляют оба профиля раздельными', async () => {
+  const { post, mail, b, key, action, app } = await pair();
+  await mail();
+  const start = async () => (await post('qr/start', { merge: key })).body;
+  const t = await start();
+  await post('qr/inspect', t, b.token);
+  await post('qr/reject', t, b.token);
+  expect((await post('qr/poll', t)).body.denied).toBe(true);
+  const next = await start();
+  app.clock.t += 120001;
+  expect((await post('qr/inspect', next, b.token)).status).toBe(410);
+  expect((await action('preview')).status).toBe(409);
+  expect(app.db.prepare('SELECT count(*) n FROM users').get()).toEqual({ n: 2 });
+});

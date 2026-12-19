@@ -13,6 +13,7 @@ interface Attempt {
   other?: string;
   second?: string;
   preview?: string;
+  approver?: string;
 }
 const attempts = new WeakMap<AppContext, Map<string, Attempt>>();
 function records(app: AppContext) {
@@ -54,10 +55,30 @@ export function prove(ctx: Ctx, mode: string, user: UserRow | null) {
   }
   return { json: { verified: true } };
 }
+export function mergeRequester(ctx: Ctx, key: string) {
+  const a = attempt(ctx, key);
+  if (!a.first || a.second || fingerprint(requireUser(ctx)) !== a.first) throw new HttpError(409, 'merge-expired');
+  return { id: a.owner, name: requireUser(ctx).display_name };
+}
+
+export function proveByDevice(ctx: Ctx, key: string, user: UserRow, sessionId: string) {
+  mergeRequester(ctx, key);
+  const result = prove(ctx, mergeMode(ctx, key), user);
+  attempt(ctx, key).approver = sessionId;
+  return result;
+}
+
 function inspect(app: AppContext, a: Attempt) {
   const x = getUser(app.db, a.owner),
     y = a.other && getUser(app.db, a.other);
   if (!x || !y || fingerprint(x) !== a.first || fingerprint(y) !== a.second) throw new HttpError(409, 'merge-expired');
+  if (
+    a.approver &&
+    !app.db
+      .prepare('SELECT 1 FROM device_sessions WHERE id=? AND user_id=? AND revoked=0 AND expires>?')
+      .get(a.approver, y.id, app.now())
+  )
+    throw new HttpError(409, 'merge-expired');
   const db = app.db;
   const ids = [x.id, y.id];
   const has = (sql: string) => !!db.prepare(sql).get(...ids);
@@ -118,10 +139,10 @@ function combine(app: AppContext, data: ReturnType<typeof inspect>, choice: numb
   const result = createUser(db, now);
   const target = result.id;
   const projects = db
-    .prepare('SELECT id FROM projects WHERE owner_id IN (?,?) OR instr(data_json,?) OR instr(data_json,?)')
-    .all(...ids, ...ids.map((id) => 'u:' + id)) as { id: string }[];
+    .prepare('SELECT id,owner_id FROM projects WHERE owner_id IN (?,?) OR instr(data_json,?) OR instr(data_json,?)')
+    .all(...ids, ...ids.map((id) => 'u:' + id)) as { id: string; owner_id: string }[];
   for (const row of projects) {
-    if (app.liveProject(row.id)) throw new HttpError(409, 'merge-room');
+    if (!ids.includes(row.owner_id) && app.liveProject(row.id)) throw new HttpError(409, 'merge-room');
     const stored = db.prepare('SELECT data_json FROM projects WHERE id=?').get(row.id) as { data_json: string };
     const project = JSON.parse(stored.data_json);
     let changed = false;
@@ -203,6 +224,8 @@ export function registerMerge(router: Router) {
     const body = (await ctx.body()) as { key: string; choice: number };
     if (body?.choice !== 0 && body?.choice !== 1) throw new HttpError(400, 'bad-request');
     const a = attempt(ctx, body.key);
+    if (!a.preview || !a.other) throw new HttpError(409, 'merge-changed');
+    const finishRooms = ctx.app.prepareMerge([a.owner, a.other]);
     const user = ctx.app.db
       .transaction(() => {
         const data = inspect(ctx.app, a);
@@ -210,6 +233,7 @@ export function registerMerge(router: Router) {
         return combine(ctx.app, data, body.choice);
       })
       .immediate();
+    finishRooms();
     records(ctx.app).delete(body.key);
     return sessionReply(ctx, user, 'Объединение аккаунтов');
   });

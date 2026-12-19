@@ -1,4 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
+import { mergeRequester, proveByDevice } from './account-merge';
 import { deviceName, requireUser, revokeSession, sessionId, sessionReply, sessionTokenOf, sessionUser } from './auth';
 import { HttpError, type Ctx, type Router } from './router';
 import { getUser, isAnonymousUser, mergeUsers } from './users';
@@ -13,6 +14,8 @@ interface Pairing {
   expires: number;
   approved?: { user: string; session: string };
   denied?: boolean;
+  merge?: { key: string; id: string; name: string };
+  inspected?: string;
 }
 
 function current(ctx: Ctx) {
@@ -75,9 +78,11 @@ export function registerDevices(router: Router) {
   function sweep(now: number) {
     for (const [key, p] of pending) if (p.expires <= now) pending.delete(key);
   }
-  router.post('/api/auth/qr/start', (ctx) => {
+  router.post('/api/auth/qr/start', async (ctx) => {
     jsonOnly(ctx);
-    if (!isAnonymousUser(requireUser(ctx))) throw new HttpError(409, 'already-signed-in');
+    const body = (await ctx.body()) as { merge?: unknown };
+    const merge = typeof body?.merge === 'string' ? { key: body.merge, ...mergeRequester(ctx, body.merge) } : undefined;
+    if (!merge && !isAnonymousUser(requireUser(ctx))) throw new HttpError(409, 'already-signed-in');
     const requester = current(ctx);
     const now = ctx.app.now();
     sweep(now);
@@ -91,7 +96,16 @@ export function registerDevices(router: Router) {
     const key = randomBytes(24).toString('base64url'),
       proof = randomBytes(32).toString('base64url'),
       check = String(randomInt(1000, 10000));
-    pending.set(key, { key, proof, number, check, device: deviceName(ctx.req), requester, expires: now + 120000 });
+    pending.set(key, {
+      merge,
+      key,
+      proof,
+      number,
+      check,
+      device: deviceName(ctx.req),
+      requester,
+      expires: now + 120000,
+    });
     return { json: { key, proof, number, check, ttl: 120 }, headers: { 'Cache-Control': 'no-store' } };
   });
   router.post(
@@ -129,12 +143,13 @@ export function registerDevices(router: Router) {
           guest = requireUser(ctx);
         if (
           !target ||
-          !isAnonymousUser(guest) ||
+          (!p.merge && !isAnonymousUser(guest)) ||
           !ctx.app.db
             .prepare('SELECT 1 FROM device_sessions WHERE id=? AND user_id=? AND revoked=0 AND expires>?')
             .get(session, user, now)
         )
           throw new HttpError(410, 'expired');
+        if (p.merge) return proveByDevice(ctx, p.merge.key, target, session);
         // Обычный вход переносит только гостевые доски этого браузера.
         return ctx.app.db
           .transaction(() => {
@@ -146,9 +161,18 @@ export function registerDevices(router: Router) {
       }
       const user = owner(ctx);
       if (p.denied || p.approved) throw new HttpError(410, 'expired');
-      if (action === 'inspect') return { json: { key: p.key, device: p.device, check: p.check } };
+      if (p.merge && p.merge.id === user.id) throw new HttpError(409, 'merge-same');
+      if (action === 'inspect') {
+        if (p.merge) p.inspected = id;
+        return { json: { key: p.key, device: p.device, check: p.check, mergeName: p.merge?.name } };
+      }
+      if (p.merge && p.inspected !== id) throw new HttpError(403, 'bad-proof');
+      if (action === 'approve-merge' && p.merge && body.check === p.check) {
+        p.approved = { user: user.id, session: id };
+        return { json: { ok: true } };
+      }
       if (action === 'reject') p.denied = true;
-      else if (action === 'approve' && body.check === p.check) p.approved = { user: user.id, session: id };
+      else if (action === 'approve' && !p.merge && body.check === p.check) p.approved = { user: user.id, session: id };
       else throw new HttpError(400, 'bad-code');
       return { json: { ok: true } };
     },

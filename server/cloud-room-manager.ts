@@ -7,6 +7,7 @@ import { sanitizePermissionsForPlan } from '../src/limits';
 import { createRoomHub, normalizeName, type AttachAccess, type ChangeKind, type RoomHub, type RoomSocket } from '../src/room-host';
 import type { PlanTier, Project } from '../src/types';
 import { ingestElement, ingestProjectImages } from './assets';
+import { HttpError } from './router';
 import { sessionId, sessionUser } from './auth';
 import type { AppContext } from './context';
 import { findActiveInvite, setMemberPageRights, touchInvite, withMemberRights, type InviteRights } from './invites';
@@ -78,6 +79,7 @@ export interface CloudRooms {
   /** Сколько комнат сейчас в памяти. */
   disconnectSession(id: string): void;
   inRoom(userId: string): boolean;
+  prepareMerge(ids:string[]): () => void;
   count(): number;
   /** Проект в памяти комнаты (с настоящими ответами) — для проверок; null — комнаты нет. */
   projectOf(id: string): Project | null;
@@ -324,7 +326,15 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
         if (c.session === id) c.sock.close(CLOSE_BAD_CODE, 'session revoked');
       }
     },
-    inRoom: id => [...rooms.values()].some(room => [...room.conns].some(conn => conn.userId === id)),
+    // Один автор автоматически подключён даже к личной доске.
+    inRoom: id => [...rooms.values()].some(room => [...room.conns].some(conn => conn.userId === id && (!conn.isHost || room.conns.size > 1))),
+    prepareMerge: ids => {
+      const owned = [...rooms.values()].filter(room => ids.includes(getProjectRow(app, room.id)?.owner_id ?? ''));
+      if (owned.some(room => room.conns.size > 1 || [...room.conns].some(c => !c.isHost))) throw new HttpError(409, 'merge-room');
+      for (const room of owned) persist(room);
+      // Между сохранением и завершением транзакции нет асинхронных операций.
+      return () => { for (const room of owned) unload(room); };
+    },
     count: () => rooms.size,
     projectOf: id => rooms.get(id)?.hub.room.project ?? null,
     connections: id => rooms.get(id)?.conns.size ?? 0,

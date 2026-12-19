@@ -32,6 +32,8 @@ function modal(title: string) {
 }
 function errorText(e: unknown) {
   if (e instanceof ApiError) {
+    if (e.code === 'merge-same') return 'Это тот же аккаунт. Откройте код на устройстве с другим профилем.';
+    if (e.code === 'merge-expired') return 'Проверка устарела. Начните объединение заново.';
     if (e.status === 410) return 'Код устарел или уже использован. Получите новый код на другом устройстве.';
     if (e.status === 429) return 'Слишком много попыток. Попробуйте позже.';
     if (e.status === 409) return 'На этом устройстве уже выполнен вход.';
@@ -40,13 +42,13 @@ function errorText(e: unknown) {
   return 'Нет связи с сервером. Проверьте подключение и повторите попытку.';
 }
 type Ticket = { key: string; proof: string; number: string; check: string; ttl: number };
-export function qrButton(done: () => void, compact = false) {
+export function qrButton(done: () => void, compact = false, merge?: string) {
   const b = btn(
-    compact ? 'QR-код' : 'Войти по QR-коду',
+    merge ? 'Объединить по QR-коду' : compact ? 'QR-код' : 'Войти по QR-коду',
     () => {
       const api = getApi();
       if (!api) return;
-      const { d, body } = modal('Вход по QR-коду');
+      const { d, body } = modal(merge ? 'Объединение по QR-коду' : 'Вход по QR-коду');
       const cancel = btn('Отмена', () => d.close());
       d.append(cancel);
       let ticket: Ticket | undefined,
@@ -65,7 +67,7 @@ export function qrButton(done: () => void, compact = false) {
       async function start() {
         body.replaceChildren(el('p', 'Создаём код…'));
         try {
-          const t = await api!.request<Ticket>('POST', '/api/auth/qr/start', {});
+          const t = await api!.request<Ticket>('POST', '/api/auth/qr/start', { merge });
           ticket = t;
           if (!d.open) {
             stop();
@@ -77,7 +79,16 @@ export function qrButton(done: () => void, compact = false) {
           const clock = el('small');
           const until = Date.now() + t.ttl * 1000;
           body.replaceChildren();
-          if (qr) body.append(el('p', 'Откройте камеру телефона, на котором вы вошли в Abax, и отсканируйте код.'), qr);
+          if (merge)
+            body.append(
+              el(
+                'p',
+                'Отсканируйте код на устройстве, где открыт второй аккаунт Abax. Затем выберите профиль на этом экране.',
+              ),
+            );
+          else if (qr)
+            body.append(el('p', 'Откройте камеру телефона, на котором вы вошли в Abax, и отсканируйте код.'));
+          if (qr) body.append(qr);
           body.append(el('strong', 'Код сверки · ' + t.check, 'device-check'), clock);
           const manual = el('details');
           manual.open = !qr;
@@ -91,19 +102,25 @@ export function qrButton(done: () => void, compact = false) {
             if (!d.open || ticket !== t) return;
             const left = Math.ceil((until - Date.now()) / 1000);
             if (left <= 0) {
-              retry('Время входа истекло.');
+              retry('Срок действия кода истёк.');
               return;
             }
             clock.textContent = 'Действует ещё ' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
             try {
-              const r = await api!.request<{ denied?: boolean; token?: string } & MeResponse>(
+              const r = await api!.request<{ verified?: boolean; denied?: boolean; token?: string } & MeResponse>(
                 'POST',
                 '/api/auth/qr/poll',
                 { key: t.key, proof: t.proof },
               );
               if (!d.open || ticket !== t) return;
               if (r.denied) {
-                retry('Вход отклонён на другом устройстве.');
+                retry(merge ? 'Объединение отклонено. Оба аккаунта сохранены.' : 'Вход отклонён на другом устройстве.');
+                return;
+              }
+              if (merge && r.verified) {
+                ticket = undefined;
+                d.close();
+                done();
                 return;
               }
               if (r.token) {
@@ -156,21 +173,43 @@ export function confirmDevice(key: string, refresh?: () => void) {
     close.textContent = 'Закрыть';
   }
   void api
-    .request<{ key: string; device: string; check: string }>('POST', '/api/auth/qr/inspect', { key })
+    .request<{ key: string; device: string; check: string; mergeName?: string }>('POST', '/api/auth/qr/inspect', {
+      key,
+    })
     .then((info) => {
       if (!d.open) return;
+      const merge = info.mergeName !== undefined;
+      if (merge) {
+        d.querySelector('h2')!.textContent = 'Объединение аккаунтов';
+        d.setAttribute('aria-label', 'Объединение аккаунтов');
+      }
       const submit = async (allow: boolean) => {
         accept.disabled = reject.disabled = close.disabled = true;
         try {
-          await api.request('POST', '/api/auth/qr/' + (allow ? 'approve' : 'reject'), {
+          await api.request('POST', '/api/auth/qr/' + (allow ? (merge ? 'approve-merge' : 'approve') : 'reject'), {
             key: info.key,
             check: info.check,
           });
           body.replaceChildren(
-            el('strong', allow ? 'Вход разрешён' : 'Вход отклонён'),
+            el(
+              'strong',
+              merge
+                ? allow
+                  ? 'Объединение разрешено'
+                  : 'Объединение отклонено'
+                : allow
+                  ? 'Вход разрешён'
+                  : 'Вход отклонён',
+            ),
             el(
               'p',
-              allow ? 'Дождитесь открытия профиля на другом устройстве.' : 'Устройство не получило доступ к аккаунту.',
+              merge
+                ? allow
+                  ? 'Завершите выбор профиля на другом устройстве. После объединения здесь потребуется войти заново.'
+                  : 'Оба аккаунта сохранены.'
+                : allow
+                  ? 'Дождитесь открытия профиля на другом устройстве.'
+                  : 'Устройство не получило доступ к аккаунту.',
             ),
           );
           close.disabled = false;
@@ -180,16 +219,25 @@ export function confirmDevice(key: string, refresh?: () => void) {
           failure(e);
         }
       };
-      const accept = btn('Подтвердить вход', () => void submit(true), 'ob-primary');
+      const accept = btn(merge ? 'Разрешить объединение' : 'Подтвердить вход', () => void submit(true), 'ob-primary');
       const reject = btn('Отклонить', () => void submit(false), 'device-danger');
       close.textContent = 'Отмена';
       body.replaceChildren(
         el('strong', info.device),
-        el('p', 'Открыть доступ к аккаунту «' + account()?.user.displayName + '» и его проектам?'),
+        el(
+          'p',
+          merge
+            ? 'Разрешить объединить ваш аккаунт «' +
+                account()?.user.displayName +
+                '» с «' +
+                info.mergeName +
+                '»? На другом устройстве увидят ваш профиль и смогут завершить объединение. Все способы входа получат доступ ко всем проектам. Отменить объединение нельзя.'
+            : 'Открыть доступ к аккаунту «' + account()?.user.displayName + '» и его проектам?',
+        ),
         el('strong', 'Код сверки · ' + info.check, 'device-check'),
         el(
           'p',
-          'Сверьте цифры на обоих экранах. Если вы не начинали вход или получили код в сообщении, отклоните запрос.',
+          'Сверьте цифры на обоих экранах. Если вы не начинали действие или получили код в сообщении, отклоните запрос.',
         ),
         accept,
         reject,
