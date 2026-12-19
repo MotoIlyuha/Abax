@@ -28,6 +28,22 @@ describe('способы входа сервера', () => {
     expect((await call(on, 'GET', '/api/auth/providers')).body).toMatchObject({ email: true, telegram: true, google: true, dev: true, telegramBotId: '123456' });
   });
 
+  it('тестовый вход доступен только в разработке и сохраняет владельца каждого устройства', async () => {
+    const path = '/api/auth/dev/test-user';
+    const off = await makeApp();
+    expect((await call(off, 'POST', path, {}, { token: (await anon(off)).token })).status).toBe(404);
+    const app = await makeApp({ devAuth: true });
+    expect((await call(app, 'POST', path, {})).status).toBe(401);
+    const a = await anon(app);
+    const b = await anon(app);
+    const enter = (token: string) => call(app, 'POST', path, {}, { token });
+    const first = await enter(a.token);
+    expect(first.body.user).toMatchObject({ id: a.id, isAnonymous: false, displayName: 'Тестовый пользователь' });
+    expect((await enter(first.body.token)).body.user.email).toBe(first.body.user.email);
+    expect((await enter(b.token)).body.user).toMatchObject({ id: b.id, isAnonymous: false });
+    expect(a.id).not.toBe(b.id);
+  });
+
   it('returnTo: только разрешённые адреса', async () => {
     const app = await makeApp({ allowedOrigins: ['https://other.example'] });
     for (const bad of ['https://evil.example/', 'javascript:alert(1)', 'file:///x', 'https://user:pw@abax.example/', 5, 'http://localhost:5173/']) {

@@ -74,7 +74,7 @@ export interface ResolvedOptions {
  * облачная комната отключает участников или пересчитывает их права.
  */
 /** token — настоящий токен строки invites (вошедшие по именному адресу закрываются вместе с ним). */
-export interface AccessEvent { projectId: string; kind: 'deleted' | 'invite-revoked' | 'invite-updated'; token?: string }
+export interface AccessEvent { projectId: string; kind: 'deleted' | 'invite-revoked' | 'invite-updated' | 'phone-ended'; token?: string }
 
 /** Общее состояние сервера, которое получают все обработчики. */
 export interface AppContext {

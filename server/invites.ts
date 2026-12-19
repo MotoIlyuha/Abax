@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import type { PageRight } from '../src/types';
 import { isPageRight, PLAN_LIMITS } from '../src/limits';
 import { aliasCandidates, isAliasShaped, isTokenShaped, normalizeRole, participantCaps, type AccessRole, type StoredRole } from '../src/access';
@@ -9,6 +9,29 @@ import { effectivePlan, getUser } from './users';
 // Ссылки совместной работы: разбор токена или именного адреса и права приглашения (SPEC_NIGHT6 §5.4).
 // Один путь для всех мест, где гость предъявляет ссылку: /api/invites/:x, /j/:x, вход в облачную комнату,
 // просмотр, патчи и клонирование по ?invite=. Маршруты — в invite-routes.ts и email-invites.ts.
+
+// Временный доступ по QR не включает общую ссылку доски и не переживает перезапуск.
+interface PhoneInvite { projectId: string; callId: string; token: string }
+const phones = new WeakMap<AppContext, Map<string, PhoneInvite>>();
+
+export function phoneInvite(app: AppContext, projectId: string, callId: string): string {
+  let active = phones.get(app);
+  if (!active) phones.set(app, active = new Map());
+  for (const entry of active.values()) if (entry.callId === callId) return entry.token;
+  const token = randomBytes(18).toString('base64url');
+  active.set(token, { projectId, callId, token });
+  return token;
+}
+
+export function revokePhoneInvite(app: AppContext, projectId: string, callId?: string): void {
+  const active = phones.get(app);
+  if (!active) return;
+  for (const entry of active.values()) {
+    if (entry.projectId !== projectId || (callId && entry.callId !== callId)) continue;
+    active.delete(entry.token);
+    app.notifyAccessChanged({ projectId, kind: 'phone-ended', token: entry.token });
+  }
+}
 
 export interface InviteRights {
   /** Что предъявил гость: токен или именной адрес (токен ссылки при входе по адресу не раскрывается). */
@@ -79,6 +102,19 @@ export function activeAliasOf(app: AppContext, projectId: string): string | null
  */
 export function resolveInviteKey(app: AppContext, key: unknown, projectId?: string): { ok: InviteRights } | { error: InviteFailure } {
   if (typeof key !== 'string' || key === '' || key.length > 128) return { error: 'invite-not-found' };
+  const phone = app.opts.callsDevMode && !app.opts.preview && phones.get(app)?.get(key);
+  if (phone) {
+    if (projectId !== undefined && projectId !== phone.projectId) return { error: 'invite-not-found' };
+    const liveCall = app.db.prepare(`SELECT 1 FROM call_rooms c JOIN projects p ON p.id = c.project_id
+      WHERE c.id = ? AND c.project_id = ? AND c.status = 'active' AND p.is_deleted = 0 AND p.owner_id = c.host_user_id`)
+      .get(phone.callId, phone.projectId);
+    if (!liveCall) return { error: 'invite-not-found' };
+    return { ok: {
+      token: key, linkToken: key, projectId: phone.projectId,
+      // Роль edit позволяет рисовать и сохраняет запрет копирования по ссылке.
+      defaultRole: 'edit', role: 'editor', legacy: true, allowCopy: false, pageRights: {}, kind: 'link', via: 'token', enabled: true,
+    } };
+  }
   let rights: InviteRights;
   // сначала — токен (токены Ночей №3–5 и новые — 24 символа; строки другой длины — только старые и тестовые)
   const row = app.db.prepare('SELECT * FROM invites WHERE token = ?').get(key) as InviteRow | undefined;

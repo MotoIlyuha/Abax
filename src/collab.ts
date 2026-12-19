@@ -55,6 +55,8 @@ export interface CollabUser {
   rights: { default: string; pages: Record<string, string> };
   /** Персональный курсор (нет — участник со старой версией). */
   cursorId?: string;
+  /** Эфемерный идентификатор участника звонка для подсветки активной речи. */
+  callIdentity?: string;
   /** Центр экрана участника в мировых координатах и зум (SPEC_NIGHT5 §8). */
   view?: { pageId: string; vx: number; vy: number; vz: number } | null;
   /** Аватар: смайл, «photo:<версия>» (фото — collabAvatar) или null — буквы; нет поля — участник о нём не сообщал. */
@@ -1359,13 +1361,22 @@ export function foreignSelections(): { color: string; ids: string[] }[] {
 
 /** Аватар, уже отправленный в эту комнату (фото тяжёлое — повторно не шлём); undefined — ещё не отправляли. */
 let sentAvatar: string | null | undefined;
+let callIdentity: string | null = null;
+
+/** Идентификатор текущего участника звонка: добавляется только в присутствие и очищается после выхода. */
+export function setCollabCallIdentity(identity: string | null): void {
+  const next = identity === null || /^(?:u:[A-Za-z0-9_-]{1,128}|g:[a-f0-9]{16})$/.test(identity) ? identity : null;
+  if (callIdentity === next) return;
+  callIdentity = next;
+  sendProfile(false);
+}
 
 /** Свой профиль поменялся (имя, курсор или аватар) — сообщить комнате (хаб разошлёт всем); withName — и имя. */
 function sendProfile(withName = true): void {
   if (!connected) return;
   const name = withName ? profileName() : '';
   const avatar = myAvatar();
-  send({ t: 'profile', ...(name ? { name } : {}), cursorId: myCursorId(), ...(avatar !== sentAvatar ? { avatar } : {}) });
+  send({ t: 'profile', ...(name ? { name } : {}), cursorId: myCursorId(), callIdentity, ...(avatar !== sentAvatar ? { avatar } : {}) });
   sentAvatar = avatar;
 }
 onProfileChange(() => sendProfile());

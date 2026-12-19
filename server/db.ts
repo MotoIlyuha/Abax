@@ -500,10 +500,19 @@ CREATE TABLE call_raised_hands (
 CREATE INDEX idx_call_raised_hands_order ON call_raised_hands(call_id, raised_at, identity);
 `;
 
+const SCHEMA_CALL_HAND_BANS = `
+CREATE TABLE call_hand_bans (
+  call_id TEXT NOT NULL REFERENCES call_rooms(id) ON DELETE CASCADE,
+  identity TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (call_id, identity)
+);
+`;
+
 const MIGRATIONS: (string | ((db: Db) => void))[] = [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, tutorSchema,
   'ALTER TABLE tutor_lessons ADD COLUMN removed_at INTEGER', migrateTaskCatalog, migrateCatalogTaskSubjects, migrateCatalogKes,
   'ALTER TABLE users ADD COLUMN professional_tools TEXT', SCHEMA_CALLS,
-  'ALTER TABLE call_rooms ADD COLUMN media_closed_at INTEGER', SCHEMA_CALL_CONTROLS];
+  'ALTER TABLE call_rooms ADD COLUMN media_closed_at INTEGER', SCHEMA_CALL_CONTROLS, SCHEMA_CALL_HAND_BANS];
 
 /** target — до какой версии (по умолчанию — до последней; меньше — только в тестах миграций). */
 export function migrate(db: Db, target = MIGRATIONS.length): void {

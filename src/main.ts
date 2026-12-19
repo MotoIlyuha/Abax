@@ -1,3 +1,4 @@
+import { isTokenShaped } from './access';
 import { initPanelGrips } from './panel-grip';
 import './style.css';
 import { appHref, launchesTutor } from './tutor-launch';
@@ -24,7 +25,7 @@ import { completePendingAuth, type AuthOutcome } from './auth';
 import { needsOnboarding, openOnboarding } from './onboarding';
 import { refreshProfessionalPreferences } from './pro-tools-preferences';
 import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openProfileAfterAuth, replaceStarterWithCloud } from './app';
-import { STARTER_PROJECT_NAME, markStarter } from './sync-state';
+import { STARTER_PROJECT_NAME, clearStarter, markStarter } from './sync-state';
 import { roomFullInfo, showRoomFullModal } from './room-full';
 import { refreshIncomingInvites } from './incoming-invites';
 import { pushNotice } from './notify-center';
@@ -117,7 +118,8 @@ async function boot(): Promise<void> {
   }
 
   // ссылка просмотра: /p/…, ?route=project|page — без своей доски на запуске и без записи на устройство
-  const route = parseBoardUrl(location.href);
+  const phone = new URLSearchParams(location.hash.slice(1)).get('phone');
+  const route = isTokenShaped(phone) ? { mode: 'collab' as const, token: phone } : parseBoardUrl(location.href);
   let viewRoute = linkModeOf(route) ? route : null;
 
   // облако (если настроено): проекты устройства уходят на сервер, серверные появляются в списке
@@ -262,14 +264,20 @@ let afterStartup: (() => void) | null = null;
 
 /** Окно первого входа: возврат от провайдера (шаг 2 или ошибка на шаге 1), раздел «Профиль» или первое знакомство. */
 function startOnboarding(outcome: AuthOutcome | null): void {
+  // Тестовая доска нужна для приглашений и звонков ещё до первого рисунка.
+  function onTestLogin(): void {
+    if (!firstProjectStep()) return;
+    clearStarter(state.project.id);
+    startBackgroundSync();
+  }
   const resume = outcome?.resume ?? null;
   if (outcome && resume?.where === 'onboarding') {
-    openOnboarding({ step: outcome.ok ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, onDone: showAnalyticsBanner });
+    openOnboarding({ step: outcome.ok ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
   } else if (outcome && resume?.where === 'settings') {
     openProfileAfterAuth(outcome);
     showAnalyticsBanner();
   } else if (needsOnboarding()) {
-    openOnboarding({ project: firstProjectStep, onDone: showAnalyticsBanner });
+    openOnboarding({ project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
   } else showAnalyticsBanner();
 }
 

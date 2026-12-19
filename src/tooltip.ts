@@ -5,6 +5,7 @@
 // Кнопки панели инструментов (#toolbar) и переключатели подменю «Взаимодействия» в МВВ обслуживает «морфящаяся» подсказка — morph-tooltip.ts:
 // одна на всю панель, перетекает от кнопки к кнопке. Остальные элементы — обычный пузырь ниже.
 
+import { avatarTipActive, avatarTipLeave, avatarTipOver, avatarTipTarget } from './avatar-tooltip';
 import { MORPH_MENU, MORPH_MENU_ROW, MORPH_SCOPE, morphActive, morphHideTip, morphLeave, morphOver, morphPop, splitTipText } from './morph-tooltip';
 
 type Side = 'top' | 'bottom' | 'left' | 'right';
@@ -174,7 +175,16 @@ export function initTooltips(): void {
     const t = findTarget(e.target);
     // При удержании кнопки (например, выборе инструмента из группы) подсказка
     // не должна перекрывать панель. title уже снят, чтобы не всплыла нативная.
-    if (e.buttons) { hide(); morphLeave(true); return; }
+    if (e.buttons) { hide(); morphLeave(true); avatarTipLeave(true); return; }
+    // аватары участников: цветной бейдж профиля и каскад статусов с иконками (src/avatar-tooltip.ts)
+    const avatar = avatarTipTarget(e.target);
+    if (avatar) {
+      hide();
+      morphLeave();
+      avatarTipOver(avatar);
+      return;
+    }
+    avatarTipLeave();
     // панель инструментов: своя подсказка; в щели между кнопками остаётся предыдущая
     // (если «Motion анимации» выключены в настройках — обычный пузырь, как у остальных кнопок)
     // ручка откреплённой панели (.tb-grip) — обычный пузырь: подсветка кнопок легла бы поверх неё и спрятала
@@ -209,17 +219,30 @@ export function initTooltips(): void {
     if (e.pointerType === 'touch') return;
     const out = e.relatedTarget;
     if (morphActive() && !(out instanceof Element && out.closest(MORPH_SCOPE))) morphLeave();
+    if (avatarTipActive() && !avatarTipTarget(out)) avatarTipLeave();
     if (!target) return;
     const to = e.relatedTarget;
     if (to instanceof Node && target.contains(to)) return;
     hide();
   });
+  // фокус с клавиатуры по аватару: показываем ту же подсказку, если меню закрыто
+  document.addEventListener('focusin', (e) => {
+    const avatar = avatarTipTarget(e.target);
+    if (avatar && avatar.matches(':focus-visible')) {
+      hide();
+      morphLeave();
+      avatarTipOver(avatar);
+    }
+  });
+  document.addEventListener('focusout', (e) => {
+    if (avatarTipActive() && !avatarTipTarget(e.relatedTarget)) avatarTipLeave();
+  });
   // нажатие, прокрутка, клавиатура — подсказка больше не нужна
-  document.addEventListener('pointerdown', () => { hide(); morphHideTip(); hiddenAt = -Infinity; }, true);
+  document.addEventListener('pointerdown', () => { hide(); morphHideTip(); avatarTipLeave(true); hiddenAt = -Infinity; }, true);
   document.addEventListener('click', (e) => { if (!document.body.classList.contains('no-motion')) morphPop(e.target); }, true);
-  const hideAll = (): void => { hide(); morphLeave(true); };
+  const hideAll = (): void => { hide(); morphLeave(true); avatarTipLeave(true); };
   document.addEventListener('wheel', hideAll, { capture: true, passive: true });
-  document.addEventListener('keydown', () => { hide(); morphHideTip(); }, true);
+  document.addEventListener('keydown', () => { hide(); morphHideTip(); avatarTipLeave(true); }, true);
   window.addEventListener('blur', hideAll);
   window.addEventListener('resize', hideAll);
 }

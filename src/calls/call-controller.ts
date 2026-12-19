@@ -67,6 +67,10 @@ export interface CallController {
   approveWaitingParticipant(identity: string): Promise<void>;
   rejectWaitingParticipant(identity: string): Promise<void>;
   setHandRaised(raised: boolean): Promise<boolean>;
+  lowerParticipantHand(callId: string, identity: string, raisedAt: number): Promise<void>;
+  setParticipantHandBlocked(identity: string, blocked: boolean): Promise<void>;
+  muteParticipant(identity: string): Promise<void>;
+  removeParticipant(identity: string): Promise<void>;
   toggleHandRaised(): Promise<boolean>;
   refreshRoomState(): Promise<void>;
   setMicrophoneEnabled(enabled: boolean): Promise<boolean>;
@@ -109,6 +113,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
   let admissionStatus: CallAdmissionStatus = 'none';
   let waitingRequests: CallWaitingRequest[] = [];
   let raisedHands: CallRaisedHand[] = [];
+  let handBlocked = false;
+  let handBlockedIdentities: string[] = [];
   let localAudioLevel = 0;
   let audioPlaybackBlocked = false;
   let videoQualityPreset: VideoQualityPreset = 'auto';
@@ -178,6 +184,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     admissionStatus = 'none';
     waitingRequests = [];
     raisedHands = [];
+    handBlocked = false;
+    handBlockedIdentities = [];
   }
 
   function applyRoomState(res: CallRoomStateResponse): void {
@@ -186,6 +194,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     entryLocked = res.call.entryLocked;
     admissionStatus = res.admissionStatus;
     raisedHands = res.raisedHands;
+    handBlocked = Boolean(res.handBlocked);
+    handBlockedIdentities = res.handBlockedIdentities ?? [];
     waitingRequests = res.waitingRequests ?? [];
   }
 
@@ -268,6 +278,8 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       waitingRequests: waitingRequests.map((r) => ({ ...r })),
       raisedHands: raisedHands.map((h) => ({ ...h })),
       handRaised: Boolean(localIdentity && raisedHands.some((h) => h.identity === localIdentity)),
+      handBlocked,
+      handBlockedIdentities: [...handBlockedIdentities],
       micEnabled,
       cameraEnabled,
       localAudioLevel: micEnabled ? localAudioLevel : 0,
@@ -792,6 +804,18 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       audioPlaybackBlocked = !canPlay;
       emit();
     },
+    onLocalTrackMuted(kind, muted) {
+      if (disposed || !muted) return;
+      if (kind === 'audio' && !media.isMicMuted()) {
+        wantMic = false;
+        media.setMicMuted(true);
+        emit();
+      } else if (kind === 'video' && !media.isCameraMuted()) {
+        wantCam = false;
+        media.setCameraMuted(true);
+        emit();
+      }
+    },
     onError(err) {
       recordError(normalizeCallError(err));
       emit();
@@ -1035,6 +1059,7 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
     async setHandRaised(raised) {
       const id = callInfo?.id;
       if ((state !== 'connected' && state !== 'reconnecting') || !id || !api.setHandRaised) return false;
+      if (raised && handBlocked) return false;
       const res = await api.setHandRaised(id, {
         raised,
         displayName: lastJoinOpts?.displayName,
@@ -1046,6 +1071,49 @@ export function createCallController(deps: CallControllerDeps = {}): CallControl
       applyRoomState(res);
       emit();
       return Boolean(localIdentity && raisedHands.some((h) => h.identity === localIdentity));
+    },
+
+    async lowerParticipantHand(callId, identity, raisedAt) {
+      if (
+        !callInfo?.isHost ||
+        callInfo.id !== callId ||
+        role !== 'host' ||
+        !api.setHandRaised ||
+        !raisedHands.some((h) => h.identity === identity && h.raisedAt === raisedAt)
+      )
+        return;
+      const epoch = sessionEpoch;
+      const res = await api.setHandRaised(callId, { raised: false, targetIdentity: identity, raisedAt });
+      if (disposed || sessionEpoch !== epoch || callInfo?.id !== callId) return;
+      applyRoomState(res);
+      emit();
+    },
+
+    async setParticipantHandBlocked(identity, blocked) {
+      const id = callInfo?.id;
+      if (!id || !callInfo?.isHost || role !== 'host' || !api.setParticipantHandBlocked || identity === localIdentity)
+        return;
+      const epoch = sessionEpoch;
+      const res = await api.setParticipantHandBlocked(id, identity, blocked);
+      if (disposed || sessionEpoch !== epoch || callInfo?.id !== id) return;
+      applyRoomState(res);
+      emit();
+    },
+
+    async muteParticipant(identity) {
+      const id = callInfo?.id;
+      if (!id || !callInfo?.isHost || role !== 'host' || !api.muteParticipant || identity === localIdentity) return;
+      await api.muteParticipant(id, identity);
+    },
+
+    async removeParticipant(identity) {
+      const id = callInfo?.id;
+      if (!id || !callInfo?.isHost || role !== 'host' || !api.removeParticipant || identity === localIdentity) return;
+      const epoch = sessionEpoch;
+      const res = await api.removeParticipant(id, identity);
+      if (disposed || sessionEpoch !== epoch || callInfo?.id !== id) return;
+      applyRoomState(res);
+      emit();
     },
 
     toggleHandRaised() {

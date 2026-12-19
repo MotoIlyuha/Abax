@@ -12,6 +12,7 @@ export interface TransportEvents {
   onActiveSpeakersChanged?: (identities: string[]) => void;
   onConnectionQualityChanged?: (identity: string, quality: CallConnectionQuality) => void;
   onAudioPlaybackChanged?: (canPlay: boolean) => void;
+  onLocalTrackMuted?: (kind: 'audio' | 'video', muted: boolean) => void;
   onError?: (err: unknown) => void;
 }
 

@@ -11,13 +11,31 @@ afterEach(closeApps);
 const LK_KEY = 'lk-test-key';
 const LK_SECRET = 'lk-test-secret-with-at-least-32-chars';
 
+interface FakeLiveKitTrack {
+  sid: string;
+  type?: string | number;
+  source?: string | number;
+  muted?: boolean;
+}
+
+interface FakeLiveKitParticipant {
+  identity: string;
+  name?: string;
+  tracks?: FakeLiveKitTrack[];
+}
+
+interface FakeLiveKitRoom {
+  maxParticipants: number;
+  participants: FakeLiveKitParticipant[];
+}
+
 function fakeLiveKitFetch(
   state: {
-    rooms?: Map<string, { maxParticipants: number; participants: Array<{ identity: string; name?: string }> }>;
+    rooms?: Map<string, FakeLiveKitRoom>;
     failTwirp?: boolean;
   } = {},
 ) {
-  const rooms = state.rooms ?? new Map();
+  const rooms: Map<string, FakeLiveKitRoom> = state.rooms ?? new Map();
   const requests: Array<{ method: string; auth: string; body: Record<string, unknown> }> = [];
   const fn: typeof fetch = async (input, init) => {
     const url = String(input);
@@ -41,6 +59,20 @@ function fakeLiveKitFetch(
     if (method === 'DeleteRoom') {
       rooms.delete(String(body.room));
       return new Response(JSON.stringify({}), { status: 200 });
+    }
+    if (method === 'RemoveParticipant') {
+      const room = rooms.get(String(body.room));
+      if (!room) return new Response(JSON.stringify({ code: 'not_found', msg: 'room not found' }), { status: 404 });
+      room.participants = room.participants.filter((p) => p.identity !== String(body.identity));
+      return new Response(JSON.stringify({}), { status: 200 });
+    }
+    if (method === 'MutePublishedTrack') {
+      const room = rooms.get(String(body.room));
+      const part = room?.participants.find((p) => p.identity === String(body.identity));
+      const track = part?.tracks?.find((t) => t.sid === String(body.track_sid));
+      if (!track) return new Response(JSON.stringify({ code: 'not_found', msg: 'track not found' }), { status: 404 });
+      track.muted = Boolean(body.muted);
+      return new Response(JSON.stringify({ track }), { status: 200 });
     }
     return new Response(JSON.stringify({}), { status: 200 });
   };
@@ -294,6 +326,41 @@ describe('Серверная инфраструктура звонков и бе
     expect((await call(app, 'POST', '/api/calls', {}, { token: host.token })).status).toBe(403);
   });
 
+  it('QR звонка открывает только текущую доску редактору без копирования и прекращает действие после завершения', async () => {
+    const app = await makeApp({
+      callsEnabled: true,
+      callsDevMode: true,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: fakeLiveKitFetch().fetch,
+    });
+    const owner = await anon(app);
+    const other = await anon(app);
+    const projectId = 'phone-board';
+    await putProject(app, owner.token, proj(projectId));
+    const host = { token: owner.token };
+    const created = await call(app, 'POST', '/api/calls', { projectId }, host);
+    const callId = created.body.call.id;
+    const path = '/api/projects/' + projectId + '/call';
+    expect((await call(app, 'POST', path + '/phone', { callId }, { token: other.token })).status).toBe(403);
+    expect((await call(app, 'POST', path + '/phone', { callId: 'old' }, host)).status).toBe(403);
+    const { token } = (await call(app, 'POST', path + '/phone', { callId }, host)).body;
+    expect(token).toMatch(/^[a-zA-Z0-9_-]{24}$/);
+    const link = '/api/invites/' + token;
+    expect((await call(app, 'GET', link)).body).toMatchObject({
+      projectId,
+      accessRole: 'editor',
+      allowCopy: false,
+      isOwner: false,
+    });
+    expect((await call(app, 'GET', '/api/invites?projectId=' + projectId, undefined, host)).body.invite).toBeNull();
+    expect((await call(app, 'POST', path + '/status', { invite: token })).body.call.id).toBe(callId);
+    expect((await call(app, 'POST', '/api/calls/' + callId + '/end', {}, host)).status).toBe(200);
+    expect((await call(app, 'GET', link)).status).toBe(404);
+    expect((await call(app, 'POST', path + '/status', { invite: token })).status).toBe(403);
+  });
+
   it('поддерживает проектные звонки и пускает приглашённого ученика по invite-токену доски', async () => {
     const lk = fakeLiveKitFetch();
     const app = await makeApp({
@@ -322,6 +389,17 @@ describe('Серверная инфраструктура звонков и бе
     const created = await call(app, 'POST', '/api/calls', { projectId: p.id }, { token: teacher.token });
     expect(created.status).toBe(201);
     expect(created.body.call.kind).toBe('project');
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/projects/${p.id}/call/phone`,
+          { callId: created.body.call.id },
+          { token: teacher.token },
+        )
+      ).status,
+    ).toBe(404);
 
     // Ученик НЕ в allowlist находит звонок через invite и получает токен
     const projCall = await call(app, 'GET', `/api/projects/${p.id}/call?invite=board-invite-token-24chars`, undefined, {
@@ -346,6 +424,26 @@ describe('Серверная инфраструктура звонков и бе
       initiator: expect.any(String),
       count: 0,
     });
+    const room = lk.rooms.get(created.body.call.roomName)!;
+    room.participants.push({ identity: 'u:private', name: '  Анна  ' }, { identity: 'g:private', name: '<b>Иван</b>' });
+    const preview = await call(
+      app,
+      'POST',
+      statusPath,
+      { invite: 'board-invite-token-24chars', includeParticipants: true },
+      { token: student.token },
+    );
+    expect(preview.body.call).toEqual({
+      id: created.body.call.id,
+      isHost: false,
+      initiator: expect.any(String),
+      count: 2,
+      participants: ['Анна', '<b>Иван</b>'],
+    });
+    expect((await call(app, 'POST', statusPath, { includeParticipants: true }, { token: student.token })).status).toBe(
+      403,
+    );
+    room.participants.length = 0;
     expect((await call(app, 'POST', '/api/calls', { projectId: p.id }, { token: teacher.token })).body.call.id).toBe(
       created.body.call.id,
     );
@@ -806,6 +904,20 @@ describe('Серверная инфраструктура звонков и бе
       `u:${host.id}`,
     ]);
 
+    const lowerMaria = { raised: false, targetIdentity: `u:${student1.id}`, raisedAt: mariaRaisedAt };
+    const handUrl = `/api/calls/${id}/hand`;
+    const asHost = { token: host.token };
+    expect(
+      (await call(app, 'POST', handUrl, { ...lowerMaria, joinToken: joinCode, guestResumeToken: guestResume })).status,
+    ).toBe(403);
+    expect((await call(app, 'POST', handUrl, { ...lowerMaria, raised: true }, asHost)).status).toBe(400);
+    const moderated = await call(app, 'POST', handUrl, lowerMaria, asHost);
+    expect(moderated.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([guestId, `u:${host.id}`]);
+    app.clock.t += 1000;
+    await call(app, 'POST', handUrl, { raised: true, joinToken: joinCode }, { token: student1.token });
+    const stale = await call(app, 'POST', handUrl, lowerMaria, asHost);
+    expect(stale.body.raisedHands).toHaveLength(3);
+
     // Участник опускает свою руку
     const lowered = await call(app, 'POST', `/api/calls/${id}/hand`, {
       raised: false,
@@ -813,8 +925,8 @@ describe('Серверная инфраструктура звонков и бе
       guestResumeToken: guestResume,
     });
     expect(lowered.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([
-      `u:${student1.id}`,
       `u:${host.id}`,
+      `u:${student1.id}`,
     ]);
 
     // При явном выходе участника его поднятая рука сбрасывается
@@ -843,5 +955,271 @@ describe('Серверная инфраструктура звонков и бе
       n: number;
     };
     expect(remainingHands.n).toBe(0);
+  });
+
+  it('ведущий может выключать чужой микрофон и удалять участника из звонка; обычному участнику запрещено', async () => {
+    const lk = fakeLiveKitFetch();
+    const app = await makeApp({
+      callsEnabled: true,
+      callsDevMode: true,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: lk.fetch,
+    });
+
+    const host = await anon(app);
+    const student = await anon(app);
+    const created = await call(app, 'POST', '/api/calls', { title: 'Модерация' }, { token: host.token });
+    expect(created.status).toBe(201);
+    const id = created.body.call.id;
+    const roomName = created.body.call.roomName;
+    const joinCode = created.body.call.joinCode;
+
+    // Включаем ручной допуск и одобряем ученика
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/settings`, { admissionMode: 'manual' }, { token: host.token })).status,
+    ).toBe(200);
+    const adm = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/admission/request`,
+      { joinToken: joinCode, displayName: 'Мария' },
+      { token: student.token },
+    );
+    expect(adm.status).toBe(200);
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/admission/decision`,
+          { identity: `u:${student.id}`, decision: 'approve' },
+          { token: host.token },
+        )
+      ).status,
+    ).toBe(200);
+
+    lk.rooms.get(roomName)!.participants = [
+      {
+        identity: `u:${host.id}`,
+        name: 'Анна',
+        tracks: [{ sid: 'TR_host_mic', source: 'MICROPHONE', type: 'AUDIO', muted: false }],
+      },
+      {
+        identity: `u:${student.id}`,
+        name: 'Мария',
+        tracks: [
+          { sid: 'TR_mic_1', source: 'MICROPHONE', type: 'AUDIO', muted: false },
+          { sid: 'TR_cam_1', source: 'CAMERA', type: 'VIDEO', muted: false },
+        ],
+      },
+    ];
+
+    // Поднимаем руку ученика, чтобы проверить очистку при удалении
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/hand`,
+          { raised: true, joinToken: joinCode },
+          { token: student.token },
+        )
+      ).status,
+    ).toBe(200);
+
+    // Обычный участник не может заглушить или удалить ведущего
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/mute`, { identity: `u:${host.id}` }, { token: student.token })).status,
+    ).toBe(403);
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/kick`, { identity: `u:${host.id}` }, { token: student.token })).status,
+    ).toBe(403);
+
+    // Ведущий не может модерировать сам себя и несуществующего участника
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/mute`, { identity: `u:${host.id}` }, { token: host.token })).status,
+    ).toBe(400);
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/kick`, { identity: `u:${host.id}` }, { token: host.token })).status,
+    ).toBe(400);
+    expect(
+      (await call(app, 'POST', `/api/calls/${id}/mute`, { identity: 'u:missing' }, { token: host.token })).status,
+    ).toBe(404);
+
+    // Ведущий выключает микрофон ученика: глушится только аудиодорожка микрофона, камера не трогается
+    const muted = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/mute`,
+      { identity: `u:${student.id}` },
+      { token: host.token },
+    );
+    expect(muted.status).toBe(200);
+    expect(muted.body).toEqual({ ok: true, mutedTracks: 1 });
+    const muteCalls = lk.requests.filter((r) => r.method === 'MutePublishedTrack');
+    expect(muteCalls).toHaveLength(1);
+    expect(muteCalls[0].body).toEqual({
+      room: roomName,
+      identity: `u:${student.id}`,
+      track_sid: 'TR_mic_1',
+      muted: true,
+    });
+
+    // Повторный mute уже выключенного микрофона идемпотентен (0 новых вызовов)
+    const mutedAgain = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/mute`,
+      { identity: `u:${student.id}` },
+      { token: host.token },
+    );
+    expect(mutedAgain.status).toBe(200);
+    expect(mutedAgain.body).toEqual({ ok: true, mutedTracks: 0 });
+
+    // Ведущий удаляет ученика из звонка: LiveKit RemoveParticipant + очистка поднятой руки и старого допуска
+    const kicked = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/kick`,
+      { identity: `u:${student.id}` },
+      { token: host.token },
+    );
+    expect(kicked.status).toBe(200);
+    expect(kicked.body.raisedHands).toEqual([]);
+    expect(lk.requests.some((r) => r.method === 'RemoveParticipant' && r.body.identity === `u:${student.id}`)).toBe(
+      true,
+    );
+
+    // После удаления при ручном допуске ученик не может получить токен без повторного одобрения
+    const retryToken = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/token`,
+      { joinToken: joinCode, displayName: 'Мария' },
+      { token: student.token },
+    );
+    expect(retryToken.status).toBe(403);
+    expect(retryToken.body.error).toBe('call-admission-required');
+  });
+
+  it('ведущий может запрещать и разрешать поднятие руки отдельным участникам', async () => {
+    const lk = fakeLiveKitFetch();
+    const app = await makeApp({
+      callsEnabled: true,
+      callsDevMode: true,
+      livekitUrl: 'ws://127.0.0.1:7880',
+      livekitApiKey: LK_KEY,
+      livekitApiSecret: LK_SECRET,
+      fetch: lk.fetch,
+    });
+
+    const host = await anon(app);
+    const student = await anon(app);
+    const created = await call(app, 'POST', '/api/calls', { title: 'Ограничение руки' }, { token: host.token });
+    expect(created.status).toBe(201);
+    const id = created.body.call.id;
+    const roomName = created.body.call.roomName;
+    const joinCode = created.body.call.joinCode;
+    const studentId = `u:${student.id}`;
+
+    lk.rooms.get(roomName)!.participants = [
+      { identity: `u:${host.id}`, name: 'Анна' },
+      { identity: studentId, name: 'Мария' },
+    ];
+
+    // Участник поднимает руку
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/hand`,
+          { raised: true, joinToken: joinCode },
+          { token: student.token },
+        )
+      ).status,
+    ).toBe(200);
+
+    // Обычный участник не может менять запрет, ведущий не может запретить сам себе
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/hand-block`,
+          { identity: `u:${host.id}`, blocked: true },
+          { token: student.token },
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          app,
+          'POST',
+          `/api/calls/${id}/hand-block`,
+          { identity: `u:${host.id}`, blocked: true },
+          { token: host.token },
+        )
+      ).status,
+    ).toBe(400);
+
+    // Ведущий запрещает ученику поднимать руку: текущая рука сразу опускается
+    const blocked = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand-block`,
+      { identity: studentId, blocked: true },
+      { token: host.token },
+    );
+    expect(blocked.status).toBe(200);
+    expect(blocked.body.raisedHands).toEqual([]);
+    expect(blocked.body.handBlockedIdentities).toEqual([studentId]);
+
+    // Ученик видит handBlocked: true, но не получает список остальных ограниченных; повторный запрос руки отклонён 403
+    const studentState = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/state`,
+      { joinToken: joinCode },
+      { token: student.token },
+    );
+    expect(studentState.status).toBe(200);
+    expect(studentState.body.handBlocked).toBe(true);
+    expect(studentState.body.handBlockedIdentities).toBeUndefined();
+
+    const blockedAttempt = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand`,
+      { raised: true, joinToken: joinCode },
+      { token: student.token },
+    );
+    expect(blockedAttempt.status).toBe(403);
+    expect(blockedAttempt.body.error).toBe('call-hand-blocked');
+
+    // Ведущий снимает запрет: ученик снова может поднять руку
+    const unblocked = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand-block`,
+      { identity: studentId, blocked: false },
+      { token: host.token },
+    );
+    expect(unblocked.status).toBe(200);
+    expect(unblocked.body.handBlockedIdentities).toEqual([]);
+
+    const raisedAgain = await call(
+      app,
+      'POST',
+      `/api/calls/${id}/hand`,
+      { raised: true, joinToken: joinCode },
+      { token: student.token },
+    );
+    expect(raisedAgain.status).toBe(200);
+    expect(raisedAgain.body.handBlocked).toBe(false);
+    expect(raisedAgain.body.raisedHands.map((h: { identity: string }) => h.identity)).toEqual([studentId]);
   });
 });

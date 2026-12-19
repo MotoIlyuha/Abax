@@ -27,8 +27,8 @@ import {
 import { requireUser } from './auth';
 import type { AppContext } from './context';
 import type { CallFeatureAccessRow, CallJoinRequestRow, CallRaisedHandRow, CallRoomRow, Db, UserRow } from './db';
-import { findActiveInvite } from './invites';
-import { createLiveKitService, signLiveKitToken, type LiveKitService } from './livekit';
+import { findActiveInvite, phoneInvite, revokePhoneInvite } from './invites';
+import { createLiveKitService, signLiveKitToken, type LiveKitService, type LiveKitTrackInfo } from './livekit';
 import { getActiveProject } from './projects';
 import { HttpError, type Ctx, type Router } from './router';
 import { findByTelegram, getUser } from './users';
@@ -248,7 +248,9 @@ function markEnded(app: AppContext, row: CallRoomRow): void {
   app.db
     .prepare("UPDATE call_rooms SET status = 'ended', ended_at = ?, updated_at = ? WHERE id = ? AND status != 'ended'")
     .run(now, now, row.id);
+  if (row.project_id) revokePhoneInvite(app, row.project_id, row.id);
   app.db.prepare('DELETE FROM call_raised_hands WHERE call_id = ?').run(row.id);
+  app.db.prepare('DELETE FROM call_hand_bans WHERE call_id = ?').run(row.id);
   app.db.prepare('DELETE FROM call_join_requests WHERE call_id = ?').run(row.id);
 }
 
@@ -280,6 +282,18 @@ function listWaitingRequests(db: Db, callId: string): CallWaitingRequest[] {
     )
     .all(callId) as Array<Pick<CallJoinRequestRow, 'identity' | 'display_name' | 'created_at'>>;
   return rows.map((r) => ({ identity: r.identity, displayName: r.display_name, requestedAt: r.created_at }));
+}
+
+function listHandBlockedIdentities(db: Db, callId: string): string[] {
+  const rows = db
+    .prepare('SELECT identity FROM call_hand_bans WHERE call_id = ? ORDER BY created_at ASC, identity ASC')
+    .all(callId) as Array<{ identity: string }>;
+  return rows.map((r) => r.identity);
+}
+
+function isHandBlocked(db: Db, callId: string, identity: string | null): boolean {
+  if (!identity) return false;
+  return Boolean(db.prepare('SELECT 1 FROM call_hand_bans WHERE call_id = ? AND identity = ?').get(callId, identity));
 }
 
 function getJoinRequest(db: Db, callId: string, identity: string): CallJoinRequestRow | null {
@@ -361,7 +375,13 @@ function buildRoomStateResponse(
     call: roomInfo(row, isHost),
     admissionStatus: computeAdmissionStatus(db, row, isHost, identity, alreadyInRoom),
     raisedHands: listRaisedHands(db, row.id),
-    ...(isHost ? { waitingRequests: listWaitingRequests(db, row.id) } : {}),
+    handBlocked: !isHost && isHandBlocked(db, row.id, identity),
+    ...(isHost
+      ? {
+          waitingRequests: listWaitingRequests(db, row.id),
+          handBlockedIdentities: listHandBlockedIdentities(db, row.id),
+        }
+      : {}),
   };
 }
 
@@ -426,7 +446,9 @@ export function startCallMaintenance(app: AppContext): () => Promise<void> {
         pending = null;
       });
   }
-  app.onAccessChanged(({ projectId }) => {
+  app.onAccessChanged(({ projectId, kind }) => {
+    if (kind === 'phone-ended') return;
+    revokePhoneInvite(app, projectId);
     const now = app.now();
     app.db
       .prepare(
@@ -436,6 +458,11 @@ export function startCallMaintenance(app: AppContext): () => Promise<void> {
     app.db
       .prepare(
         "DELETE FROM call_raised_hands WHERE call_id IN (SELECT id FROM call_rooms WHERE project_id = ? AND status = 'ended')",
+      )
+      .run(projectId);
+    app.db
+      .prepare(
+        "DELETE FROM call_hand_bans WHERE call_id IN (SELECT id FROM call_rooms WHERE project_id = ? AND status = 'ended')",
       )
       .run(projectId);
     app.db
@@ -584,6 +611,19 @@ export function registerCallRoutes(router: Router): void {
       .get(project.id) as CallRoomRow | undefined;
     return { row, isOwner };
   }
+  router.post('/api/projects/:id/call/phone', async (ctx) => {
+    if (!ctx.app.opts.callsDevMode || ctx.app.opts.preview) throw new HttpError(404, 'not-found');
+    const user = requireUser(ctx);
+    const body = (await ctx.body()) as { callId?: unknown } | null;
+    const { row, isOwner } = projectCall(ctx, null);
+    if (!isOwner || !row || row.host_user_id !== user.id || row.id !== body?.callId)
+      throw new HttpError(403, 'call-access-denied');
+    return {
+      json: { token: phoneInvite(ctx.app, ctx.params.id, row.id) },
+      headers: { 'Cache-Control': 'no-store' },
+    };
+  });
+
   router.get('/api/projects/:id/call', (ctx) => {
     const { row, isOwner } = projectCall(ctx, ctx.query.get('invite'));
     return {
@@ -595,7 +635,8 @@ export function registerCallRoutes(router: Router): void {
   });
   // Секрет приглашения не попадает в адрес запроса. Для ЧКУ достаточно публичных полей.
   router.post('/api/projects/:id/call/status', async (ctx) => {
-    const key = ((await ctx.body()) as { invite?: unknown } | null)?.invite;
+    const body = (await ctx.body()) as { invite?: unknown; includeParticipants?: unknown } | null;
+    const key = body?.invite;
     const { row, isOwner } = projectCall(ctx, key);
     if (!row) return { json: { call: null } };
     const participants = await livekitService(ctx.app)
@@ -610,6 +651,9 @@ export function registerCallRoutes(router: Router): void {
           isHost: isOwner && ctx.user?.id === row.host_user_id,
           initiator: getUser(ctx.app.db, row.host_user_id)?.display_name || 'Ведущий',
           count: participants?.length,
+          ...(body?.includeParticipants === true && participants
+            ? { participants: participants.map((p) => sanitizeCallDisplayName(p.name)) }
+            : {}),
         },
       },
     };
@@ -924,6 +968,12 @@ export function registerCallRoutes(router: Router): void {
     if (typeof body.raised !== 'boolean') throw new HttpError(400, 'bad-request');
     const auth = authorizeRoomAccess(app, row, ctx.user, body);
     assertRoomActive(app, row);
+    const target = body.targetIdentity;
+    if (target !== undefined) {
+      if (!auth.isHost) throw new HttpError(403, 'call-host-only');
+      if (body.raised || typeof target !== 'string' || !target || !Number.isSafeInteger(body.raisedAt))
+        throw new HttpError(400, 'bad-request');
+    }
 
     const resolved = resolveCallerIdentity(app, row, ctx.user, body, false);
     if (!resolved) throw new HttpError(403, 'call-participant-required');
@@ -931,7 +981,7 @@ export function registerCallRoutes(router: Router): void {
     const participants = await livekitService(app).listParticipants(row.room_name);
     const current = getCallRow(app.db, row.id);
     if (!current) throw new HttpError(410, 'call-ended');
-    authorizeRoomAccess(app, current, ctx.user, body);
+    const currentAuth = authorizeRoomAccess(app, current, ctx.user, body);
     assertRoomActive(app, current);
     if (!participants) {
       markEnded(app, current);
@@ -941,8 +991,18 @@ export function registerCallRoutes(router: Router): void {
     reconcileRaisedHands(app.db, current.id, participants);
 
     const activeParticipant = participants.find((p) => p.identity === resolved.identity);
-    if (body.raised) {
+    if (target !== undefined) {
+      if (!currentAuth.isHost) throw new HttpError(403, 'call-host-only');
       if (!activeParticipant) throw new HttpError(403, 'call-participant-required');
+      // Старое уведомление не должно снимать повторно поднятую руку.
+      app.db
+        .prepare('DELETE FROM call_raised_hands WHERE call_id = ? AND identity = ? AND raised_at = ?')
+        .run(current.id, target, body.raisedAt);
+    } else if (body.raised) {
+      if (!activeParticipant) throw new HttpError(403, 'call-participant-required');
+      if (!currentAuth.isHost && isHandBlocked(app.db, current.id, resolved.identity)) {
+        throw new HttpError(403, 'call-hand-blocked');
+      }
       const handName = sanitizeCallDisplayName(activeParticipant.name, resolved.displayName);
       app.db
         .prepare(
@@ -958,7 +1018,109 @@ export function registerCallRoutes(router: Router): void {
     }
 
     return {
-      json: buildRoomStateResponse(app.db, current, auth.isHost, resolved.identity, Boolean(activeParticipant)),
+      json: buildRoomStateResponse(app.db, current, currentAuth.isHost, resolved.identity, Boolean(activeParticipant)),
+    };
+  });
+
+  router.post('/api/calls/:id/hand-block', async (ctx) => {
+    const app = ctx.app;
+    const { row, user } = assertCallHost(ctx);
+    const body = parseJsonObjectBody(await ctx.body());
+    if (!isValidCallIdentity(body.identity)) throw new HttpError(400, 'bad-identity');
+    if (typeof body.blocked !== 'boolean') throw new HttpError(400, 'bad-request');
+    const hostIdentity = `u:${user.id}`;
+    if (body.identity === hostIdentity) throw new HttpError(400, 'cannot-moderate-self');
+
+    const participants = await livekitService(app).listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+
+    if (body.blocked) {
+      app.db
+        .prepare('INSERT OR IGNORE INTO call_hand_bans (call_id, identity, created_at) VALUES (?, ?, ?)')
+        .run(current.id, body.identity, app.now());
+      app.db.prepare('DELETE FROM call_raised_hands WHERE call_id = ? AND identity = ?').run(current.id, body.identity);
+    } else {
+      app.db.prepare('DELETE FROM call_hand_bans WHERE call_id = ? AND identity = ?').run(current.id, body.identity);
+    }
+    reconcileRaisedHands(app.db, current.id, participants);
+    const alreadyInRoom = participants.some((p) => p.identity === hostIdentity);
+    return {
+      json: buildRoomStateResponse(app.db, current, true, hostIdentity, alreadyInRoom),
+    };
+  });
+
+  router.post('/api/calls/:id/mute', async (ctx) => {
+    const app = ctx.app;
+    const { row, user } = assertCallHost(ctx);
+    const body = parseJsonObjectBody(await ctx.body());
+    if (!isValidCallIdentity(body.identity)) throw new HttpError(400, 'bad-identity');
+    const hostIdentity = `u:${user.id}`;
+    if (body.identity === hostIdentity) throw new HttpError(400, 'cannot-moderate-self');
+
+    const lk = livekitService(app);
+    const participants = await lk.listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+    const target = participants.find((p) => p.identity === body.identity);
+    if (!target) throw new HttpError(404, 'participant-not-found');
+
+    const isMicTrack = (t: LiveKitTrackInfo): boolean => {
+      if (!t || typeof t.sid !== 'string' || !t.sid) return false;
+      if (t.source === 'MICROPHONE' || t.source === 2) return true;
+      return t.source === undefined && (t.type === 'AUDIO' || t.type === 0);
+    };
+    const micTracks = (target.tracks ?? []).filter((t) => isMicTrack(t) && !t.muted);
+    let mutedTracks = 0;
+    for (const track of micTracks) {
+      if (await lk.mutePublishedTrack(row.room_name, target.identity, track.sid, true)) mutedTracks++;
+    }
+    return { json: { ok: true, mutedTracks } };
+  });
+
+  router.post('/api/calls/:id/kick', async (ctx) => {
+    const app = ctx.app;
+    const { row, user } = assertCallHost(ctx);
+    const body = parseJsonObjectBody(await ctx.body());
+    if (!isValidCallIdentity(body.identity)) throw new HttpError(400, 'bad-identity');
+    const hostIdentity = `u:${user.id}`;
+    if (body.identity === hostIdentity) throw new HttpError(400, 'cannot-moderate-self');
+
+    const lk = livekitService(app);
+    const participants = await lk.listParticipants(row.room_name);
+    const current = getCallRow(app.db, row.id);
+    if (!current) throw new HttpError(410, 'call-ended');
+    assertRoomActive(app, current);
+    if (!participants) {
+      markEnded(app, current);
+      app.db.prepare('UPDATE call_rooms SET media_closed_at = ? WHERE id = ?').run(app.now(), row.id);
+      throw new HttpError(410, 'call-ended');
+    }
+    const target = participants.find((p) => p.identity === body.identity);
+    if (!target) throw new HttpError(404, 'participant-not-found');
+
+    await lk.removeParticipant(row.room_name, target.identity);
+    app.db.prepare('DELETE FROM call_raised_hands WHERE call_id = ? AND identity = ?').run(current.id, target.identity);
+    app.db
+      .prepare('DELETE FROM call_join_requests WHERE call_id = ? AND identity = ?')
+      .run(current.id, target.identity);
+    const remaining = participants.filter((p) => p.identity !== target.identity);
+    reconcileRaisedHands(app.db, current.id, remaining);
+    const alreadyInRoom = remaining.some((p) => p.identity === hostIdentity);
+    return {
+      json: buildRoomStateResponse(app.db, current, true, hostIdentity, alreadyInRoom),
     };
   });
 

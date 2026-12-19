@@ -102,6 +102,14 @@ function adopt(r: { token: string } & MeResponse, api: ApiClient): MeResponse {
   return r;
 }
 
+export async function loginTestUser(api: ApiClient): Promise<MeResponse> {
+  try {
+    await api.ensureSession();
+    const r = await api.request<{ token: string } & MeResponse>('POST', '/api/auth/dev/test-user', {});
+    return adopt(r, api);
+  } catch (e) { throw new AuthError(codeOf(e)); }
+}
+
 /** Отправить код на почту. devCode — только с dev-провайдерами (подсказка в интерфейсе). */
 export async function startEmail(email: string, api: ApiClient | null = getApi()): Promise<{ devCode?: string }> {
   const a = needApi(api);

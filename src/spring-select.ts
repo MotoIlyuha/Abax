@@ -53,6 +53,8 @@ export interface SpringSelectOptions {
   align?: 'start' | 'end';
   scrollable?: boolean;
   menuClassName?: string;
+  /** Центр анимации следует за кнопкой даже у края экрана. */
+  originAtTrigger?: boolean;
 }
 
 export interface SpringSelect {
@@ -306,7 +308,8 @@ function place(it: Inst): void {
   if (it.above) { m.style.top = 'auto'; m.style.bottom = `${Math.round(window.innerHeight - r.top + GAP)}px`; }
   else { m.style.bottom = 'auto'; m.style.top = `${Math.round(r.bottom + GAP)}px`; }
   m.style.maxHeight = `${Math.max(120, it.above ? aboveSpace : below)}px`;
-  m.style.transformOrigin = it.above ? '50% 100%' : '50% 0';
+  const origin = it.opts.originAtTrigger ? `${clamp(r.left + r.width / 2 - parseFloat(m.style.left), 0, w)}px` : '50%';
+  m.style.transformOrigin = `${origin} ${it.above ? '100%' : '0'}`;
   m.dataset.side = it.above ? 'above' : 'below';
   m.style.removeProperty('visibility');
   m.style.removeProperty('height');

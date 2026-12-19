@@ -62,12 +62,20 @@ test.describe('окно демонстрации', () => {
     const item = page.locator('#main-menu [data-action="present"]');
     await page.locator('#btn-home').click();
     const [popup] = await Promise.all([page.waitForEvent('popup'), item.click()]);
+    // Новое окно забирает фокус. Дожидаемся его запуска до наведения в редакторе.
+    await expect.poll(() => popup.evaluate(() => document.querySelector('canvas')?.width ?? 0)).toBeGreaterThan(0);
+    await page.bringToFront();
     await page.locator('#btn-home').click();
     await expect(item).toHaveAttribute('aria-pressed', 'true');
     await expect(item).toHaveClass(/active/);
     await expect(item.locator('.view-check')).toBeVisible();
-    await item.hover();
-    await expect(page.locator('#tooltip')).toContainText('Выйти из режима демонстрации экрана');
+    // Анимация меню и смена фокуса могут погасить подсказку. Проверяем новый вход указателя.
+    await expect(async () => {
+      await page.bringToFront();
+      await page.mouse.move(1, 1);
+      await item.hover();
+      await expect(page.locator('#tooltip')).toContainText('Выйти из режима демонстрации экрана', { timeout: 1500 });
+    }).toPass({ timeout: 5000 });
     await item.click();
     await expect.poll(() => popup.isClosed()).toBe(true);
     await expect(item).toHaveAttribute('aria-pressed', 'false');

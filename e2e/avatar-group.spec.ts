@@ -84,6 +84,7 @@ test('группа аватаров: раскрытие, меню, скрыть 
   const menu = a.locator('#avatar-menu');
   await expect(menu).toBeVisible();
   await expect(menu.locator('[data-action="profile"]')).toBeVisible();
+  await expect(menu.locator('[data-action="raise-hand"]')).toHaveCount(0);
   await expect(menu.locator('[data-action="summon-all"]')).toBeVisible();
   await expect(menu.locator('[data-action="hide-cursors"]')).toBeVisible();
   await a.waitForTimeout(300);

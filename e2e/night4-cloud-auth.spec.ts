@@ -15,6 +15,7 @@ test.beforeAll(async () => {
   tmp = mkdtempSync(path.join(tmpdir(), 'abax-e2e-auth-'));
   srv = createAppServer({
     dbPath: ':memory:', assetsDir: path.join(tmp, 'assets'), jwtSecret: 'e2e-secret', devAuth: true,
+    callsDevMode: true, livekitUrl: 'ws://127.0.0.1:7880', livekitApiKey: 'test', livekitApiSecret: 'test',
     staticDir: path.join(__dirname, '..', 'dist'),
   });
   base = (await srv.listen(0, '127.0.0.1')).url;
@@ -47,6 +48,25 @@ const me = (page: Page) => page.evaluate(async api => {
 }, base);
 
 test.describe('вход через облако (dev-провайдеры)', () => {
+  test('вход тестового пользователя одним нажатием без кода', async ({ browser }) => {
+    const page = await device(browser);
+    try {
+      await page.getByRole('button', { name: 'Войти как тестовый пользователь' }).click();
+      await expect(page.locator('#onboarding')).toHaveCount(0);
+      await expect(page.locator('#toolbar .tool').first()).toBeVisible();
+      expect(await me(page)).toMatchObject({ isAnonymous: false, displayName: 'Тестовый пользователь' });
+      await expect.poll(() => page.evaluate(async () => {
+        const headers = { Authorization: `Bearer ${localStorage.getItem('doska.session')}` };
+        return (await (await fetch('/api/projects', { headers })).json()).projects.length;
+      })).toBe(1);
+      await page.locator('#btn-calls').click();
+      await expect(page.getByRole('button', { name: 'Начать аудиозвонок' })).toBeVisible();
+      await page.reload();
+      await expect(page.locator('#toolbar .tool').first()).toBeVisible();
+      await expect(page.locator('#onboarding')).toHaveCount(0);
+    } finally { await page.context().close(); }
+  });
+
   test('состав профессионального островка синхронизируется между двумя устройствами', async ({ browser }) => {
     const first = await device(browser);
     await first.locator('.ob-step1 [data-provider="google"]').click();

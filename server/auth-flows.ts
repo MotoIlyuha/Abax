@@ -9,7 +9,7 @@ import { jwksVerifier, type JwksVerifier } from './jwks';
 import { findByIdentity, isAuthMode, resolveIdentity, type AuthMode, type Identity } from './identity';
 import { checkAdminLogin, startAdminSession } from './admin-auth';
 import { HttpError, type Ctx, type Reply, type Router } from './router';
-import { getUser, sha256Hex } from './users';
+import { getUser, isAnonymousUser, sha256Hex } from './users';
 import { normalizeName } from '../src/room-host';
 
 // Вход по почте (код) и через провайдеров с переходом на их сайт (Google и Telegram — OpenID Connect, dev) — SPEC_NIGHT4 §7.
@@ -195,6 +195,19 @@ export function registerAuthFlowRoutes(router: Router): void {
         telegramBotId: telegramClientId(ctx.app),
       },
     };
+  });
+
+  // У каждого устройства свой тестовый участник. Клиент не выбирает аккаунт или адрес.
+  router.post('/api/auth/dev/test-user', ctx => {
+    const { app } = ctx;
+    if (!app.opts.devAuth) throw new HttpError(404, 'not-found');
+    const current = requireUser(ctx);
+    if (!isAnonymousUser(current)) return sessionReply(app, current);
+    const user = resolveIdentity(app.db, {
+      provider: 'email', subject: `test-${randomBytes(12).toString('hex')}@example.invalid`,
+      displayName: 'Тестовый пользователь',
+    }, 'link', current, app.now());
+    return sessionReply(app, user);
   });
 
   // ----- почта -----

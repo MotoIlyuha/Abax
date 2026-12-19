@@ -57,7 +57,20 @@ let seq = 0;
 /** «Не беспокоить», если localStorage недоступен. */
 let dndMemory = false;
 const subs = new Set<(ev: NoticeEvent) => void>();
-type NoticePreviewEvent = { type: 'dismiss'; id: string } | { type: 'reset' };
+let previewHolds = 0;
+
+// Несколько одновременных анимаций отпускают стопку только после последней.
+export function holdNoticePreviews(): () => void {
+  if (++previewHolds === 1) publish(previewSubs, { type: 'hold' });
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    if (--previewHolds === 0) publish(previewSubs, { type: 'resume' });
+  };
+}
+
+type NoticePreviewEvent = { type: 'hold' } | { type: 'resume' } | { type: 'dismiss'; id: string } | { type: 'reset' };
 const previewSubs = new Set<(event: NoticePreviewEvent) => void>();
 
 function publish<T>(listeners: Set<(event: T) => void>, event: T): void {
@@ -72,6 +85,7 @@ function emit(event: NoticeEvent): void { publish(subs, event); }
 /** Управление превью без изменения списка уведомлений и статуса прочтения. */
 export function onNoticePreview(fn: (event: NoticePreviewEvent) => void): () => void {
   previewSubs.add(fn);
+  if (previewHolds) fn({ type: 'hold' });
   return () => { previewSubs.delete(fn); };
 }
 

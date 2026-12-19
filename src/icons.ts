@@ -9,6 +9,14 @@ import reactionStamps from '../shared/reaction-stamps.json';
 export const svg = (paths: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
+export const MIC_OFF_ICON = svg(
+  '<path d="M9 5a3 3 0 0 1 6 0v5.5M9 9v2a3 3 0 0 0 5.1 2.1M5 10a7 7 0 0 0 11.9 4.9M12 17v4M9 21h6M3 3l18 18"/>',
+);
+
+export const HAND_UP_ICON = svg(
+  '<path d="M9 11V6a1.5 1.5 0 0 1 3 0v4M12 10V4.5a1.5 1.5 0 0 1 3 0V10M15 10V6a1.5 1.5 0 0 1 3 0v7a6 6 0 0 1-12 0v-3a1.5 1.5 0 0 1 3 0v1"/>',
+);
+
 /** Невидимые линии на иконках тел — пунктиром, как на холсте. */
 export const hid = (d: string) => `<path d="${d}" stroke-dasharray="2.2 2" stroke-width="1.4"/>`;
 

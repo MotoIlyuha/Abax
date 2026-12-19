@@ -194,6 +194,7 @@ describe('боковая панель («Выкл»)', () => {
   });
 
   it('пункты режима: «Чат и уведомления» и «Комментарии» открывают один режим; выбранный - по активному пункту', () => {
+    register('call', 'Звонок');
     let tab = 'all';
     const opened: string[] = [];
     setPanelEntries('notify', [
@@ -203,7 +204,7 @@ describe('боковая панель («Выкл»)', () => {
     openSidePanel('history');
     trigger().click();
     const menu = document.querySelector<HTMLElement>('.ss-menu')!;
-    expect([...menu.querySelectorAll('[role="option"]')].map(o => o.getAttribute('data-value'))).toEqual(['notify', 'comments', 'history', 'help']);
+    expect([...menu.querySelectorAll('[role="option"]')].map(o => o.getAttribute('data-value'))).toEqual(['notify', 'comments', 'call', 'history', 'help']);
     expect(menu.querySelector('[data-value="comments"] .ss-opt-badge')!.textContent).toBe('5');
     menu.querySelector<HTMLElement>('[data-value="comments"]')!.click();
     expect(opened).toEqual(['comments']);

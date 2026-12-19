@@ -113,6 +113,8 @@
   --avatar-spread: 420 26; /* группа аватаров раскрывается и сворачивается: небольшой перелёт (src/avatar-group.ts) */
   --avatar-pop: 520 20; /* новый аватар в группе выпрыгивает */
   --avatar-gone: 900 60; /* ушедший аватар сжимается, без перелёта */
+  --avatar-tip-emerge: 340 29; /* цветной бейдж аватара выходит из точки под аватаром (src/avatar-tooltip.ts) */
+  --avatar-tip-glide: 340 31; /* переезд бейджа между соседними аватарами */
   --input-caret: 700 32; /* поле почты: курсор, тянется от скорости */
   --input-morph: 300 20; /* поле почты ↔ пилюля «Код отправлен» */
   --toast-bg: #141917; /* тост */
@@ -2732,7 +2734,7 @@ body.no-motion .drawer:not(.drawer-left, .drawer-right), body.no-ui-anim .drawer
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
 }
 .remote-cursor.glow .rc-arrow { filter: drop-shadow(0 0 4px currentColor); }
-.remote-cursor.away .rc-arrow { opacity: 0.5; filter: none; }
+.remote-cursor.away { display: none; }
 .remote-cursor span {
   position: absolute;
   left: 14px;
@@ -2862,6 +2864,150 @@ body:not(.no-motion) #share-panel-settings .share-setting.share-toggle:hover:not
 #avatar-menu .mt-hl { border-radius: 7px; background: var(--accent-soft); }
 #avatar-menu .avatar-menu-page > :is(.avatar-menu-item, .avatar-menu-switch) { position: relative; z-index: 1; }
 body:not(.no-motion) #avatar-menu .avatar-menu-page > :is(.avatar-menu-item, .avatar-menu-switch):hover:not(.danger):not(.armed):not(:disabled) { background: transparent; }
+
+/* ----- Подсказка аватара: цветной бейдж профиля и каскад статусов с иконками (src/avatar-tooltip.ts) ----- */
+#avatar-tip {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  pointer-events: none;
+  visibility: hidden;
+}
+.at-badge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  border-radius: 999px;
+  overflow: hidden;
+  box-shadow: 0 3px 12px rgba(16, 24, 40, 0.2), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  transform-origin: 50% 50%;
+  will-change: transform, width, height, opacity;
+}
+.at-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 248px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  transform: translate3d(-50%, -50%, 0);
+  will-change: transform, opacity;
+}
+.at-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.at-role {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.at-statuses {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.at-status {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: 248px;
+  padding: 4px 10px 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  box-shadow: var(--shadow);
+  transform-origin: 50% 0%;
+  will-change: transform, opacity;
+}
+#avatar-tip[data-side="top"] .at-status { transform-origin: 50% 100%; }
+.at-status.at-leaving { z-index: 0; }
+.at-status-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--icon-secondary);
+}
+.at-status-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-width: 2;
+}
+.at-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.at-status[data-tone="muted"] .at-status-icon { color: var(--muted); }
+.at-status[data-tone="away"] .at-status-icon { color: #f59f00; }
+.at-status[data-tone="hand"] .at-status-icon { color: #d98a00; }
+.at-status[data-tone="ok"] .at-status-icon { color: var(--success); }
+.at-status[data-tone="warn"] .at-status-icon { color: var(--warn); }
+.at-status[data-tone="info"] .at-status-icon { color: var(--accent); }
+.at-status[data-tone="danger"] .at-status-icon { color: var(--danger); }
+/* «Обычные» анимации (body.no-motion): CSS-переходы и каскад без пружин */
+#avatar-tip.at-css .at-badge {
+  transition: transform 0.18s cubic-bezier(0.22, 0.8, 0.24, 1), width 0.18s cubic-bezier(0.22, 0.8, 0.24, 1),
+    background-color 0.18s ease, color 0.18s ease, opacity 0.14s ease;
+}
+#avatar-tip.at-css .at-status {
+  transition: transform 0.18s cubic-bezier(0.22, 0.8, 0.24, 1), opacity 0.14s ease;
+}
+@keyframes at-enter {
+  from { opacity: 0; translate: 0 -28px; scale: 0; }
+}
+#avatar-tip[data-side="top"] .at-badge.at-enter {
+  animation-name: at-enter-top;
+}
+@keyframes at-enter-top {
+  from { opacity: 0; translate: 0 28px; scale: 0; }
+}
+@keyframes at-status-enter {
+  from { opacity: 0; translate: 0 -8px; }
+}
+#avatar-tip[data-side="top"] .at-status.at-st-enter {
+  animation-name: at-status-enter-top;
+}
+@keyframes at-status-enter-top {
+  from { opacity: 0; translate: 0 8px; }
+}
+#avatar-tip.at-css .at-badge.at-enter { animation: at-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+#avatar-tip.at-css .at-status.at-st-enter {
+  animation: at-status-enter 0.16s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+  animation-delay: calc(var(--at-i, 0) * 35ms);
+}
+body.no-ui-anim #avatar-tip :is(.at-badge, .at-status) { transition: none; animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  #avatar-tip :is(.at-badge, .at-status) { transition: none; animation: none; }
+}
 
 /* ----- Плавное появление меню и панелей ----- */
 /* только появление: закрываются мгновенно. Плавающее меню выделения на холсте не анимируем —
@@ -4699,21 +4845,45 @@ body.no-ui-anim :is(.nb-badge, .notify-btn) { transition: none; animation: none;
 /* в группе размер задаёт сама группа (--ua-size на .avatar-group, src/avatar-group.ts) */
 .avatar-group .user-avatar { --ua-size: inherit; }
 .user-avatar:focus-visible { outline: none; }
-.user-avatar:focus-visible .ua-circle { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
-.ua-circle {
+/* Рамка растёт внутрь, внешний диаметр и место в группе постоянны. */
+.user-avatar { --ua-frame: var(--border); --ua-ring: 2px; }
+.avatar-group .user-avatar { --ua-ring: var(--ua-speech, 3px); }
+.avatar-group .user-avatar[data-mic-muted] { --ua-ring: 2px; }
+.user-avatar.self { --ua-frame: var(--accent); }
+.user-avatar[data-call-quality] { --ua-frame: #9299a5; }
+.user-avatar:is([data-call-quality="good"], [data-call-quality="excellent"]) { --ua-frame: #43d18a; }
+.user-avatar[data-call-quality="poor"] { --ua-frame: #f4c542; }
+.user-avatar[data-call-quality="lost"] { --ua-frame: #ef5350; }
+.user-avatar:not(.more)::before {
+  content: '';
   position: absolute;
   inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  background: var(--ua-frame);
+}
+.user-avatar.away::before {
+  background: var(--panel);
+  border: var(--ua-ring) solid var(--ua-frame);
+}
+.user-avatar:focus-visible::before, .user-avatar.on-hidden:not([data-call-quality])::before {
+  background: none;
+  border: var(--ua-ring) dashed var(--ua-frame);
+}
+.user-avatar:focus-visible:not([data-call-quality]) { --ua-frame: var(--fg); }
+.user-avatar :is(.ua-status, .ua-cursor) { z-index: 4; }
+.ua-circle {
+  position: absolute;
+  inset: var(--ua-ring);
   display: flex;
   align-items: center;
   justify-content: center;
-  border: max(2px, calc(var(--ua-size) * 0.06)) solid var(--panel);
   border-radius: 50%;
   font-size: calc(var(--ua-size) * 0.37);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
-  transition: transform 0.16s cubic-bezier(0.22, 0.8, 0.24, 1), filter 0.16s;
+  transition: inset 75ms linear, filter 0.16s, opacity 0.16s;
 }
 /* курсор у правого нижнего края: остриё смотрит на круг; выступает на 15% диаметра (CURSOR_OUT в avatar-group.ts) */
 .ua-cursor {
@@ -4728,17 +4898,6 @@ body.no-ui-anim :is(.nb-badge, .notify-btn) { transition: none; animation: none;
 }
 .ua-cursor svg { display: block; width: 100%; height: 100%; }
 .user-avatar.cursor-off .ua-cursor { opacity: 0.35; }
-.user-avatar.cursor-off .ua-cursor::after {
-  content: '';
-  position: absolute;
-  left: -7%;
-  top: 43%;
-  width: 107%;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--muted);
-  transform: rotate(45deg);
-}
 .ua-status {
   position: absolute;
   right: calc(var(--ua-size) * -0.1);
@@ -4757,9 +4916,10 @@ body.no-ui-anim :is(.nb-badge, .notify-btn) { transition: none; animation: none;
 .ua-status[hidden] { display: none; }
 .ua-status svg { width: 65%; height: 65%; stroke-width: 2.6; }
 .ua-status[data-status="hidden-page"] { background: var(--muted); }
-.user-avatar.away .ua-circle { filter: saturate(0.4); }
-.user-avatar.on-hidden .ua-circle { opacity: 0.6; border-style: dashed; border-color: var(--muted); }
-.user-avatar.self .ua-circle { border-color: var(--panel); box-shadow: 0 0 0 1.5px var(--accent), 0 1px 2px rgba(0, 0, 0, 0.18); }
+.user-avatar.away { filter: grayscale(1); }
+.user-avatar.away .ua-circle { opacity: 0.55; }
+.user-avatar.away .ua-cursor { display: none; }
+.user-avatar.on-hidden .ua-circle { opacity: 0.6; }
 /* аватар: фото заполняет круг, смайл — крупнее букв (src/avatar.ts) */
 .ua-circle.ua-photo { overflow: hidden; }
 .ua-circle.ua-photo img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
@@ -4771,8 +4931,23 @@ body.no-ui-anim :is(.nb-badge, .notify-btn) { transition: none; animation: none;
 .avatar-group > .ag-item { position: absolute; left: 0; top: 0; transform-origin: 50% 50%; }
 /* свёрнутая стопка: аватары ещё не нажимаются, нажатие раскрывает её */
 .avatar-group:not(.open) .user-avatar { cursor: default; }
-.avatar-group.open .user-avatar:not(.more):hover .ua-circle,
-.avatar-group.open .user-avatar[aria-expanded="true"] .ua-circle { transform: translateY(-1px) scale(1.08); }
+.avatar-group.open .user-avatar:not(.more, .away):hover .ua-circle,
+.avatar-group.open .user-avatar:not(.away)[aria-expanded="true"] .ua-circle { filter: brightness(1.1); }
+/* translate не конфликтует с transform, которым группа расставляет участников. */
+@keyframes ua-remind {
+  0%, 5%, 100% { translate: 0 0; }
+  2.5% { translate: 0 -5px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.no-ui-anim) .avatar-group > .ag-item:has(.ua-wave-landed):not(.ag-enter, .ag-leave) {
+    animation: ua-remind 9s 8s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .user-avatar .ua-circle { transition: none; }
+}
+body.no-ui-anim .user-avatar.call-speaking { --ua-ring: 4px; }
+@media (prefers-reduced-motion: reduce) { .avatar-group .user-avatar.call-speaking { --ua-ring: 4px; } }
 /* «Обычные»: CSS-переходы вместо пружин */
 .avatar-group.ag-css { transition: width 0.2s cubic-bezier(0.22, 0.8, 0.24, 1); }
 .avatar-group.ag-css > .ag-item { transition: transform 0.2s cubic-bezier(0.22, 0.8, 0.24, 1); }
@@ -5743,7 +5918,6 @@ body:not(.no-motion) .ss-hl, body.no-ui-anim .ss-hl { transition: none; }
 .ae-face { position: relative; width: 72px; height: 72px; }
 .user-avatar.ae-avatar { --ua-size: 72px; cursor: default; pointer-events: none; }
 .ae-avatar .ua-cursor, .ae-avatar .ua-status { display: none; }
-.ae-avatar .ua-circle { border-width: 3px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16); }
 /* та же кнопка, что «Добавить иконку проекта» на карточке доски — в правом нижнем углу круга */
 .project-icon.ae-emoji {
   position: absolute;
@@ -5785,7 +5959,6 @@ body:not(.no-motion) .ss-hl, body.no-ui-anim .ss-hl { transition: none; }
 
 /* мой аватар с курсором — в правом верхнем углу холста выбора курсора (src/cursor-picker.ts), под курсором с именем */
 .user-avatar.cp-face { --ua-size: 40px; position: absolute; top: 12px; right: 16px; z-index: 1; cursor: inherit; }
-.cp-face .ua-circle { border-color: var(--paper); }
 
 /* ----- Обрезка фото под круг (src/avatar-crop.ts) ----- */
 .avatar-crop {

@@ -978,14 +978,19 @@ function render(): void {
 
 // ----- Подписка на центр уведомлений -----
 
+const deferred = new Map<string, Notice>();
+let held = false;
+
 function onEvent(ev: NoticeEvent): void {
   if (ev.type === 'push') {
-    for (const d of ev.dropped) { const c = cards.find(x => x.n.id === d.id); if (c) remove(c, 'instant'); }
+    for (const d of ev.dropped) { deferred.delete(d.id); const c = cards.find(x => x.n.id === d.id); if (c) remove(c, 'instant'); }
     if (panelNotify()) { afterChange(); return; }
-    arrive(ev.notice);
+    if (held) deferred.set(ev.notice.id, ev.notice);
+    else arrive(ev.notice);
   } else if (ev.type === 'read' || ev.type === 'clear') {
     // прочитанное в другом месте (открыли чат) уходит из стопки; тихие живут своё время
     const ids = new Set(ev.ids);
+    for (const id of ids) deferred.delete(id);
     for (const c of [...cards]) if (ids.has(c.n.id) && !ownReads.has(c.n.id) && (ev.type === 'clear' || !c.quietUntil)) remove(c, 'fade');
   } else if (ev.type === 'dnd' && ev.on && phase === 'shown' && !blocked()) {
     tuck();
@@ -1001,7 +1006,14 @@ export function initNotifyStack(): void {
     onNotices(onEvent);
     onNoticePreview(event => {
       if (event.type === 'reset') clearNotifyStack();
-      else hideStackNotice(event.id);
+      else if (event.type === 'dismiss') hideStackNotice(event.id);
+      else if (event.type === 'hold') held = true;
+      else {
+        held = false;
+        const pending = [...deferred.values()];
+        deferred.clear();
+        if (!panelNotify()) for (const notice of pending) arrive(notice);
+      }
     });
     onSidePanel(s => {
       if (s.open && s.mode === 'notify') hideForPanel();
@@ -1045,6 +1057,7 @@ export function initNotifyStack(): void {
 
 /** Убрать всё из стопки сразу (конец совместной работы); уведомления в центре не трогаются. */
 export function clearNotifyStack(): void {
+  deferred.clear();
   for (const c of [...cards, ...leaving]) c.el.remove();
   for (const g of ghosts) g.el.remove();
   cards = [];
@@ -1079,6 +1092,7 @@ export function clearNotifyStack(): void {
 
 /** Убрать из стопки одно уведомление, не помечая прочитанным (обёртка showPill). */
 function hideStackNotice(id: string): void {
+  deferred.delete(id);
   const c = cards.find(x => x.n.id === id);
   if (c) remove(c, 'fade');
 }

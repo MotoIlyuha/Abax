@@ -15,15 +15,16 @@ import {
 import type { CallTransport, TransportDisconnectEvent, TransportEvents } from './transport';
 import type { CallConnectionQuality, CallParticipantView, VideoQualityPreset } from './types';
 
-function mapQuality(q: ConnectionQuality): CallConnectionQuality {
+export function mapQuality(q: ConnectionQuality): CallConnectionQuality {
   switch (q) {
     case ConnectionQuality.Excellent:
       return 'excellent';
     case ConnectionQuality.Good:
       return 'good';
     case ConnectionQuality.Poor:
-    case ConnectionQuality.Lost:
       return 'poor';
+    case ConnectionQuality.Lost:
+      return 'lost';
     default:
       return 'unknown';
   }
@@ -180,6 +181,17 @@ export function createLiveKitTransport(): CallTransport {
 
   for (const ev of participantEvents) {
     room.on(ev, emitParticipants);
+  }
+
+  for (const ev of [RoomEvent.TrackMuted, RoomEvent.TrackUnmuted] as const) {
+    room.on(ev, (publication, participant) => {
+      if (participant !== room.localParticipant) return;
+      if (publication.source === Track.Source.Microphone) {
+        events.onLocalTrackMuted?.('audio', publication.isMuted);
+      } else if (publication.source === Track.Source.Camera) {
+        events.onLocalTrackMuted?.('video', publication.isMuted);
+      }
+    });
   }
 
   room.on(RoomEvent.TrackSubscribed, (_track, publication) => {

@@ -154,7 +154,7 @@ test('Ручной допуск, отказ и закрытый вход в UI �
     expect(lock.status).toBe(200);
 
     await guest.locator('#btn-calls').click();
-    await guest.locator('.bc-popup button').filter({ hasText: 'Присоединиться' }).click();
+    await guest.locator('.bc-popup').getByRole('button', { name: 'Подключиться', exact: true }).click();
     await guest.locator('.bc-primary').click();
     await expect(guest.locator('#side-panel')).toContainText('Вход в звонок закрыт ведущим.', { timeout: 10000 });
     expect(tokenRequests).toBe(0);
@@ -193,11 +193,10 @@ test('Полный цикл допуска, закрытия входа и по�
 
   try {
     const owner = await login(base, 'teacher-lk@example.com');
-    const teacher = await openAt(
-      await device(browser, base, { session: owner.token, name: 'Анна' }),
-      base + '/',
-      errors,
-    );
+    const teacherCtx = await device(browser, base, { session: owner.token, name: 'Анна' });
+    // Ведущий начинает звонок до появления других участников на доске.
+    await teacherCtx.addInitScript(() => localStorage.setItem('doska.devMode', '1'));
+    const teacher = await openAt(teacherCtx, base + '/', errors);
     await new Board(teacher).rect(340, 240, 440, 320);
     const link = await createInvite(teacher);
     await teacher.locator('.share-close').click();
@@ -240,23 +239,97 @@ test('Полный цикл допуска, закрытия входа и по�
     await btn(teacher, 'Открыть вход').click();
     await btn(teacher, 'Автоматический вход').click();
     await ivan.locator('#btn-calls').click();
-    await ivan.locator('.bc-popup button').filter({ hasText: 'Присоединиться' }).click();
+    await ivan.locator('.bc-popup').getByRole('button', { name: 'Подключиться', exact: true }).click();
     await ivan.locator('.bc-primary').click();
     await expect(teacher.locator('.bc-tile')).toHaveCount(3, { timeout: 15000 });
 
     // Мария, затем Иван поднимают руки; проверяем порядок и отображение у всех
-    await btn(maria, 'Поднять руку').click();
-    await expect(btn(maria, 'Опустить руку')).toBeVisible();
+    const hand = maria.locator('.bc-bar button:has(+ button[aria-label="Участники звонка"])');
+    await expect(hand).toHaveAccessibleName('Поднять руку');
+    await hand.click();
+    await expect(hand).toHaveAttribute('aria-pressed', 'true');
+    await expect(maria.locator('.bc-hand-btn')).toHaveAccessibleName('Опустить руку');
+    await expect(teacher.locator('.bc-wave')).toHaveCount(1, { timeout: 10000 });
+    for (const guest of [maria, ivan]) {
+      await expect(guest.locator('#collab-presence .ua-wave-landed')).toHaveCount(1);
+      await expect(guest.locator('.bc-wave')).toHaveCount(0);
+    }
+    await hand.click();
+    await expect(hand).toHaveAttribute('aria-pressed', 'false');
+    await expect(teacher.locator('#collab-presence [data-hand-raised]')).toHaveCount(0);
+    await expect(teacher.locator('.bc-wave')).toHaveCount(0);
+    await hand.click();
+    await expect(hand).toHaveAccessibleName('Опустить руку');
+    await expect(teacher.locator('#collab-presence .ua-wave-landed')).toHaveCount(1);
+    await expect(teacher.locator('.bc-wave')).toHaveCount(0);
+    await expect(teacher.locator('.ns-card').filter({ hasText: 'Поднята рука: Мария' })).toHaveCount(1);
     await btn(ivan, 'Участники звонка').click();
-    await btn(ivan, 'Поднять руку').click();
+    await ivan.locator('.bc-hand-btn').click();
+    const raisedAvatars = teacher.locator('#collab-presence [data-hand-raised]');
     await expect(teacher.locator('.bc-hand-name')).toHaveText(['Мария', 'Иван'], { timeout: 10000 });
+    await expect(raisedAvatars).toHaveCount(2);
+    await expect(raisedAvatars.first()).toHaveCSS('top', '0px');
+    await expect(teacher.locator('#collab-presence .ua-wave-landed')).toHaveCount(2, { timeout: 10000 });
+    await expect(teacher.locator('.ns-card').filter({ hasText: 'Поднята рука: Иван' })).toHaveCount(1);
+    await expect(maria.locator('.ns-card').filter({ hasText: 'Поднята рука: Иван' })).toHaveCount(0);
 
+    await expect(maria.locator('.bc-lower-hand')).toHaveCount(0);
+    await teacher.locator('.ns-card').filter({ hasText: 'Поднята рука: Иван' }).getByText('Опустить руку').click();
+    await expect(ivan.locator('.bc-hand-btn')).toHaveAccessibleName('Поднять руку', { timeout: 10000 });
+    await ivan.locator('.bc-hand-btn').click();
+    await expect(raisedAvatars).toHaveCount(2, { timeout: 10000 });
+    // Участник может опустить только свою руку.
+    const group = maria.locator('#collab-presence .avatar-group');
+    const raise = '#avatar-menu [data-action="raise-hand"]';
+    const lower = '#avatar-menu [data-action="lower-hand"]';
+    await group.hover();
+    await group.locator('[aria-label^="Иван"]').click();
+    await expect(maria.locator('#avatar-menu')).toBeVisible();
+    await expect(maria.locator(lower)).toHaveCount(0);
+    await expect(maria.locator(raise)).toHaveCount(0);
+    await maria.keyboard.press('Escape');
+    await group.hover();
+    await group.locator('.user-avatar.self').click();
+    await expect(maria.locator(lower)).toHaveText('Опустить руку');
+    await expect(maria.locator(raise)).toHaveCount(0);
+    await maria.locator(lower).click();
+    await expect(hand).toHaveAccessibleName('Поднять руку');
+    await group.hover();
+    await group.locator('.user-avatar.self').click();
+    await expect(maria.locator(lower)).toHaveCount(0);
+    await expect(maria.locator(raise)).toHaveText('Поднять руку');
+    await expect(maria.locator(raise + ' svg')).toBeVisible();
+    await maria.locator(raise).click();
+    await expect(hand).toHaveAccessibleName('Опустить руку');
+    await expect(raisedAvatars).toHaveCount(2, { timeout: 10000 });
     // При выходе Марии её поднятая рука сбрасывается
     await btn(maria, 'Выйти').click();
     await expect(teacher.locator('.bc-hand-name')).toHaveText(['Иван'], { timeout: 10000 });
 
+    await expect(raisedAvatars).toHaveCount(1);
+    await expect(teacher.locator('#collab-presence .user-avatar[data-hand-raised]')).toHaveAttribute(
+      'aria-label',
+      /Иван.*Рука поднята/,
+    );
+    await teacher.locator('.bc-person').filter({ hasText: 'Иван' }).getByText('Опустить руку').click();
+    await expect(ivan.locator('.bc-hand-btn')).toHaveAccessibleName('Поднять руку', { timeout: 10000 });
+    await expect(raisedAvatars).toHaveCount(0, { timeout: 10000 });
+    // Ведущий управляет рукой Ивана из меню его аватара.
+    await ivan.locator('.bc-hand-btn').click();
+    await expect(raisedAvatars).toHaveCount(1, { timeout: 10000 });
+    const avatars = teacher.locator('#collab-presence .avatar-group');
+    await avatars.hover();
+    await raisedAvatars.click();
+    await expect(teacher.locator(lower + ' svg')).toBeVisible();
+    await teacher.locator(lower).click();
+    await expect(raisedAvatars).toHaveCount(0, { timeout: 10000 });
+    await avatars.hover();
+    await avatars.locator('[aria-label^="Иван"]').click();
+    await expect(teacher.locator('#avatar-menu')).toBeVisible();
+    await expect(teacher.locator(lower)).toHaveCount(0);
+    await teacher.keyboard.press('Escape');
     // Завершаем звонок
-    await btn(teacher, 'Ещё').click();
+    await teacher.locator('#btn-calls').click();
     teacher.once('dialog', (d) => d.accept());
     await btn(teacher, 'Завершить для всех').click();
     await expect(ivan.locator('.bc-panel')).toBeHidden({ timeout: 12000 });

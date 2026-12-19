@@ -599,4 +599,52 @@ test.describe('размер выделения', () => {
     await page.keyboard.press('Control+z');
     expect((await board.elements())[0].pts[1]).toMatchObject({ x: before.pts[1].x, y: before.pts[1].y });
   });
+
+  for (const shape of ['line', 'arrow'] as const) {
+    test(`концевые ручки «${shape === 'line' ? 'Линия' : 'Стрелка'}» двигают только свой конец`, async ({ board, page }) => {
+      await board.groupTool('shapes', shape);
+      await board.drag([{ x: 400, y: 300 }, { x: 520, y: 380 }]);
+      const created = (await board.elements())[0];
+      expect(created).toMatchObject({ type: 'shape', shape, x: 400, y: 300, w: 120, h: 80 });
+      expect((await board.state()).selection).toEqual([created.id]);
+
+      // тянем начальную ручку за конечную точку: конец остаётся в (520, 380), вектор инвертируется
+      await board.drag([{ x: 400, y: 300 }, { x: 580, y: 420 }]);
+      let el = (await board.elements())[0];
+      expect(el.x).toBeCloseTo(580, 1);
+      expect(el.y).toBeCloseTo(420, 1);
+      expect(el.x + el.w).toBeCloseTo(520, 1);
+      expect(el.y + el.h).toBeCloseTo(380, 1);
+
+      // тянем конечную ручку: начало остаётся в (580, 420)
+      await board.drag([{ x: 520, y: 380 }, { x: 440, y: 320 }]);
+      el = (await board.elements())[0];
+      expect(el.x).toBeCloseTo(580, 1);
+      expect(el.y).toBeCloseTo(420, 1);
+      expect(el.x + el.w).toBeCloseTo(440, 1);
+      expect(el.y + el.h).toBeCloseTo(320, 1);
+
+      // Undo/Redo возвращают оба шага
+      await page.keyboard.press('Control+z');
+      el = (await board.elements())[0];
+      expect(el.x).toBeCloseTo(580, 1);
+      expect(el.y).toBeCloseTo(420, 1);
+      expect(el.x + el.w).toBeCloseTo(520, 1);
+      expect(el.y + el.h).toBeCloseTo(380, 1);
+
+      await page.keyboard.press('Control+z');
+      el = (await board.elements())[0];
+      expect(el.x).toBeCloseTo(400, 1);
+      expect(el.y).toBeCloseTo(300, 1);
+      expect(el.x + el.w).toBeCloseTo(520, 1);
+      expect(el.y + el.h).toBeCloseTo(380, 1);
+
+      await page.keyboard.press('Control+y');
+      el = (await board.elements())[0];
+      expect(el.x).toBeCloseTo(580, 1);
+      expect(el.y).toBeCloseTo(420, 1);
+      expect(el.x + el.w).toBeCloseTo(520, 1);
+      expect(el.y + el.h).toBeCloseTo(380, 1);
+    });
+  }
 });
