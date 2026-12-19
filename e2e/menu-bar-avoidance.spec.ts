@@ -1,5 +1,14 @@
 import { expect, test } from './fixtures';
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+async function dragGrip(page: Page, grip: Locator, x: number, y: number): Promise<void> {
+  if (await grip.evaluate((el) => el.classList.contains('shows-title'))) await grip.click();
+  const box = (await grip.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 7 });
+  await page.mouse.up();
+}
 
 interface Rect {
   x: number;
@@ -111,7 +120,7 @@ test('меню выделения и панель стиля обходят пр
   await expectNoOverlap(stylePanel, quickMenu);
 });
 
-test('меню и панель стиля обходят кнопку и открытый список страниц при переключении', async ({ board, page }) => {
+test('меню и панель стиля обходят кнопку и открытый список страниц при переключении', async ({ page }) => {
   await page.locator('#btn-pages').click();
   await expect(page.locator('#pages-dock')).toHaveClass(/open/);
   await page.keyboard.press('KeyB');
@@ -184,4 +193,35 @@ test('меню и панель стиля обходят МВВ и помощь 
   const panel = page.locator('.ctx-panel[data-kind="style"]');
   await expect(panel).toBeVisible();
   await expectNoOverlap(panel, bar);
+});
+
+test('откреплённая группа обходит страницы и правый нижний блок', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 510 });
+  await page.locator('#btn-pages').click();
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('#pages-tray')).toBeHidden();
+  await page.locator('#btn-draw').click();
+  const panel = page.locator('.ctx-panel[data-kind="shapes"]');
+  const button = page.locator('#btn-pages');
+  const grip = panel.locator('.panel-grip');
+  await panel.locator('[data-preset="2"]').scrollIntoViewIfNeeded();
+  await dragGrip(page, grip, 450, 300);
+  await expect(panel).toHaveClass(/detached/);
+  const target = (await button.boundingBox())!;
+  await dragGrip(page, grip, target.x + target.width / 2, target.y + target.height / 2);
+  await expect(panel).toHaveClass(/detached/);
+  await expectNoOverlap(panel, button);
+  await button.click();
+  await expect(page.locator('#pages-dock')).toHaveClass(/open/);
+  await expect
+    .poll(async () => {
+      const [a, b, c, d] = await Promise.all([
+        panel.boundingBox(),
+        button.boundingBox(),
+        page.locator('#pages-tray').boundingBox(),
+        page.locator('#bottombar').boundingBox(),
+      ]);
+      return !!a && !!b && !!c && !!d && !overlaps(a, b) && !overlaps(a, c) && !overlaps(a, d);
+    })
+    .toBe(true);
 });

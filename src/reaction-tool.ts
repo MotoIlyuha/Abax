@@ -1,3 +1,4 @@
+import { BAR_LAYOUT_EVENT } from './floating-bounds';
 import { createPanelGrip, placeFloatingPanel } from './panel-grip';
 import { createUserAvatar } from './avatar';
 import { fallbackColor } from './note-people';
@@ -96,9 +97,10 @@ export function initReactionTool(canvas: HTMLCanvasElement, onPick: () => void) 
         ? { x: anchor.left + (anchor.width - w) / 2 - area.left, y: (side === 'top' ? bar.bottom + EDGE : bar.top - h - EDGE) - area.top }
         : { x: (side === 'right' ? bar.left - w - EDGE : bar.right + EDGE) - area.left, y: anchor.top + (anchor.height - h) / 2 - area.top };
     }
-    palette.style.left = Math.max(EDGE, Math.min(point.x, area.width - w - EDGE)) + 'px';
-    palette.style.top = Math.max(EDGE, Math.min(point.y, area.height - h - EDGE)) + 'px';
+    placeFloatingPanel(palette, wrap, point.x, point.y);
   }
+
+  document.addEventListener(BAR_LAYOUT_EVENT, positionPalette);
 
   palette.prepend(createPanelGrip({
     panel: palette, title: 'Реакции', detached: () => pinned !== null,

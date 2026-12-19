@@ -1,3 +1,4 @@
+import { DEFAULT_BAR_SELECTORS } from './floating-bounds';
 import { dismissControlTooltip, scheduleControlTooltip, showHeldTooltip } from './tooltip';
 
 const TITLE_HINT = 'Нажмите на заголовок, чтобы панель можно было перетащить';
@@ -196,9 +197,7 @@ export function placeFloatingPanel(panel: HTMLElement, wrap: HTMLElement, left: 
   const margin = 8;
   const bounds = wrap.getBoundingClientRect();
   let areas: FreeRect[] = [{ left: margin, top: margin, right: bounds.width - margin, bottom: bounds.height - margin }];
-  for (const obstacle of document.querySelectorAll(
-    '#toolbar, #topbar, #pages-dock, #bottombar, #btn-tasks, .fit-undo .undo-group',
-  )) {
+  for (const obstacle of document.querySelectorAll(DEFAULT_BAR_SELECTORS.join(', '))) {
     if (panel.contains(obstacle) || !obstacle.getClientRects().length) continue;
     const box = obstacle.getBoundingClientRect();
     if (!box.width || !box.height) continue;

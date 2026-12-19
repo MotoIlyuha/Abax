@@ -60,7 +60,7 @@ import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperime
 import { createToolbarIsland, enableIslandScroll, toolbarIslands } from './toolbar-layout';
 import { renderToolbarEditor } from './toolbar-editor';
 import { GRIP_ROOM, clampFloat, dragFloat, floatSide, orientOfPos, rotateFloat, type Area, type ToolbarFloat } from './toolbar-float';
-import { notifyBarsLayout } from './floating-bounds';
+import { BAR_LAYOUT_EVENT, notifyBarsLayout } from './floating-bounds';
 import { renderHotkeysSettings } from './hotkeys-settings';
 import { DRAFT_KEY, comboLabel, macKeys } from './hotkeys';
 import { renderAbout, showToast } from './about';
@@ -1957,6 +1957,8 @@ function syncPagesLift(): void {
   }
   document.body.classList.toggle('pages-lift', pagesOpen && pagesLift);
 }
+
+document.addEventListener(BAR_LAYOUT_EVENT, () => positionCtxPanels(true));
 
 let pagesLayoutFrame = 0;
 

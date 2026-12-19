@@ -1478,8 +1478,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         else if (leftCandidate >= margin) left = leftCandidate;
       }
     }
-    p.style.left = `${left}px`;
-    p.style.top = `${top}px`;
+    placeFloatingPanel(p, document.getElementById('canvas-wrap')!, left, top);
   }
 
   function buildToolGroupPanel(cp: CtxPanel, groupId: string): void {
