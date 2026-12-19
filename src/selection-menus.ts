@@ -1390,7 +1390,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (cp.source === 'quick') {
       // как в Miro: сразу под плавающим меню, по центру кнопки; не влезает или мешает панель инструментов/шапка — обходим
       const qr = quickMenuEl().getBoundingClientRect();
-      const obstacles = collectBarObstacles(wr, margin, [...DEFAULT_BAR_SELECTORS, '#bottombar'], p);
+      const obstacles = collectBarObstacles(wr, margin, DEFAULT_BAR_SELECTORS, p);
       if (qr.width > 0 && qr.height > 0) {
         obstacles.push({
           left: qr.left - wr.left - gap,

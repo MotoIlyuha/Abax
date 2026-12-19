@@ -47,6 +47,7 @@ export const DEFAULT_BAR_SELECTORS = [
   '#toolbar',
   '#btn-tasks',
   '.fit-undo .undo-group',
+  '#bottombar',
   '#btn-pages',
   '#pages-dock.open #pages-tray',
 ] as const;

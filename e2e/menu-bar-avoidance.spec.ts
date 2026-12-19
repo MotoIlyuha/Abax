@@ -161,3 +161,27 @@ test('меню и панель стиля обходят кнопку и отк�
     })
     .toBe(true);
 });
+
+test('меню и панель стиля обходят МВВ и помощь в правом нижнем углу', async ({ board, page }) => {
+  await page.evaluate(() => sessionStorage.setItem('abax.tips-dismissed', '1'));
+  await page.reload();
+  await expect(page.locator('#board')).toBeVisible();
+  await page.locator('#btn-shapes').click();
+  await page.locator('.ctx-panel [data-shape="rect"]').click();
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(viewport.width - 210, viewport.height - 155);
+  await page.mouse.down();
+  await page.mouse.move(viewport.width - 80, viewport.height - 88, { steps: 6 });
+  await page.mouse.up();
+  expect(await board.count('shape')).toBe(1);
+  await page.keyboard.press('KeyV');
+  await page.mouse.click(viewport.width - 145, viewport.height - 120);
+  const menu = page.locator('#quick-menu');
+  const bar = page.locator('#bottombar');
+  await expect(menu).toBeVisible();
+  await expectNoOverlap(menu, bar);
+  await menu.locator('.qm-style').click();
+  const panel = page.locator('.ctx-panel[data-kind="style"]');
+  await expect(panel).toBeVisible();
+  await expectNoOverlap(panel, bar);
+});
