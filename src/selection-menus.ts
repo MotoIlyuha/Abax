@@ -3123,23 +3123,21 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function mathGraphControl(el: MathEl, open: boolean): HTMLElement {
     const control = document.createElement('div');
     control.className = 'qm-math-graph';
-    const build = document.createElement('button');
-    build.type = 'button';
-    build.className = 'qm-btn';
-    build.title = 'Построить график';
-    build.setAttribute('aria-label', build.title);
-    build.innerHTML = ICONS.graph;
     const menu = document.createElement('details');
     menu.className = 'qm-math-copy';
     menu.dataset.graphFor = el.id;
     menu.open = open;
     const label = document.createElement('summary');
-    label.className = 'qm-btn qm-math-graph-more';
+    label.className = 'qm-btn';
     label.title = 'Действия с графиком';
+    label.setAttribute('role', 'button');
     label.setAttribute('aria-label', label.title);
-    label.innerHTML = ICONS.chevronDown;
+    label.innerHTML = ICONS.graph;
     const list = document.createElement('div');
-    list.className = 'qm-math-formats';
+    list.className = 'qm-math-formats qm-math-graph-options';
+    const build = document.createElement('button');
+    build.type = 'button';
+    build.textContent = 'Построить график';
     const existing = document.createElement('button');
     existing.type = 'button';
     existing.textContent = 'Добавить на существующую координатную плоскость';
@@ -3151,9 +3149,18 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       menu.open = false;
       graphFromFormula(el, 'new');
     });
-    list.append(existing);
+    list.append(build);
+    if (state.board.elements.some((element) => element.type === 'coordinatePlane')) list.append(existing);
+    menu.addEventListener('toggle', () => {
+      if (!menu.open) return;
+      const bounds = document.getElementById('canvas-wrap')!.getBoundingClientRect();
+      const anchor = menu.getBoundingClientRect();
+      const left = Math.max(bounds.left + 8, Math.min(anchor.left, bounds.right - list.offsetWidth - 8));
+      list.style.left = `${left - anchor.left}px`;
+      list.classList.toggle('below', anchor.top - list.offsetHeight - 6 < bounds.top + 8);
+    });
     menu.append(label, list);
-    control.append(build, menu);
+    control.append(menu);
     return control;
   }
 

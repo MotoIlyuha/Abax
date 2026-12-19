@@ -91,6 +91,7 @@ test('рукописная формула строит график, а ПП п�
   await controls(page).getByRole('button', { name: 'Преобразовать' }).click();
   const [source] = await board.elements();
   expect(source).toMatchObject({ type: 'math', source: 'handwritten', latex: 'y=ax^2' });
+  await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
   await board.quickMenu.getByRole('button', { name: 'Построить график' }).click();
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
   const graphTrigger = page.getByRole('button', { name: 'Графики', exact: true });
