@@ -387,10 +387,18 @@ describe('elementHandles', () => {
 describe('applyHandle', () => {
   const resize = (dx: -1 | 0 | 1, dy: -1 | 0 | 1): Handle => ({ kind: 'resize', dx, dy });
 
-  it('концы линии', () => {
-    const l = rect({ shape: 'line', x: 0, y: 0, w: 10, h: 10 });
-    expect(applyHandle(l, { kind: 'end', i: 0 }, pt(5, 5))).toMatchObject({ x: 5, y: 5, w: 10, h: 10 });
-    expect(applyHandle(l, { kind: 'end', i: 1 }, pt(30, 40))).toMatchObject({ x: 0, y: 0, w: 30, h: 40 });
+  it('концы линии и стрелки сохраняют противоположный конец', () => {
+    for (const shape of ['line', 'arrow'] as const) {
+      const l = rect({ shape, x: 0, y: 0, w: 10, h: 10 });
+      // начало двигается к (5, 5), конец остаётся в (10, 10)
+      expect(applyHandle(l, { kind: 'end', i: 0 }, pt(5, 5))).toMatchObject({ x: 5, y: 5, w: 5, h: 5 });
+      // переход через противоположный конец даёт отрицательные w/h без сдвига конца
+      expect(applyHandle(l, { kind: 'end', i: 0 }, pt(25, 30))).toMatchObject({ x: 25, y: 30, w: -15, h: -20 });
+      // конец двигается к (30, 40), начало остаётся в (0, 0)
+      expect(applyHandle(l, { kind: 'end', i: 1 }, pt(30, 40))).toMatchObject({ x: 0, y: 0, w: 30, h: 40 });
+      // переход конца за начало даёт отрицательные w/h без сдвига начала
+      expect(applyHandle(l, { kind: 'end', i: 1 }, pt(-10, -20))).toMatchObject({ x: 0, y: 0, w: -10, h: -20 });
+    }
   });
 
   it('правый нижний угол растягивает прямоугольник', () => {
