@@ -1154,8 +1154,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     );
     ctxLayerEl().appendChild(el);
     buildPanelBody(cp);
-    // Подменю наконечников не перетаскивается, ручку не добавляем.
-    if (kind !== 'lineCap') el.prepend(buildCtxBar(cp));
+    // Меню наконечников и форматирования текста не перетаскиваются.
+    if (kind !== 'lineCap' && kind !== 'format') el.prepend(buildCtxBar(cp));
     if (isCompactMenu) {
       const anchor = ctxAnchor(cp);
       const pop = kind === 'lineCap' ? lineCapTrigger(lineCapSide) : undefined;

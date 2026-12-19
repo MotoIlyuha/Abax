@@ -194,6 +194,7 @@ test.describe('выделение и перемещение', () => {
     expect(openingMorph).toBe(true);
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     await expect(panel).toBeVisible();
+    await expect(panel.locator('.panel-grip')).toHaveCount(0);
     await expect(board.quickMenu.locator('.qm-text-b')).toHaveCount(0);
     expect(await board.quickMenu.boundingBox()).toEqual(menuBefore);
     const bold = panel.locator('.qm-text-b');
