@@ -370,6 +370,12 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     if (!restoreCamera()) fitContent();
   }
 
+  /** Открыть выбранную при входе доску на последней просмотренной странице. */
+  async function openRecentProject(id: string): Promise<boolean> {
+    await openFromHome(id, openedMap()[id]?.page);
+    return state.project.id === id;
+  }
+
   /** Открывает проект с домашней (на заданной странице или первой). */
   async function openFromHome(projectId: string, pageId?: string): Promise<void> {
     // свой проект с учётом облака: на сервере версия могла стать новее (правки с другого устройства или учеников в комнате)
@@ -1740,6 +1746,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     setProjectIconHandler,
     syncHome,
     renderHome,
+    openRecentProject,
     quotaProjectCard,
   };
 }

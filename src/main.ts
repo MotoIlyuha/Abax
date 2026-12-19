@@ -24,7 +24,7 @@ import { account, onAccountChange, startProfileSync, syncAccount } from './profi
 import { completePendingAuth, type AuthOutcome } from './auth';
 import { needsOnboarding, openOnboarding } from './onboarding';
 import { refreshProfessionalPreferences } from './pro-tools-preferences';
-import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openProfileAfterAuth, replaceStarterWithCloud } from './app';
+import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openRecentProject, openProfileAfterAuth, replaceStarterWithCloud } from './app';
 import { STARTER_PROJECT_NAME, clearStarter, markStarter } from './sync-state';
 import { roomFullInfo, showRoomFullModal } from './room-full';
 import { refreshIncomingInvites } from './incoming-invites';
@@ -276,12 +276,12 @@ function startOnboarding(outcome: AuthOutcome | null): void {
   const resume = outcome?.resume ?? null;
   if (outcome && resume?.where === 'onboarding') {
     const showProfile = outcome.ok || (outcome.mode === 'link' && account()?.user.onboardingComplete);
-    openOnboarding({ step: showProfile ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
+    openOnboarding({ step: showProfile ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
   } else if (outcome && resume?.where === 'settings') {
     openProfileAfterAuth(outcome);
     showAnalyticsBanner();
   } else if (needsOnboarding()) {
-    openOnboarding({ project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
+    openOnboarding({ project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
   } else showAnalyticsBanner();
 }
 

@@ -2104,6 +2104,7 @@ const {
   setProjectIconHandler,
   syncHome,
   renderHome,
+  openRecentProject,
   quotaProjectCard,
 } = boardProjects;
 boardProjects.wireProjectPersistence();
@@ -3701,7 +3702,7 @@ function syncSelectionToCollab(): void {
 function initSubscriptionUi(): void {
   setUpgradeHandler(f => openPlansDialog(f));
   setPlansDialogHooks({
-    openLogin: () => openOnboarding({ subscriptionLogin: true }),
+    openLogin: () => openOnboarding({ subscriptionLogin: true, openRecentProject }),
     openPromo: () => { promoFocusNext = true; openAllSettings('subscription'); },
   });
   startProBadges();
@@ -3859,5 +3860,5 @@ export {
 export {
   saveNow, canOpenProjectFile, importProjectFile, openProjectFile, showCloudProject,
   replaceStarterWithCloud, canCopyOnConflict, applyCloudConflict, deleteProjectForQuota,
-  firstProjectStep, quotaProjectCard,
+  firstProjectStep, openRecentProject, quotaProjectCard,
 };

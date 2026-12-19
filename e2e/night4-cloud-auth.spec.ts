@@ -91,6 +91,48 @@ test.describe('вход через облако (dev-провайдеры)', () 
     }
   });
 
+  test('из подтверждения входа можно открыть второй проект без меню и повторной настройки', async ({ browser }) => {
+    const first = await device(browser);
+    try {
+      first.setDefaultTimeout(6000);
+      await first.evaluate(() => localStorage.setItem('abax.analytics-consent', 'rejected'));
+      await first.locator('.ob-step1 .ob-google').click();
+      await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
+      await first.locator('.ob-name').fill('Анна Орлова');
+      await first.locator('.ob-continue').click();
+      await first.locator('.ob-subject-continue').click();
+      await first.locator('.ob-step4 .pd-name').fill('Алгебра');
+      await first.locator('.ob-create').click();
+      await expect(first.locator('#onboarding')).toHaveCount(0);
+      await expect.poll(() => first.evaluate(async () => {
+        const headers = { Authorization: 'Bearer ' + localStorage.getItem('doska.session') };
+        return (await (await fetch('/api/projects', { headers })).json()).projects[0]?.name;
+      })).toBe('Алгебра');
+      await new Board(first).home();
+      await first.locator('#home .new-project').click();
+      await first.locator('#project-dialog .pd-name').fill('Геометрия');
+      await first.locator('#project-dialog .pd-create').click();
+      await expect.poll(() => first.evaluate(async () => {
+        const headers = { Authorization: 'Bearer ' + localStorage.getItem('doska.session') };
+        return (await (await fetch('/api/projects', { headers })).json()).projects.length;
+      })).toBe(2);
+      const second = await device(browser);
+      try {
+        await second.setViewportSize({ width: 390, height: 844 });
+        await second.locator('.ob-step1 .ob-google').click();
+        await expect(second.locator('.ob-account-avatar .ua-circle')).toHaveText('АО');
+        const rows = second.locator('.ob-summary .project-row');
+        await expect(rows.locator('.project-name')).toHaveText(['Геометрия', 'Алгебра']);
+        await expect(rows.locator('button, .project-actions')).toHaveCount(0);
+        await rows.last().click();
+        await expect(second.locator('#onboarding')).toHaveCount(0);
+        await expect(second.locator('#project-name')).toHaveValue('Алгебра');
+        await second.reload();
+        await expect(second.locator('#project-name')).toHaveValue('Алгебра');
+      } finally { await second.context().close(); }
+    } finally { await first.context().close(); }
+  });
+
   test('вход тестового пользователя одним нажатием без кода', async ({ browser }) => {
     const page = await device(browser);
     try {

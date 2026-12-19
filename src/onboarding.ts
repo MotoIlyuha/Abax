@@ -15,6 +15,10 @@ import {
   type AuthMode, type AuthResume,
 } from './auth';
 import { createCursorPicker, type CursorPicker } from './cursor-picker';
+import { createUserAvatar } from './avatar';
+import { paintIcon } from './icon-button';
+import { dayLabel, pagesLabel } from './format';
+import type { ProjectMeta } from './types';
 import { createAvatarEditor } from './avatar-editor';
 import { AVATAR_PHOTO_PX, MAX_AVATAR_PHOTO, cleanAvatar } from './avatar-value';
 import { DEFAULT_CURSOR_ID } from './cursors';
@@ -56,6 +60,7 @@ export interface OnboardingOptions {
   error?: string | null;
   /** Шаг «Создайте свой первый проект!»: null — шага нет. */
   project?(): FirstProjectStep | null;
+  openRecentProject?(id: string): Promise<boolean>;
   /** Подготовить стартовую доску после тестового входа. */
   onTestLogin?(): void;
   /** Окно закрыто (имя и курсор сохранены). */
@@ -284,6 +289,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   let avatarLoading = false;
   let returning = false;
   let switching = false;
+  let openingProject = false;
   let finished = false;
   let finishIntro: (() => void) | undefined;
   /** Что запомнить перед переходом к провайдеру входа. */
@@ -575,16 +581,22 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   function showAccount(name: string, owner: string): void {
     returning = true;
     const title = el('h2', 'ob-title', 'Вы вошли как ' + name);
+    const user = account()!.user;
+    const avatar = createUserAvatar({
+      name, avatar: user.avatar, cursorId: user.cursorId, status: 'online', bg: 'var(--accent-soft)', fg: 'var(--fg)',
+    }, 'ob-account-avatar');
+    avatar.inert = true;
+    avatar.disabled = true;
     const change = button('ob-btn ob-switch', 'Это не вы? Войти заново');
     const summary = el('div', 'ob-summary', 'Загружаем проекты…');
     summary.setAttribute('role', 'status');
     done.textContent = 'Начать работу';
-    s2.replaceChildren(title, change, summary, link, msg2, done);
+    s2.replaceChildren(avatar, title, change, summary, link, msg2, done);
     s2.classList.add('ob-returning');
     renderLink();
     if (opts.error) say2(authErrorText(opts.error));
     change.addEventListener('click', async () => {
-      if (switching) return;
+      if (switching || openingProject) return;
       switching = true;
       s2.inert = true;
       closeBtn.disabled = true;
@@ -600,11 +612,46 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
         say2(authErrorText('network'));
       }
     });
-    void api?.request<{ projects: { title: string }[] }>('GET', '/api/projects').then(({ projects }) => {
+    const open = opts.openRecentProject;
+    async function selectProject(id: string): Promise<void> {
+      if (!open || switching || openingProject || account()?.user.id !== owner) return;
+      openingProject = true;
+      s2.inert = true;
+      closeBtn.disabled = true;
+      say2('Открываем проект…', 'info');
+      let opened = false;
+      try {
+        opened = await open(id);
+      } catch {
+        // При сетевой ошибке оставляем список для повторной попытки.
+      } finally {
+        openingProject = false;
+        s2.inert = false;
+        closeBtn.disabled = false;
+      }
+      if (opened) finish();
+      else say2('Не удалось открыть проект. Попробуйте ещё раз.');
+    }
+
+    void api?.request<{ projects: ProjectMeta[] }>('GET', '/api/projects').then(({ projects }) => {
       if (!summary.isConnected || account()?.user.id !== owner) return;
       summary.textContent = projects.length ? 'Мои проекты в облаке: ' + projects.length : 'У вас пока нет проектов в облаке';
       for (const project of projects.slice(0, 3)) {
-        summary.append(el('div', 'ob-project-name', project.title || 'Без названия'));
+        const row = el('button', 'project-card project-row');
+        row.type = 'button';
+        row.dataset.project = project.id;
+        row.disabled = !open;
+        const icon = el('span', 'project-icon row');
+        icon.setAttribute('aria-hidden', 'true');
+        if (typeof project.icon === 'string' && project.icon) paintIcon(icon, project.icon);
+        else icon.innerHTML = ICONS.folder;
+        const main = el('span', 'project-main');
+        const label = el('span', 'project-name', project.name || 'Без названия');
+        label.title = label.textContent ?? '';
+        main.append(label, el('span', 'project-info', `${pagesLabel(project.pageCount)} · изменён ${dayLabel(project.updatedAt)}`));
+        row.append(icon, main);
+        row.addEventListener('click', () => void selectProject(project.id));
+        summary.append(row);
       }
       fitHeight();
     }).catch(() => {
@@ -740,7 +787,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   }
 
   function finish(): void {
-    if (switching) return;
+    if (switching || openingProject) return;
     if (returning) {
       writeOnboardingDraft(onboardingDraftKey(), null);
       acceptAccountProfile();

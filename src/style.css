@@ -4092,7 +4092,17 @@ form.ob-email { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin
 .ob-returning .ob-switch { margin: 0 auto 12px; min-height: 36px; border: 0; color: var(--accent); background: transparent; font-size: 14px; }
 .ob-returning .ob-switch:hover { background: var(--accent-soft); }
 .ob-summary { padding: 14px 16px; border: 1px solid var(--border-input); border-radius: 12px; color: var(--fg-secondary); font-size: 14px; }
-.ob-project-name { margin-top: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; color: var(--fg); }
+.ob-returning .ob-account-avatar { --ua-size: 58px; display: block; margin: 0 auto 12px; pointer-events: none; }
+.ob-summary:has(.project-row) { padding: 12px 0 0; text-align: center; }
+.ob-summary .project-row {
+  width: 100%; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; font: inherit; text-align: left;
+  background: transparent; color: var(--fg); border: 0; border-top: 1px solid var(--border);
+}
+.ob-summary .project-row:first-child { margin-top: 10px; }
+.ob-summary .project-row:last-child { border-radius: 0 0 11px 11px; }
+.ob-summary .project-row:hover { background: var(--hover); }
+.ob-summary .project-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ob-summary .project-icon { background: var(--surface-sunken); color: var(--fg-secondary); pointer-events: none; }
 .ob-continue { width: 100%; margin-top: 18px; }
 
 /* ----- Вход по почте: пружинное поле адреса и клетки кода (src/email-login.ts) ----- */
