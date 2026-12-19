@@ -72,6 +72,7 @@ jobs:
           mkdir out
           cp "release/Abax Setup $v.exe" "out/Abax.Setup.$v.exe"
           cp "release/Abax $v.exe" "out/Abax.$v.exe"
+          ls -lh out/
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
