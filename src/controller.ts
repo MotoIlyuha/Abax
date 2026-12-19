@@ -44,6 +44,7 @@ import {
   type AABB, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles, elementAABB, elementHandles,
   applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox, scaleElement, shapeHoldsText, snapValue, translateElement,
 } from './geom';
+import { hitLineHandle, insertLineNode, lineCurveOf, lineStyleFields, removeLineNode } from './line';
 import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser, sendPlanePlayback } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
@@ -678,8 +679,14 @@ export function initController(canvas: HTMLCanvasElement): void {
     const w = ls.x1 - ls.x0;
     const h = ls.y1 - ls.y0;
     if (Math.hypot(w, h) * state.camera.zoom < 3) { update(); return; } // случайный клик
-    let el: ShapeEl = { id: uid(), type: 'shape', shape: ls.shape, x: ls.x0, y: ls.y0, w, h, color: ls.color, width: ls.width, ...opacityField(ls.opacity) };
-    if (ls.shape !== 'line' && ls.shape !== 'arrow') {
+    let el: ShapeEl = {
+      id: uid(), type: 'shape', shape: ls.shape, x: ls.x0, y: ls.y0, w, h, color: ls.color, width: ls.width, ...opacityField(ls.opacity),
+      ...(ls.startCap ? { startCap: ls.startCap } : {}),
+      ...(ls.endCap ? { endCap: ls.endCap } : {}),
+      ...(ls.lineCurve ? { lineCurve: ls.lineCurve } : {}),
+      ...(ls.lineDash ? { lineDash: ls.lineDash } : {}),
+    };
+    if (ls.shape !== 'line') {
       el = { ...el, x: Math.min(ls.x0, ls.x1), y: Math.min(ls.y0, ls.y1), w: Math.abs(w), h: Math.abs(h) };
     }
     const plane = planeById(state.board.elements, ls.planeId);
@@ -1080,17 +1087,23 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'ellipse':
       case 'triangle':
       case 'line':
-      case 'arrow':
+      case 'arrow': {
         // толщина без множителя: фигура сразу выделяется и её толщина отражается в панели
+        const isArrowTool = tool === 'arrow';
+        const isLineTool = tool === 'line' || isArrowTool;
         state.drawingPlaneId = drawingPlaneAt(s.x, s.y)?.id ?? null;
         state.liveShape = {
           planeId: state.drawingPlaneId ?? undefined,
-          shape: tool, ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y,
+          shape: isLineTool ? 'line' : tool,
+          ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y,
           color: state.style.color, width: state.style.width, ...opacityField(state.style.opacity),
+          ...(isArrowTool ? { endCap: 'arrow' as const } : {}),
+          ...(isLineTool ? lineStyleFields(state.lineStyle.curve, state.lineStyle.dash) : {}),
         };
         action = { pid: e.pointerId, kind: 'shape' };
         update();
         break;
+      }
       case 'cube':
       case 'box':
       case 'prism':
@@ -1141,8 +1154,23 @@ export function initController(canvas: HTMLCanvasElement): void {
                 const plane = planeById(state.board.elements, sel.planeId);
                 if (!plane || !planeContains(plane, hp.x, hp.y) || !planeContains(plane, s.x, s.y)) continue;
               }
-              if (Math.hypot(hp.x - s.x, hp.y - s.y) <= r) {
+              const hit = sel.type === 'shape' && sel.shape === 'line'
+                ? hitLineHandle(hp, s.x, s.y, state.camera.zoom, HANDLE_HIT_PX)
+                : Math.hypot(hp.x - s.x, hp.y - s.y) <= r;
+              if (hit) {
                 state.liveEdit = true;
+                if (sel.type === 'shape' && sel.shape === 'line' && hp.h.kind === 'insert') {
+                  // вставка промежуточного узла на месте ручки: пишем один шаг истории на завершении перетаскивания
+                  const insertIndex = hp.h.i;
+                  const pre = state.board.elements;
+                  const withNode = editInBoard(sel, el => insertLineNode(el as ShapeEl, insertIndex, { x: s.x, y: s.y }));
+                  replaceElements(state.board.elements.map(x => (x.id === sel.id ? withNode : x)));
+                  action = {
+                    pid: e.pointerId, kind: 'handle', el: withNode, h: { kind: 'node', i: insertIndex }, pre, changed: true,
+                    others: guideTargets(new Set([sel.id])),
+                  };
+                  return;
+                }
                 if (sel.type === 'poly' && hp.h.kind === 'insert') {
                   // вставка узла на месте ручки — и сразу тянем его
                   const withNode = insertPolyNode(sel, hp.h.i, { x: s.x, y: s.y, p: 0.5 });
@@ -1502,7 +1530,7 @@ export function initController(canvas: HTMLCanvasElement): void {
                 ? state.liveTrigonometricCircle
                 : state.liveCoordinatePlane;
         if (ls) {
-          const isLine = 'shape' in ls && (ls.shape === 'line' || ls.shape === 'arrow');
+          const isLine = 'shape' in ls && ls.shape === 'line';
           // модификаторы как при resize: Alt — от центра, Shift/Ctrl — пропорции/45°;
           // куб и шар всегда вписываются в квадрат
           let dx = s.x - ls.ax0, dy = s.y - ls.ay0;
@@ -1550,9 +1578,9 @@ export function initController(canvas: HTMLCanvasElement): void {
         // направляющие: у ручки размера неповёрнутого элемента — по краю, который тянут; у конца линии и узла — по точке
         const h = a.h;
         const rotated = 'rot' in a.el && !!a.el.rot;
-        const guided = a.others && (h.kind === 'end' || h.kind === 'node' || (h.kind === 'resize' && !rotated)) ? a.others : null;
-        const gx = guided !== null && (h.kind !== 'resize' || h.dx !== 0);
-        const gy = guided !== null && (h.kind !== 'resize' || h.dy !== 0);
+        const guided = a.others && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment' || (h.kind === 'resize' && !rotated)) ? a.others : null;
+        const gx = guided !== null && (h.kind === 'segment' ? h.axis === 'x' : h.kind !== 'resize' || h.dx !== 0);
+        const gy = guided !== null && (h.kind === 'segment' ? h.axis === 'y' : h.kind !== 'resize' || h.dy !== 0);
         if (guided) {
           const tol = GUIDE_SNAP_PX / state.camera.zoom;
           const sx = gx ? alignShift([snapped.x], guided, 'x', tol) : null;
@@ -1852,9 +1880,23 @@ export function initController(canvas: HTMLCanvasElement): void {
       return;
     }
     if (activeTool() !== 'select') return;
-    // удаление узла ломаной двойным кликом по ручке
+    // удаление узла ломаной или промежуточного узла линии двойным кликом по ручке
     if (state.selection.size === 1) {
       const sel = state.board.elements.find(el => state.selection.has(el.id));
+      if (sel && sel.type === 'shape' && sel.shape === 'line' && lineCurveOf(sel) !== 'ortho') {
+        const hs = elementHandles(fromPlane(sel, state.board.elements), state.camera.zoom);
+        const r = HANDLE_HIT_PX / state.camera.zoom;
+        for (const hp of hs) {
+          if (hp.h.kind === 'node' && Math.hypot(hp.x - s.x, hp.y - s.y) <= r) {
+            const reduced = removeLineNode(sel, hp.h.i);
+            if (reduced) {
+              pushHistory(state.board.elements);
+              replaceElements(state.board.elements.map(x => (x.id === sel.id ? reduced : x)));
+            }
+            return;
+          }
+        }
+      }
       if (sel && sel.type === 'poly') {
         const hs = elementHandles(sel, state.camera.zoom);
         const r = HANDLE_HIT_PX / state.camera.zoom;

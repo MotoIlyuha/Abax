@@ -58,7 +58,7 @@ describe('надпись в фигуре', () => {
     expect(shapeHoldsText(rect({ shape: 'ellipse' }))).toBe(true);
     expect(shapeHoldsText(rect({ shape: 'triangle' }))).toBe(true);
     expect(shapeHoldsText(rect({ shape: 'line' }))).toBe(false);
-    expect(shapeHoldsText(rect({ shape: 'arrow' }))).toBe(false);
+    expect(shapeHoldsText(rect({ shape: 'line', endCap: 'arrow' }))).toBe(false);
     expect(shapeHoldsText(text())).toBe(false);
     expect(shapeHoldsText(null)).toBe(false);
   });
@@ -269,7 +269,7 @@ describe('hitTest', () => {
   });
 
   it('линия и стрелка - по расстоянию до отрезка', () => {
-    const l = rect({ shape: 'arrow', w: 100, h: 0 });
+    const l = rect({ shape: 'line', endCap: 'arrow', w: 100, h: 0 });
     expect(hitTest(l, 50, 3, 1)).toBe(true);
     expect(hitTest(l, 50, 10, 1)).toBe(false);
   });
@@ -327,11 +327,12 @@ describe('hitTest', () => {
 });
 
 describe('elementHandles', () => {
-  it('линия - две концевые ручки', () => {
+  it('линия - две концевые ручки и точка вставки на середине', () => {
     const hs = elementHandles(rect({ shape: 'line', x: 1, y: 2, w: 10, h: 20 }), 1);
     expect(hs).toEqual([
       { h: { kind: 'end', i: 0 }, x: 1, y: 2 },
       { h: { kind: 'end', i: 1 }, x: 11, y: 22 },
+      { h: { kind: 'insert', i: 0 }, x: 6, y: 12 },
     ]);
   });
 
@@ -388,8 +389,8 @@ describe('applyHandle', () => {
   const resize = (dx: -1 | 0 | 1, dy: -1 | 0 | 1): Handle => ({ kind: 'resize', dx, dy });
 
   it('концы линии и стрелки сохраняют противоположный конец', () => {
-    for (const shape of ['line', 'arrow'] as const) {
-      const l = rect({ shape, x: 0, y: 0, w: 10, h: 10 });
+    for (const endCap of [undefined, 'arrow'] as const) {
+      const l = rect({ shape: 'line', endCap, x: 0, y: 0, w: 10, h: 10 });
       // начало двигается к (5, 5), конец остаётся в (10, 10)
       expect(applyHandle(l, { kind: 'end', i: 0 }, pt(5, 5))).toMatchObject({ x: 5, y: 5, w: 5, h: 5 });
       // переход через противоположный конец даёт отрицательные w/h без сдвига конца

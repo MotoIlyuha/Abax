@@ -3,7 +3,7 @@ import { clearStickyTool, stickyTool } from './sticky-tool';
 import { clearRunField, TEXT_FLAGS } from './text-runs';
 import { clearStarter, starterId } from './sync-state';
 import type {
-  BoardSettings, Camera, Element, PlanTier, FadeStroke, Flash, GridMode, Guide, LaserPt, RemoteLaser, StikyNoteEl, Page, Project, ProjectMeta, Pt, ShapeEl, SolidKind,
+  BoardSettings, Camera, Element, LineCap, LineCurve, LineDash, PlanTier, FadeStroke, Flash, GridMode, Guide, LaserPt, RemoteLaser, StikyNoteEl, Page, Project, ProjectMeta, Pt, ShapeEl, SolidKind,
   TextAlign, TextEl, TextVAlign, ToolId,
 } from './types';
 import { hasBaseSides, SIDES_MAX, SIDES_MIN, solidSides } from './solid';
@@ -37,10 +37,14 @@ interface LiveBounds {
 
 export interface LiveShape extends LiveBounds {
   planeId?: string;
-  shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
+  shape: 'rect' | 'ellipse' | 'triangle' | 'line';
   color: string;
   width: number;
   opacity?: number;
+  startCap?: LineCap;
+  endCap?: LineCap;
+  lineCurve?: LineCurve;
+  lineDash?: LineDash;
 }
 
 /** Тело в процессе протягивания: прямоугольник, в который оно вписывается. */
@@ -101,6 +105,8 @@ export interface AppState {
   presets: Record<PresetKind, PresetSet>;
   /** Цвет новых липких стикеров. */
   stikyNoteColor: string;
+  /** Стиль изгиба и штриха для новых линий и стрелок. */
+  lineStyle: { curve: LineCurve; dash: LineDash };
   settings: BoardSettings;
   selection: Set<string>;
   attachmentPreview: { item: string; base: string }[] | null;
@@ -193,6 +199,7 @@ export const state: AppState = {
     other: { list: [{ color: '#1f2329', width: 4 }], active: 0 },
   },
   stikyNoteColor: '#ffe066',
+  lineStyle: { curve: 'straight', dash: 'solid' },
   settings: {
     toolbarPos: 'left', toolbarDetachable: false, toolbarFloat: null, snapToGrid: false, wheelMode: 'zoom', pageTransition: 'slide',
     pageKeyMod: 'alt', mouseMode: 'pages', mouseBindings: { '1': null, '3': null, '4': null }, newPageKey: DEFAULT_NEW_PAGE_KEY, animationMode: 'enhanced', hideUndoRedo: false, showPresentInMenu: true,
@@ -761,6 +768,11 @@ export interface StylePatch extends TextLayoutStyle {
   /** Выравнивание надписи внутри фигуры. */
   align?: TextAlign;
   valign?: TextVAlign;
+  /** Свойства линии и стрелки. */
+  startCap?: LineCap;
+  endCap?: LineCap;
+  lineCurve?: LineCurve;
+  lineDash?: LineDash;
 }
 
 function applyTextLayout<T extends TextLayoutStyle>(el: T, patch: TextLayoutStyle): T {
@@ -824,10 +836,16 @@ function styledElement(el: Element, p: StylePatch): Element {
       if (p.valign !== undefined) set.valign = p.valign;
     }
   }
-  if (p.fill !== undefined && el.type === 'shape' && el.shape !== 'line' && el.shape !== 'arrow') set.fill = p.fill;
-  if (el.type === 'shape' && el.shape !== 'line' && el.shape !== 'arrow') {
+  if (p.fill !== undefined && el.type === 'shape' && el.shape !== 'line') set.fill = p.fill;
+  if (el.type === 'shape' && el.shape !== 'line') {
     if (p.fillOpacity !== undefined) set.fillOpacity = p.fillOpacity;
     else if (p.opacity !== undefined && el.fillOpacity === undefined) set.fillOpacity = el.opacity ?? 1;
+  }
+  if (el.type === 'shape' && el.shape === 'line') {
+    if (p.startCap !== undefined) set.startCap = p.startCap;
+    if (p.endCap !== undefined) set.endCap = p.endCap;
+    if (p.lineCurve !== undefined) set.lineCurve = p.lineCurve;
+    if (p.lineDash !== undefined) set.lineDash = p.lineDash;
   }
   if (p.opacity !== undefined) set.opacity = p.opacity;
   if (p.radius !== undefined && (el.type === 'image' || (el.type === 'shape' && el.shape === 'rect'))) set.radius = p.radius;
@@ -844,9 +862,35 @@ function styledElement(el: Element, p: StylePatch): Element {
     if (out.textSize === 0) delete out.textSize;
     if (out.align === 'center') delete out.align;
     if (out.valign === 'middle') delete out.valign;
+    if (out.startCap === 'none') delete out.startCap;
+    if (out.endCap === 'none') delete out.endCap;
+    if (out.lineCurve === 'straight') delete out.lineCurve;
+    if (out.lineDash === 'solid') delete out.lineDash;
     for (const key of TEXT_FLAGS) if (out[key] === false) delete out[key];
   }
   return (textLayout ? applyTextLayout(out, p) : out) as unknown as Element;
+}
+
+/** Обновляет стиль новых линий и стрелок. */
+export function setLineStyle(patch: Partial<{ curve: LineCurve; dash: LineDash }>): void {
+  state.lineStyle = { ...state.lineStyle, ...patch };
+  update();
+}
+
+/** Меняет местами наконечники начала и конца у всех выделенных линий одним шагом истории. */
+export function swapLineCaps(): void {
+  if (state.selection.size === 0) return;
+  const prev = state.board.elements;
+  const next = prev.map(el => {
+    if (!state.selection.has(el.id) || el.type !== 'shape' || el.shape !== 'line') return el;
+    const startCap = el.endCap ?? 'none';
+    const endCap = el.startCap ?? 'none';
+    if (startCap === (el.startCap ?? 'none') && endCap === (el.endCap ?? 'none')) return el;
+    return styledElement(el, { startCap, endCap });
+  });
+  if (next.every((el, i) => el === prev[i])) return;
+  pushHistory(prev);
+  replaceElements(next);
 }
 
 /**
@@ -869,7 +913,7 @@ export function colorElement(id: string, color: string, fill: boolean): void {
     if (el.id !== id) return el;
     if (el.type === 'stikyNote') return { ...el, color };
     if (el.type === 'task') return el;
-    const useFill = fill && el.type === 'shape' && el.shape !== 'line' && el.shape !== 'arrow';
+    const useFill = fill && el.type === 'shape' && el.shape !== 'line';
     return styledElement(el, useFill ? { fill: color } : { color });
   });
   if (next.every((el, i) => el === prev[i])) return;

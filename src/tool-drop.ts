@@ -1,8 +1,9 @@
 // Фигуры и стереометрические тела при перетаскивании имеют постоянный экранный размер.
 // Липкий стикер сохраняет свой размер на холсте при любом масштабе.
 
-import type { Element, PolyEl, Pt, ShapeEl, SolidKind, ToolId } from './types';
+import type { Element, LineCurve, LineDash, PolyEl, Pt, ShapeEl, SolidKind, ToolId } from './types';
 import { STIKY_NOTE_W, STIKY_NOTE_H } from './geom';
+import { lineStyleFields } from './line';
 import { fitSolid, SOLID_CLICK_SIZE } from './solid';
 import { opacityField } from './state';
 import { createCoordinatePlane, fitPlaneFrame, PLANE_CLICK_SIZE } from './coordinate-plane';
@@ -15,7 +16,6 @@ const SHAPE_SIZE: Record<ShapeEl['shape'], [number, number]> = {
   ellipse: [180, 120],
   triangle: [160, 140],
   line: [180, 110],
-  arrow: [180, 110],
 };
 
 /** Ломаная без протягивания — знакомый зигзаг, как на иконке инструмента. */
@@ -39,6 +39,7 @@ export interface DropStyle {
   color: string;
   width: number;
   opacity?: number;
+  lineStyle?: { curve: LineCurve; dash: LineDash };
 }
 
 /**
@@ -88,17 +89,22 @@ export function toolDropElement(
     };
     return poly;
   }
+  if (tool === 'line' || tool === 'arrow') {
+    const [sw, sh] = SHAPE_SIZE.line;
+    const w = sw / zoom;
+    const h = sh / zoom;
+    return {
+      id, type: 'shape', shape: 'line',
+      x: at.x - w / 2, y: at.y + h / 2, w, h: -h,
+      color: style.color, width: style.width, ...opacityField(style.opacity),
+      ...(tool === 'arrow' ? { endCap: 'arrow' as const } : {}),
+      ...lineStyleFields(style.lineStyle?.curve, style.lineStyle?.dash),
+    };
+  }
   const shape = tool as ShapeEl['shape'];
   const [sw, sh] = SHAPE_SIZE[shape];
   const w = sw / zoom;
   const h = sh / zoom;
-  if (shape === 'line' || shape === 'arrow') {
-    return {
-      id, type: 'shape', shape,
-      x: at.x - w / 2, y: at.y + h / 2, w, h: -h,
-      color: style.color, width: style.width, ...opacityField(style.opacity),
-    };
-  }
   return {
     id, type: 'shape', shape,
     x: at.x - w / 2, y: at.y - h / 2, w, h,

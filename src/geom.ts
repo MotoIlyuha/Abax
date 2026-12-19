@@ -4,6 +4,7 @@ import { fitTrigCircleFrame, resizeTrigonometricCircle } from './trigonometric-c
 import { fromPlane, isPlaneContent, planeById } from './coordinate-plane-content';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
+import { applyLineHandle, lineAABB, lineHandles, lineHitTest } from './line';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
 import { widthAt } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
@@ -266,9 +267,10 @@ export function elementAABB(el: Element): AABB {
     }
     case 'shape': {
       const s = el as ShapeEl;
+      if (s.shape === 'line') return lineAABB(s);
       const x0 = Math.min(s.x, s.x + s.w), y0 = Math.min(s.y, s.y + s.h);
       const x1 = Math.max(s.x, s.x + s.w), y1 = Math.max(s.y, s.y + s.h);
-      if (s.shape !== 'line' && s.shape !== 'arrow' && s.rot) {
+      if (s.rot) {
         // bbox повёрнутого прямоугольника: поворачиваем углы вокруг центра
         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         const cos = Math.cos(s.rot), sin = Math.sin(s.rot);
@@ -403,8 +405,7 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
     }
     case 'shape': {
       const s = el as ShapeEl;
-      if (s.shape === 'line' || s.shape === 'arrow')
-        return distToSeg(x, y, s.x, s.y, s.x + s.w, s.y + s.h) <= tol + s.width;
+      if (s.shape === 'line') return lineHitTest(s, x, y, tol);
       const lx0 = Math.min(s.x, s.x + s.w), ly0 = Math.min(s.y, s.y + s.h);
       const lx1 = Math.max(s.x, s.x + s.w), ly1 = Math.max(s.y, s.y + s.h);
       let px = x, py = y;
@@ -533,12 +534,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
   switch (el.type) {
     case 'shape': {
       const s = el as ShapeEl;
-      if (s.shape === 'line' || s.shape === 'arrow') {
-        return [
-          { h: { kind: 'end', i: 0 }, x: s.x, y: s.y },
-          { h: { kind: 'end', i: 1 }, x: s.x + s.w, y: s.y + s.h },
-        ];
-      }
+      if (s.shape === 'line') return lineHandles(s, zoom);
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
       const rot = s.rot ?? 0;
       const cos = Math.cos(rot), sin = Math.sin(rot);
@@ -676,9 +672,8 @@ function applyResizeMods(
 export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, rotateAngle?: number): Element {
   if (el.type === 'shape') {
     const s = el as ShapeEl;
-    if (h.kind === 'end') {
-      if (h.i === 0) return { ...s, x: pt.x, y: pt.y, w: s.x + s.w - pt.x, h: s.y + s.h - pt.y };
-      return { ...s, w: pt.x - s.x, h: pt.y - s.y };
+    if (s.shape === 'line' && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment')) {
+      return applyLineHandle(s, h, pt);
     }
     if (h.kind === 'rotate') {
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
@@ -849,6 +844,7 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       const nw = el.w * sx, nh = el.h * sy;
       const ncx = mx(el.x + el.w / 2), ncy = my(el.y + el.h / 2);
       const next: ShapeEl = { ...el, x: ncx - nw / 2, y: ncy - nh / 2, w: nw, h: nh };
+      if (el.pts) next.pts = el.pts.map(p => ({ x: p.x * sx, y: p.y * sy }));
       if (el.textSize) next.textSize = Math.max(1, el.textSize * sy);
       if (el.radius) next.radius = el.radius * Math.min(sx, sy);
       return next;

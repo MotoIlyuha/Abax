@@ -23,7 +23,8 @@ describe('координаты плоскости', () => {
     const shape = {
       id: 'arrow',
       type: 'shape',
-      shape: 'arrow',
+      shape: 'line',
+      endCap: 'arrow',
       x: 280,
       y: 120,
       w: 40,

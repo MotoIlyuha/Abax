@@ -1,3 +1,4 @@
+import { isLineCurve, isLineDash } from './line';
 import { PAGE_TRANSITIONS } from './board-settings';
 import { DEFAULT_NEW_PAGE_KEY, newPageKeyProblem } from './hotkeys';
 import { resolveAnimationMode } from './motion';
@@ -28,7 +29,12 @@ export function saveCustomColors(list: string[]): void {
 export function persistStyle(): void {
   localStorage.setItem(
     STYLE_KEY,
-    JSON.stringify({ ...state.style, stikyNoteColor: state.stikyNoteColor, presets: state.presets }),
+    JSON.stringify({
+      ...state.style,
+      stikyNoteColor: state.stikyNoteColor,
+      lineStyle: state.lineStyle,
+      presets: state.presets,
+    }),
   );
 }
 
@@ -59,6 +65,12 @@ export function restoreStyle(): void {
     const savedColor = v?.stikyNoteColor ?? v?.noteColor;
     if (typeof savedColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(savedColor)) {
       state.stikyNoteColor = savedColor;
+    }
+    if (v?.lineStyle && typeof v.lineStyle === 'object') {
+      state.lineStyle = {
+        curve: isLineCurve(v.lineStyle.curve) ? v.lineStyle.curve : 'straight',
+        dash: isLineDash(v.lineStyle.dash) ? v.lineStyle.dash : 'solid',
+      };
     }
   } catch {
     /* нет сохранённого стиля — дефолт */

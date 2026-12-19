@@ -1374,6 +1374,62 @@ body:not(.no-motion) .stiky-note-stack.peeling .stiky-note-sheet--next {
 .ctx-align-row { display: flex; gap: 2px; }
 .ctx-align-row + .ctx-align-row { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
 
+/* настройки линии в ЦТ: тип изгиба и тип линии */
+.ctx-line-opts { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 8px; }
+.ctx-line-seg {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--hover);
+}
+.ctx-line-pill {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: 7px;
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+.ctx-line-seg.line-pill-css .ctx-line-pill {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+body.no-ui-anim .ctx-line-pill { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .ctx-line-pill { transition: none !important; }
+}
+.ctx-line-btn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ctx-line-btn:hover { color: var(--fg); }
+.ctx-line-btn.active { color: var(--accent); }
+.ctx-line-btn svg { width: 18px; height: 18px; }
+
+/* компактное горизонтальное меню наконечников линии */
+.ctx-panel[data-kind="lineCap"] {
+  flex-direction: row;
+  gap: 2px;
+  width: max-content;
+  padding: 4px;
+}
+.ctx-panel[data-kind="lineCap"]:not(.mm-in, .mm-out) { animation: none; }
+.ctx-line-cap-btn svg, .qm-line-cap svg { width: 20px; height: 20px; }
+.qm-line-swap svg { width: 18px; height: 18px; }
+
 /* число сторон основания призмы/пирамиды: − n = 4 + */
 .qm-sides { display: flex; align-items: center; }
 .qm-step { width: 24px; font-size: 17px; line-height: 1; }
@@ -2849,10 +2905,10 @@ body.comment-tool #task-overlay .task-foot { pointer-events: none; }
   pointer-events: none;
   will-change: transform, width, height, opacity;
 }
-#toolbar .tool, #quick-menu .qm-btn, :is(#text-format-panel, #text-list-panel) .qm-btn, .ctx-font-chip, .ctx-shapes .tool, #view-menu .view-page[data-level="interactions"] .view-switch { position: relative; z-index: 1; }
+#toolbar .tool, #quick-menu .qm-btn, :is(#text-format-panel, #text-list-panel, #line-cap-panel) .qm-btn, .ctx-font-chip, .ctx-shapes .tool, #view-menu .view-page[data-level="interactions"] .view-switch { position: relative; z-index: 1; }
 .ctx-font-chips, .ctx-shapes, #view-menu .view-page[data-level="interactions"]:not(.mm-leaving) { position: relative; }
 body:not(.no-motion) :is(#toolbar .tool, #quick-menu .qm-btn, .ctx-font-chip, .ctx-shapes .tool):hover:not(.active):not(.gesture-hover) { background: transparent; }
-body:not(.no-motion) :is(#text-format-panel, #text-list-panel):has(> .mt-hl) .qm-btn:hover { background: transparent; }
+body:not(.no-motion) :is(#text-format-panel, #text-list-panel, #line-cap-panel):has(> .mt-hl) .qm-btn:hover { background: transparent; }
 /* подменю «Взаимодействия» в МВВ: при «Улучшенных» анимациях вместо своего фона — подсветка панели инструментов */
 body:not(.no-motion) #view-menu .view-page[data-level="interactions"] .view-switch:hover { background: transparent; }
 body.no-motion .mt-hl { display: none; }

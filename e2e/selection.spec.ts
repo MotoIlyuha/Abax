@@ -605,7 +605,16 @@ test.describe('размер выделения', () => {
       await board.groupTool('shapes', shape);
       await board.drag([{ x: 400, y: 300 }, { x: 520, y: 380 }]);
       const created = (await board.elements())[0];
-      expect(created).toMatchObject({ type: 'shape', shape, x: 400, y: 300, w: 120, h: 80 });
+      expect(created).toMatchObject({
+        type: 'shape',
+        shape: 'line',
+        x: 400,
+        y: 300,
+        w: 120,
+        h: 80,
+        ...(shape === 'arrow' ? { endCap: 'arrow' } : {}),
+      });
+      if (shape === 'line') expect(created.endCap).toBeUndefined();
       expect((await board.state()).selection).toEqual([created.id]);
 
       // тянем начальную ручку за конечную точку: конец остаётся в (520, 380), вектор инвертируется

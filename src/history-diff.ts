@@ -3,6 +3,7 @@
 // сравниваются по id и ссылке, а поля — только у изменённых.
 
 import type { Element } from './types';
+import { hasAnyLineCap } from './line';
 
 /** Форма слова для числа: 1 → 0 («объект»), 2–4 → 1 («объекта»), 5–20 → 2 («объектов»). */
 export function pluralIndex(n: number): 0 | 1 | 2 {
@@ -26,12 +27,13 @@ const noun = (one: string, few: string, many: string, g: Gender): Noun => ({ for
 
 const OBJECT = noun('объект', 'объекта', 'объектов', 'm');
 
+const ARROW = noun('стрелка', 'стрелки', 'стрелок', 'f');
+
 const SHAPE_NOUNS: Record<string, Noun> = {
   rect: noun('прямоугольник', 'прямоугольника', 'прямоугольников', 'm'),
   ellipse: noun('эллипс', 'эллипса', 'эллипсов', 'm'),
   triangle: noun('треугольник', 'треугольника', 'треугольников', 'm'),
   line: noun('линия', 'линии', 'линий', 'f'),
-  arrow: noun('стрелка', 'стрелки', 'стрелок', 'f'),
 };
 
 const SOLID_NOUNS: Record<string, Noun> = {
@@ -66,7 +68,9 @@ const TASK = noun('задание', 'задания', 'заданий', 'n');
 function nounOf(el: Element): Noun {
   switch (el.type) {
     case 'stroke': return el.tool === 'highlighter' ? HIGHLIGHT : DRAWING;
-    case 'shape': return SHAPE_NOUNS[el.shape] ?? OBJECT;
+    case 'shape':
+      if (el.shape === 'line') return hasAnyLineCap(el) ? ARROW : SHAPE_NOUNS.line;
+      return SHAPE_NOUNS[el.shape] ?? OBJECT;
     case 'poly': return el.closed ? POLYGON : POLYLINE;
     case 'text': return TEXT;
     case 'math': return FORMULA;
@@ -131,6 +135,7 @@ const GEOMETRY_KEYS = new Set(['x', 'y', 'w', 'h', 'd', 'pts', 'baseId']);
 /** Оформление: цвет, толщина, прозрачность, начертание, выравнивание, кегль, скругление. */
 const STYLE_KEYS = new Set([
   'color', 'width', 'opacity', 'fill', 'fillOpacity', 'bold', 'italic', 'underline', 'strike', 'align', 'valign', 'radius', 'size', 'textSize', 'runs',
+  'startCap', 'endCap', 'lineCurve', 'lineDash',
 ]);
 /** Правка текста может заодно поменять разметку фрагментов и размер блока. */
 const TEXT_EXTRA_KEYS = new Set(['text', 'runs', 'w', 'h']);

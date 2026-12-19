@@ -1,4 +1,5 @@
 import { measurePath, type InkPoint } from './ink-path';
+import { lineSampledPath } from './line';
 import type { Pt, ShapeEl, PolyEl } from './types';
 
 const SAMPLES = 96;
@@ -7,7 +8,7 @@ const wrap = (value: number) => value - Math.floor(value);
 function outline(shape: ShapeEl | PolyEl): InkPoint[] {
   if (shape.type === 'poly') return [...shape.pts, shape.pts[0]];
   const { x, y, w, h } = shape;
-  if (shape.shape === 'line') return [{ x, y }, { x: x + w, y: y + h }];
+  if (shape.shape === 'line') return lineSampledPath(shape);
   const a = w / 2, b = h / 2;
   let local: number[][];
   if (shape.shape === 'ellipse') {

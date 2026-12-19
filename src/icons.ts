@@ -1,7 +1,7 @@
 // Все иконки интерфейса — одним каталогом. Это статичные константы: пользовательских данных
 // в разметке нет, поэтому их безопасно вставлять через innerHTML.
 
-import type { GridMode, TextAlign, TextVAlign } from './types';
+import type { GridMode, LineCap, LineCurve, LineDash, TextAlign, TextVAlign } from './types';
 import type { NoticeIcon } from './notify-center';
 import reactionStamps from '../shared/reaction-stamps.json';
 
@@ -329,3 +329,34 @@ export const PANEL_COLLAPSE_ICON = svg('<path d="M9 6l6 6-6 6"/>');
 
 /** Пипетка: взять цвет с экрана. */
 export const EYEDROPPER_ICON = svg('<path d="M14.5 4.5l5 5"/><path d="M17 2.8a2.1 2.1 0 0 1 3 0l1.2 1.2a2.1 2.1 0 0 1 0 3L18.5 9.7l-4.2-4.2z"/><path d="M15.5 8.5L6.8 17.2 4 18l-1 3 3-1 .8-2.8"/><path d="M12.6 5.6l5.8 5.8"/>');
+
+const LINE_CAP_PATHS: Record<LineCap, string> = {
+  none: '<path d="M3 12h18"/>',
+  arrow: '<path d="M3 12h17M13 4.5 20.5 12 13 19.5"/>',
+  stealth: '<path d="M3 12h10"/><path d="M21.5 12 7.5 4.2l4.8 7.8-4.8 7.8z" fill="currentColor" stroke="none"/>',
+  sharp: '<path d="M3 12h7.5"/><path d="M22 12 6.5 7.2l2.5 4.8-2.5 4.8z" fill="currentColor" stroke="none"/>',
+  triangle: '<path d="M3 12h8.5"/><path d="M21.5 12 10 4.2v15.6z" fill="currentColor" stroke="none"/>',
+};
+
+/** Иконка наконечника линии; start смотрит влево, end смотрит вправо. */
+export function lineCapIcon(cap: LineCap, side: 'start' | 'end'): string {
+  const inner = LINE_CAP_PATHS[cap];
+  return svg(side === 'start' ? `<g transform="translate(24 0) scale(-1 1)">${inner}</g>` : inner);
+}
+
+/** Иконка «Поменять местами» для наконечников начала и конца. */
+export const LINE_SWAP_ICON = svg('<path d="M4 8h16M16 4l4 4-4 4M20 16H4M8 12l-4 4 4 4"/>');
+
+/** Иконки типа изгиба линии в ЦТ. */
+export const LINE_CURVE_ICONS: Record<LineCurve, string> = {
+  straight: svg('<path d="M4 18L10 10L15 14L20 6"/>'),
+  ortho: svg('<path d="M4 18H9.5A2.5 2.5 0 0 0 12 15.5V8.5A2.5 2.5 0 0 1 14.5 6H20"/>'),
+  curve: svg('<path d="M4 18C12 18 12 6 20 6"/>'),
+};
+
+/** Иконки типа штриха линии в ЦТ. */
+export const LINE_DASH_ICONS: Record<LineDash, string> = {
+  solid: svg('<path d="M3 12h18"/>'),
+  dashed: svg('<path d="M3 12h4.5M9.75 12h4.5M16.5 12H21"/>'),
+  dotted: svg('<path d="M4 12h.01M9.33 12h.01M14.66 12h.01M20 12h.01" stroke-width="2.6"/>'),
+};
