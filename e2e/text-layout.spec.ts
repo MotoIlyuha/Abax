@@ -28,6 +28,7 @@ for (const target of ['text', 'shape', 'stikyNote', 'table'] as const) {
     await menu.getByRole('button', { name: 'Список', exact: true }).click();
     const list = page.getByRole('group', { name: 'Список' });
     await expect(list).toHaveCSS('flex-direction', 'row');
+    await expect(list.locator('.panel-grip')).toHaveCount(0);
     for (const title of ['Маркированный список', 'Нумерованный список']) {
       const option = list.getByRole('button', { name: title });
       await expect(option.locator('svg')).toBeVisible();

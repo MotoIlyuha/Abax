@@ -1154,8 +1154,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     );
     ctxLayerEl().appendChild(el);
     buildPanelBody(cp);
-    // Меню наконечников и форматирования текста не перетаскиваются.
-    if (kind !== 'lineCap' && kind !== 'format') el.prepend(buildCtxBar(cp));
+    // Компактные меню наконечников, форматирования и списка не перетаскиваются.
+    if (kind !== 'lineCap' && kind !== 'format' && kind !== 'list') el.prepend(buildCtxBar(cp));
     if (isCompactMenu) {
       const anchor = ctxAnchor(cp);
       const pop = kind === 'lineCap' ? lineCapTrigger(lineCapSide) : undefined;
@@ -2400,7 +2400,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function rebuildPanel(cp: CtxPanel): void {
     cp.el.textContent = '';
     buildPanelBody(cp);
-    if (cp.kind !== 'lineCap') cp.el.prepend(buildCtxBar(cp));
+    if (cp.kind !== 'lineCap' && cp.kind !== 'format' && cp.kind !== 'list') cp.el.prepend(buildCtxBar(cp));
     cp.baseHeight = 0;
     positionCtxPanel(cp);
   }
