@@ -60,7 +60,7 @@ test('Вход по QR-коду, отказ на телефоне, ручной 
     await phone.goto(base + '/#device=' + next.key);
     await expect(phone.locator('.device-check')).toHaveText(await page.locator('.device-check').innerText());
     await phone.locator('.device-dialog > button').click();
-    await phone.getByText('Подключить устройство', { exact: true }).click();
+    await phone.getByRole('button', { name: 'Подключить устройство', exact: true }).click();
     await phone.getByLabel('Код подключения').fill(number);
     await phone.locator('.device-connect button').click();
     await expect(phone.locator('.device-check')).toHaveText(await page.locator('.device-check').innerText());
