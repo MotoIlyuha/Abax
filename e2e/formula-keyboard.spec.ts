@@ -77,6 +77,12 @@ test('выбор режима, редактирование, буфер обме
     ['MathML', created.mathml],
   ]) {
     await board.quickMenu.getByRole('button', { name: 'Копировать формулу как' }).click();
+    const formats = board.quickMenu.locator('.qm-math-copy-formats');
+    const options = await formats.getByRole('button').all();
+    const positions = await Promise.all(options.map((option) => option.boundingBox()));
+    expect(positions[0]!.y).toBe(positions[1]!.y);
+    expect(positions[1]!.x).toBeGreaterThan(positions[0]!.x);
+    expect((await formats.boundingBox())!.y).toBeLessThan((await board.quickMenu.boundingBox())!.y);
     await board.quickMenu.getByRole('button', { name: label, exact: true }).click();
     await expect
       .poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n')))

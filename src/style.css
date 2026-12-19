@@ -7912,7 +7912,6 @@ body.no-ui-anim .math-model-popup { animation: none; }
 .qm-math-copy { position: relative; }
 .qm-math-copy summary { list-style: none; }
 .qm-math-copy summary::-webkit-details-marker { display: none; }
-.qm-math-dropdown::after { content: ''; position: absolute; right: 3px; bottom: 4px; border: 3px solid transparent; border-bottom-color: currentColor; border-right-color: currentColor; }
 .qm-math-formats {
   position: absolute;
   left: 0;
@@ -7927,6 +7926,8 @@ body.no-ui-anim .math-model-popup { animation: none; }
   box-shadow: var(--shadow);
 }
 .qm-math-formats button:hover:not(:disabled) { background: var(--accent-soft); }
+.qm-math-copy-formats { display: flex; top: auto; bottom: calc(100% + 6px); width: max-content; }
+.qm-math-copy-formats.below { top: calc(100% + 6px); bottom: auto; }
 @media (prefers-reduced-motion: no-preference) {
   body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-formats {
     --pop-y: -5px;
@@ -7936,6 +7937,7 @@ body.no-ui-anim .math-model-popup { animation: none; }
   body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-formats button {
     animation: math-format-in 150ms ease-out var(--math-format-delay, 45ms) backwards;
   }
+  body:not(.no-ui-anim) .qm-math-copy[open] .qm-math-copy-formats:not(.below) { --pop-y: 5px; transform-origin: bottom center; }
   .qm-math-formats button:nth-child(2) { --math-format-delay: 90ms; }
   .qm-math-formats button:nth-child(3) { --math-format-delay: 135ms; }
 }
@@ -8495,7 +8497,7 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
 .plane-graph-divider::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
 .grid-switch.plane-graph-toggle { gap: 8px; min-height: 27px; padding: 2px 0; margin: 0; border: 0; font-size: 12px; }
 .plane-graph-toggle .switch-text { white-space: normal; }
-.qm-math-graph { display: flex; align-items: center; border-radius: 7px; background: var(--surface-muted); }
+.qm-math-graph { display: flex; align-items: center; align-self: center; border-radius: 7px; background: var(--surface-muted); }
 .qm-math-graph .qm-math-graph-more { width: 23px; }
 .qm-math-graph .qm-math-formats { left: auto; right: 0; width: min(230px, calc(100vw - 32px)); }
 .qm-math-graph .qm-math-formats button { white-space: normal; text-align: left; }

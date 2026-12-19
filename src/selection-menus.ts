@@ -3092,7 +3092,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const menu = document.createElement('details');
     menu.className = 'qm-math-copy';
     const label = document.createElement('summary');
-    label.className = 'qm-btn qm-math-dropdown';
+    label.className = 'qm-btn';
     label.title = 'Редактировать';
     label.setAttribute('role', 'button');
     label.setAttribute('aria-label', label.title);
@@ -3162,14 +3162,23 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     menu.className = 'qm-math-copy';
     menu.dataset.elementId = el.id;
     const label = document.createElement('summary');
-    label.className = 'qm-btn qm-math-dropdown';
+    label.className = 'qm-btn';
     label.title = 'Копировать формулу как';
     label.setAttribute('role', 'button');
     label.setAttribute('aria-label', label.title);
-    label.innerHTML = ICONS.textFormat;
+    label.innerHTML = ICONS.copyFormula;
     menu.append(label);
     const list = document.createElement('div');
-    list.className = 'qm-math-formats';
+    list.className = 'qm-math-formats qm-math-copy-formats';
+    menu.addEventListener('toggle', () => {
+      if (!menu.open) return;
+      const bounds = document.getElementById('canvas-wrap')!.getBoundingClientRect();
+      const anchor = menu.getBoundingClientRect();
+      const left = Math.max(bounds.left + 8, Math.min(anchor.left, bounds.right - list.offsetWidth - 8));
+      list.style.left = `${left - anchor.left}px`;
+      const below = anchor.top - list.offsetHeight - 6 < bounds.top + 8;
+      list.classList.toggle('below', below);
+    });
     for (const [format, value] of [
       ['Math', el.math],
       ['LaTeX', el.latex],
