@@ -40,10 +40,19 @@ interface Draft {
 }
 
 const QUICK_INPUT = [
-  { label: 'Квадратный корень', symbol: '√x', latex: String.raw`\sqrt{#0}` },
-  { label: 'Степень', symbol: 'xⁿ', latex: '^{#?}' },
-  { label: 'Дробь', symbol: 'a⁄b', latex: String.raw`\frac{#0}{#?}` },
-  { label: 'Нижний индекс', symbol: 'xₙ', latex: '_{#?}' },
+  [
+    { label: 'Дробь', symbol: 'a⁄b', latex: String.raw`\frac{#0}{#?}` },
+    { label: 'Степень', symbol: 'xⁿ', latex: '^{#?}' },
+    { label: 'Квадратный корень', symbol: '√x', latex: String.raw`\sqrt{#0}` },
+    { label: 'Логарифм', symbol: 'log', latex: String.raw`\log_{#?}\left(#?\right)` },
+    { label: 'Нижний индекс', symbol: 'xₙ', latex: '_{#?}' },
+  ],
+  [
+    { label: 'Синус', symbol: 'sin', latex: String.raw`\sin\left(#0\right)` },
+    { label: 'Косинус', symbol: 'cos', latex: String.raw`\cos\left(#0\right)` },
+    { label: 'Тангенс', symbol: 'tg', latex: String.raw`\operatorname{tg}\left(#0\right)` },
+    { label: 'Котангенс', symbol: 'ctg', latex: String.raw`\operatorname{ctg}\left(#0\right)` },
+  ],
 ];
 
 let keyboard: ReturnType<typeof createKeyboardInput> | undefined;
@@ -79,17 +88,22 @@ function createKeyboardInput(canvas: HTMLCanvasElement, options: KeyboardOptions
   shortcuts.setAttribute('role', 'group');
   shortcuts.setAttribute('aria-label', 'Быстрый ввод формул');
   shortcuts.hidden = true;
-  for (const { label, symbol, latex } of QUICK_INPUT) {
-    const control = document.createElement('button');
-    control.type = 'button';
-    control.textContent = symbol;
-    control.title = label;
-    control.setAttribute('aria-label', label);
-    control.addEventListener('mousedown', (event) => event.preventDefault());
-    control.addEventListener('click', () => {
-      draft?.field?.insert(latex, { mode: 'math', selectionMode: 'placeholder', focus: true });
-    });
-    shortcuts.append(control);
+  for (const inputs of QUICK_INPUT) {
+    const row = document.createElement('div');
+    row.className = 'math-keyboard-shortcut-row';
+    for (const { label, symbol, latex } of inputs) {
+      const control = document.createElement('button');
+      control.type = 'button';
+      control.textContent = symbol;
+      control.title = label;
+      control.setAttribute('aria-label', label);
+      control.addEventListener('mousedown', (event) => event.preventDefault());
+      control.addEventListener('click', () => {
+        draft?.field?.insert(latex, { mode: 'math', selectionMode: 'placeholder', focus: true });
+      });
+      row.append(control);
+    }
+    shortcuts.append(row);
   }
   const status = document.createElement('div');
   status.className = 'math-input-status';
