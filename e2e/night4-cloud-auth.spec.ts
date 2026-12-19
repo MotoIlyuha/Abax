@@ -11,7 +11,7 @@ let srv: AppServer;
 let base = '';
 let tmp = '';
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
   tmp = mkdtempSync(path.join(tmpdir(), 'abax-e2e-auth-'));
   srv = createAppServer({
     dbPath: ':memory:', assetsDir: path.join(tmp, 'assets'), jwtSecret: 'e2e-secret', devAuth: true,
@@ -20,7 +20,7 @@ test.beforeAll(async () => {
   });
   base = (await srv.listen(0, '127.0.0.1')).url;
 });
-test.afterAll(async () => {
+test.afterEach(async () => {
   await srv.close();
   rmSync(tmp, { recursive: true, force: true });
 });
@@ -48,6 +48,49 @@ const me = (page: Page) => page.evaluate(async api => {
 }, base);
 
 test.describe('вход через облако (dev-провайдеры)', () => {
+  test('возврат на другом устройстве, привязка и смена аккаунта без изменения профиля', async ({ browser }) => {
+    test.slow();
+    const first = await device(browser);
+    const email = async (page: Page) => {
+      await page.locator('.ob-step1 [data-provider="email"]').click();
+      await page.locator('.ob-step1 .em-input').fill('returning@abax.example');
+      await page.locator('.ob-step1 .em-go').click();
+      const hint = page.locator('.ob-step1 .em-otp .ob-dev-hint');
+      await expect(hint).toContainText('Режим разработки');
+      await page.locator('.ob-step1 .em-code').fill(/(\d{6})/.exec((await hint.textContent())!)![1]);
+    };
+    await email(first);
+    await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
+    await first.locator('.ob-name').fill('Мария');
+    await first.locator('.ob-step2 [data-cursor="lavender"]').click();
+    await continueOnboarding(first);
+    await expect.poll(async () => (await me(first)).onboardingComplete).toBe(true);
+    expect(await me(first)).toMatchObject({ displayName: 'Мария', cursorId: 'lavender' });
+    const second = await device(browser);
+    try {
+      await email(second);
+      await expect(second.getByText('Вы вошли как Мария')).toBeVisible();
+      await expect(second.locator('.ob-summary')).toContainText('в облаке');
+      await expect(second.locator('.ob-name')).toHaveCount(0);
+      await second.locator('.ob-link [data-provider="telegram"]').click();
+      await expect(second.locator('.ob-link [data-provider="telegram"]')).toHaveCount(0);
+      await expect(second.getByText('Вы вошли как Мария')).toBeVisible();
+      await second.getByRole('button', { name: /Это не вы/ }).click();
+      await expect(second.locator('#onboarding')).toHaveAttribute('data-step', '1');
+      expect((await me(second)).isAnonymous).toBe(true);
+      await second.locator('.ob-step1 [data-provider="telegram"]').click();
+      await second.getByRole('button', { name: 'Начать работу' }).click();
+      await expect(second.locator('#onboarding')).toHaveCount(0);
+      await second.reload();
+      await expect(second.locator('#toolbar .tool').first()).toBeVisible();
+      await expect(second.locator('#onboarding')).toHaveCount(0);
+      expect(await me(second)).toMatchObject({ displayName: 'Мария', cursorId: 'lavender', telegram: true });
+    } finally {
+      await first.context().close();
+      await second.context().close();
+    }
+  });
+
   test('вход тестового пользователя одним нажатием без кода', async ({ browser }) => {
     const page = await device(browser);
     try {

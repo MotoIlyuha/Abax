@@ -32,11 +32,12 @@ export function onAccountChange(fn: (me: MeResponse | null) => void): () => void
 
 /** Запомнить ответ сервера: тариф, аккаунт; профиль — по правилу §8.1. */
 export function setAccount(me: MeResponse | null, api: ApiClient | null = getApi()): void {
+  if (timer && current?.user.id !== me?.user.id) { clearTimeout(timer); timer = null; }
   current = me;
   applyProfessionalAccount(me, api);
   if (me) {
     applyServerPlan({ plan: me.plan, limitsEnforced: me.limitsEnforced });
-    if (!me.user.isAnonymous && me.user.nameCustom) {
+    if (!me.user.isAnonymous && (me.user.nameCustom || me.user.onboardingComplete)) {
       // сервер главнее: имя, курсор и аватар аккаунта — на устройство (старый сервер аватар не присылает — свой остаётся)
       applying = true;
       try {
@@ -51,7 +52,8 @@ export function setAccount(me: MeResponse | null, api: ApiClient | null = getApi
     }
   }
   // тариф мог поменяться — действующий курсор тоже
-  notifyProfileChanged();
+  applying = true;
+  try { notifyProfileChanged(); } finally { applying = false; }
   for (const fn of [...listeners]) {
     try { fn(me); } catch (e) { console.error(e); }
   }
@@ -61,28 +63,38 @@ export function setAccount(me: MeResponse | null, api: ApiClient | null = getApi
 export async function syncAccount(api: ApiClient | null = getApi()): Promise<boolean> {
   if (!api) return false;
   try {
-    setAccount(await api.me(), api);
+    const previous = current;
+    const me = await api.me();
+    if (previous !== current) return false;
+    setAccount(me, api);
     return true;
   } catch { return false; }
 }
 
-/** Отправить имя, курсор и аватар устройства на сервер; Pro-курсор без тарифа остаётся только на устройстве. */
-export async function pushProfile(api: ApiClient | null = getApi()): Promise<void> {
+/** Подтверждение входа меняет только локальную отметку о знакомстве. */
+export function acceptAccountProfile(): void {
+  applying = true;
+  try { setProfile({ onboarded: true }); } finally { applying = false; }
+}
+
+/** Отправить профиль и при завершении знакомства сохранить его статус тем же запросом. */
+export async function pushProfile(api: ApiClient | null = getApi(), complete = false): Promise<void> {
   if (!api) return;
   const accountAtStart = current;
   const p = getProfile();
-  const body: { displayName?: string; cursorId?: string; avatar?: string | null } = { cursorId: p.cursorId, avatar: p.avatar };
+  const onboardingOwner = complete && signedIn() ? current?.user.id : undefined;
+  const body: { onboardingOwner?: string; displayName?: string; cursorId?: string; avatar?: string | null } = { onboardingOwner, cursorId: p.cursorId, avatar: p.avatar };
   if (p.name) body.displayName = p.name;
   const same = current && (!body.displayName || (current.user.nameCustom && current.user.displayName === body.displayName))
     && current.user.cursorId === body.cursorId && (current.user.avatar ?? null) === body.avatar;
-  if (same) return;
+  if (same && !onboardingOwner) return;
   try {
     const updated = await api.request<MeResponse>('PATCH', '/api/me', body);
     if (current === accountAtStart) current = updated;
   } catch (e) {
     if (e instanceof ApiError && e.code === 'plan-cursor' && body.displayName) {
       try {
-        const updated = await api.request<MeResponse>('PATCH', '/api/me', { displayName: body.displayName, avatar: body.avatar });
+        const updated = await api.request<MeResponse>('PATCH', '/api/me', { onboardingOwner, displayName: body.displayName, avatar: body.avatar });
         if (current === accountAtStart) current = updated;
       } catch { /* тихо */ }
     }

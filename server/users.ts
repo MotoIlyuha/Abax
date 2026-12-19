@@ -41,6 +41,7 @@ export function userInfo(user: UserRow, now: number) {
     tgUsername: user.tg_username,
     avatarUrl: user.avatar_url,
     isAnonymous: isAnonymousUser(user),
+    onboardingComplete: !isAnonymousUser(user) && user.onboarding_complete === 1,
     plan: effectivePlan(user, now),
     cursorId: isCursorId(user.cursor_id) ? user.cursor_id : DEFAULT_CURSOR_ID,
     avatar: cleanAvatar(user.avatar ?? null) ?? null,

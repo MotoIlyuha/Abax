@@ -15,7 +15,7 @@ import { initAppIcon } from './app-icon';
 import { linkModeOf, parseBoardUrl } from './router';
 import { enterLinkView, openQuotaBoard, startLinkViewCamera } from './link-view-ui';
 import { joinCloudInvite, watchOwnerRoom } from './cloud-room';
-import { cloudEnabled, restoreBrowserSession, sharedSessionOrigin } from './api-client';
+import { cloudEnabled, currentSession, restoreBrowserSession, sharedSessionOrigin } from './api-client';
 import { localGuestTransport, localRoomCode } from './local-transport';
 import { startLocalRoom } from './browser-host';
 import { initCloudSync, mergeRemoteMetas, openFresh, startBackgroundSync } from './cloud-sync';
@@ -226,7 +226,10 @@ async function boot(): Promise<void> {
   startUpdateChecks();
   // тариф с сервера и начальная синхронизация проектов (без настроенного облака — ничего не делают)
   // тариф и профиль аккаунта (SPEC_NIGHT4 §8), затем фоновая синхронизация проектов
-  void syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
+  const restoring = !!currentSession() && ((!authOutcome && needsOnboarding()) ||
+    (authOutcome?.mode === 'link' && !authOutcome.ok));
+  const synced = syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
+  if (restoring) await synced;
   window.addEventListener('focus', refreshProfessionalPreferences);
   window.addEventListener('online', refreshProfessionalPreferences);
   // вошли или вышли без перезагрузки (почта, выход) — проекты аккаунта появляются в списке
@@ -272,7 +275,8 @@ function startOnboarding(outcome: AuthOutcome | null): void {
   }
   const resume = outcome?.resume ?? null;
   if (outcome && resume?.where === 'onboarding') {
-    openOnboarding({ step: outcome.ok ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
+    const showProfile = outcome.ok || (outcome.mode === 'link' && account()?.user.onboardingComplete);
+    openOnboarding({ step: showProfile ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
   } else if (outcome && resume?.where === 'settings') {
     openProfileAfterAuth(outcome);
     showAnalyticsBanner();

@@ -11,7 +11,7 @@ import { getApi, type MeResponse } from './api-client';
 import { publicInfoLink } from './public-info';
 import { showToast } from './about';
 import {
-  AuthError, authErrorText, authProviders, canRedirectAuth, loginTestUser, startEmail, startRedirect, verifyEmail,
+  AuthError, authErrorText, authProviders, canRedirectAuth, loginTestUser, logout, startEmail, startRedirect, verifyEmail,
   type AuthMode, type AuthResume,
 } from './auth';
 import { createCursorPicker, type CursorPicker } from './cursor-picker';
@@ -27,7 +27,7 @@ import { createLetterLimit } from './letter-limit';
 import { introEnabled, playIntro } from './onboarding-intro';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, resolveName, tabFill, type CursorChoice } from './onboarding-logic';
 import { cursorEntitled, getProfile, setProfile } from './profile';
-import { account, pushProfile, signedIn } from './profile-sync';
+import { acceptAccountProfile, account, pushProfile, signedIn } from './profile-sync';
 import { preferencesForSubjects, PROFESSIONAL_TOOLS, SUBJECTS, type ProfessionalTool } from '../shared/pro-tools';
 import { onboardingDraftKey, readOnboardingDraft, writeOnboardingDraft, type OnboardingStep } from './onboarding-draft';
 import { professionalPreferences, saveProfessionalPreferences } from './pro-tools-preferences';
@@ -282,6 +282,8 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const subjects = new Set((resume?.subjects ?? draft?.subjects ?? []).filter(id => SUBJECTS.some(subject => subject.id === id)));
   let avatarChanged = false;
   let avatarLoading = false;
+  let returning = false;
+  let switching = false;
   let finished = false;
   let finishIntro: (() => void) | undefined;
   /** Что запомнить перед переходом к провайдеру входа. */
@@ -509,7 +511,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   }
 
   function saveDraft(): void {
-    if (subscriptionLogin) return;
+    if (subscriptionLogin || returning) return;
     const key = onboardingDraftKey();
     if (key !== firstDraftKey) writeOnboardingDraft(firstDraftKey, null);
     writeOnboardingDraft(key, {
@@ -570,7 +572,53 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     link.append(row, form, el('p', 'ob-link-note', 'Это можно сделать в любой момент в Настройках, раздел «Профиль»'));
   }
 
+  function showAccount(name: string, owner: string): void {
+    returning = true;
+    const title = el('h2', 'ob-title', 'Вы вошли как ' + name);
+    const change = button('ob-btn ob-switch', 'Это не вы? Войти заново');
+    const summary = el('div', 'ob-summary', 'Загружаем проекты…');
+    summary.setAttribute('role', 'status');
+    done.textContent = 'Начать работу';
+    s2.replaceChildren(title, change, summary, link, msg2, done);
+    s2.classList.add('ob-returning');
+    renderLink();
+    if (opts.error) say2(authErrorText(opts.error));
+    change.addEventListener('click', async () => {
+      if (switching) return;
+      switching = true;
+      s2.inert = true;
+      closeBtn.disabled = true;
+      try {
+        await logout();
+        if (current?.root !== root) return;
+        close(false);
+        openOnboarding({ ...opts, subscriptionLogin, step: 1, resume: null, error: null });
+      } catch {
+        switching = false;
+        s2.inert = false;
+        closeBtn.disabled = false;
+        say2(authErrorText('network'));
+      }
+    });
+    void api?.request<{ projects: { title: string }[] }>('GET', '/api/projects').then(({ projects }) => {
+      if (!summary.isConnected || account()?.user.id !== owner) return;
+      summary.textContent = projects.length ? 'Мои проекты в облаке: ' + projects.length : 'У вас пока нет проектов в облаке';
+      for (const project of projects.slice(0, 3)) {
+        summary.append(el('div', 'ob-project-name', project.title || 'Без названия'));
+      }
+      fitHeight();
+    }).catch(() => {
+      summary.textContent = 'Не удалось загрузить список проектов';
+      fitHeight();
+    });
+  }
+
   function enterStep2(): void {
+    const user = account()?.user;
+    if (user?.onboardingComplete && !user.isAnonymous) {
+      showAccount(accountName(account()) || user.email || 'Гость', user.id);
+      return;
+    }
     // вошли — имя аккаунта (если оно есть и поле ещё пустое)
     const fromAccount = accountName(account());
     if (fromAccount && !nameInput.value.trim()) nameField.set(fromAccount);
@@ -618,7 +666,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
 
   /** Настройка предметов нужна при первом выборе. */
   function next2(): void {
-    if (subscriptionLogin) finish();
+    if (returning || subscriptionLogin) finish();
     else if (professionalPreferences()) next3();
     else go(3);
   }
@@ -686,12 +734,19 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     fitHeight();
     if (next === 4) projectForm?.focus();
     else if (next === 3) subjectHeading.focus({ preventScroll: true });
-    else if (next === 2) nameInput.focus({ preventScroll: true });
+    else if (next === 2) (returning ? done : nameInput).focus({ preventScroll: true });
     else focusStep1();
     saveDraft();
   }
 
   function finish(): void {
+    if (switching) return;
+    if (returning) {
+      writeOnboardingDraft(onboardingDraftKey(), null);
+      acceptAccountProfile();
+      close();
+      return;
+    }
     if (subscriptionLogin && step === 1) { close(); return; }
     finished = true;
     const name = resolveName(nameInput.value, placeholder);
@@ -701,7 +756,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       writeOnboardingDraft(onboardingDraftKey(), null);
     }
     setProfile({ name, cursorId: choice.saved, avatar: avatarValue, onboarded: true });
-    if (getApi()) void pushProfile();
+    if (getApi()) void pushProfile(getApi(), true);
     close();
   }
 
@@ -728,7 +783,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       e.preventDefault();
       if (step === 4) projectForm?.focus();
       else if (step === 3) subjectHeading.focus();
-      else if (step === 2) nameInput.focus();
+      else if (step === 2) (returning ? done : nameInput).focus();
       else focusStep1();
     }
   }
@@ -747,7 +802,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
   }
 
-  function close(): void {
+  function close(completed = true): void {
     if (current?.root !== root) return;
     current = null;
     nameField.destroy();
@@ -758,7 +813,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     window.removeEventListener('resize', onResize);
     root.remove();
     finishIntro?.();
-    opts.onDone?.();
+    if (completed) opts.onDone?.();
   }
 
   closeBtn.addEventListener('click', finish);
@@ -773,8 +828,11 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     sx.setAttribute('inert', '');
     sx.setAttribute('aria-hidden', 'true');
   }
-  if (opts.error) say1(authErrorText(opts.error), 'error');
-  const initialStep = opts.step ?? draft?.step ?? 1;
+  if (opts.error && opts.step !== 2) say1(authErrorText(opts.error), 'error');
+  let initialStep = opts.step ?? draft?.step ?? 1;
+  if (!opts.step && signedIn() && !subscriptionLogin && (account()?.user.onboardingComplete || initialStep === 1)) {
+    initialStep = 2;
+  }
   if (initialStep > 1) {
     // без анимации: окно только что появилось
     root.classList.add('ob-no-anim');

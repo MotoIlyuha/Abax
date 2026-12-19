@@ -234,6 +234,7 @@ export function registerAuthRoutes(router: Router): void {
     const user = requireUser(ctx);
     const body = await ctx.body() as {
       displayName?: unknown; cursorId?: unknown; avatar?: unknown;
+      onboardingOwner?: unknown;
       professionalTools?: unknown; professionalToolsOwner?: unknown; professionalToolsIfUnset?: unknown;
     } | undefined;
     if (!body || typeof body !== 'object') throw new HttpError(400, 'bad-request');
@@ -261,6 +262,10 @@ export function registerAuthRoutes(router: Router): void {
       const prefs = cleanProfessionalPreferences(body.professionalTools);
       if (!prefs) throw new HttpError(400, 'bad-professional-tools');
       professionalTools = JSON.stringify(prefs);
+    }
+    if (body.onboardingOwner !== undefined) {
+      if (isAnonymousUser(user) || body.onboardingOwner !== user.id) throw new HttpError(409, 'account-changed');
+      app.db.prepare('UPDATE users SET onboarding_complete = 1 WHERE id = ?').run(user.id);
     }
     if (name !== null) app.db.prepare('UPDATE users SET display_name = ?, name_custom = 1, updated_at = ? WHERE id = ?').run(name, now, user.id);
     if (cursor !== null) app.db.prepare('UPDATE users SET cursor_id = ?, updated_at = ? WHERE id = ?').run(cursor, now, user.id);
