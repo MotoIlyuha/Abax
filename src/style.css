@@ -970,14 +970,14 @@ body:not(.no-motion) .ctx-panel[data-kind="shapes"] { animation: none; }
   position: absolute; width: max-content; max-width: none; pointer-events: none;
   opacity: 0; white-space: nowrap; font-size: 12px; font-weight: 600;
 }
-.panel-grip.shows-title { cursor: pointer; }
+.panel-grip.shows-title { cursor: grab; }
 .panel-grip.shows-title span { opacity: 1; }
 .panel-grip::before {
   content: ''; width: 23px; height: 3px; border-radius: 2px; background: currentColor;
 }
 .panel-grip.shows-title::before { opacity: 0; }
 .panel-grip:hover { background: var(--hover); }
-.panel-grip:not(.shows-title):active { cursor: grabbing; }
+.panel-grip:active { cursor: grabbing; }
 .panel-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 body:not(.no-ui-anim) .panel-grip { transition: background-color .15s, color .15s; }
 body:not(.no-ui-anim) .panel-grip :is(span), body:not(.no-ui-anim) .panel-grip::before { transition: opacity .12s; }
