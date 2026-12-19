@@ -42,7 +42,14 @@ export interface PlacementResult {
 export const BAR_LAYOUT_EVENT = 'abax:bars-layout';
 
 /** Селекторы базовых панелей интерфейса, которые контекстные меню не должны перекрывать. */
-export const DEFAULT_BAR_SELECTORS = ['#topbar', '#toolbar', '#btn-tasks', '.fit-undo .undo-group'] as const;
+export const DEFAULT_BAR_SELECTORS = [
+  '#topbar',
+  '#toolbar',
+  '#btn-tasks',
+  '.fit-undo .undo-group',
+  '#btn-pages',
+  '#pages-dock.open #pages-tray',
+] as const;
 
 /** Оповещает открытые меню и плавающие панели об изменении положения шапки или панели инструментов. */
 export function notifyBarsLayout(): void {

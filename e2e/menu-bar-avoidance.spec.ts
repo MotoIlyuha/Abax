@@ -110,3 +110,54 @@ test('меню выделения и панель стиля обходят пр
   await expectNoOverlap(stylePanel, toolbar);
   await expectNoOverlap(stylePanel, quickMenu);
 });
+
+test('меню и панель стиля обходят кнопку и открытый список страниц при переключении', async ({ board, page }) => {
+  await page.locator('#btn-pages').click();
+  await expect(page.locator('#pages-dock')).toHaveClass(/open/);
+  await page.keyboard.press('KeyB');
+  await expect(page.locator('#pages-dock')).not.toHaveClass(/open/);
+  await expect(page.locator('#pages-tray')).toBeHidden();
+
+  await page.locator('#btn-shapes').click();
+  await page.locator('.ctx-panel [data-shape="rect"]').click();
+  const viewport = page.viewportSize()!;
+  await page.mouse.move(220, viewport.height - 155);
+  await page.mouse.down();
+  await page.mouse.move(340, viewport.height - 90, { steps: 6 });
+  await page.mouse.up();
+  await page.keyboard.press('KeyV');
+  await page.mouse.click(280, viewport.height - 120);
+  const menu = page.locator('#quick-menu');
+  const button = page.locator('#btn-pages');
+  const tray = page.locator('#pages-tray');
+  await expect(menu).toBeVisible();
+  await expectNoOverlap(menu, button);
+  await menu.locator('.qm-style').click();
+  const panel = page.locator('.ctx-panel[data-kind="style"]');
+  await expect(panel).toBeVisible();
+  await button.click();
+  await expect(page.locator('#pages-dock')).toHaveClass(/open/);
+  if (!(await panel.isVisible())) await menu.locator('.qm-style').click();
+  await expect(panel).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [a, b, c, d] = await Promise.all([
+        menu.boundingBox(),
+        panel.boundingBox(),
+        button.boundingBox(),
+        tray.boundingBox(),
+      ]);
+      return !!a && !!b && !!c && !!d && !overlaps(a, c) && !overlaps(a, d) && !overlaps(b, c) && !overlaps(b, d);
+    })
+    .toBe(true);
+  await button.click();
+  await expect(page.locator('#pages-dock')).not.toHaveClass(/open/);
+  if (!(await panel.isVisible())) await menu.locator('.qm-style').click();
+  await expect(panel).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [a, b, c] = await Promise.all([menu.boundingBox(), panel.boundingBox(), button.boundingBox()]);
+      return !!a && !!b && !!c && !overlaps(a, c) && !overlaps(b, c);
+    })
+    .toBe(true);
+});

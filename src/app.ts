@@ -1958,6 +1958,18 @@ function syncPagesLift(): void {
   document.body.classList.toggle('pages-lift', pagesOpen && pagesLift);
 }
 
+let pagesLayoutFrame = 0;
+
+function updatePagesLayoutDuringAnimation(): void {
+  cancelAnimationFrame(pagesLayoutFrame);
+  const until = performance.now() + 1200;
+  const update = (): void => {
+    notifyBarsLayout();
+    if (performance.now() < until) pagesLayoutFrame = requestAnimationFrame(update);
+  };
+  pagesLayoutFrame = requestAnimationFrame(update);
+}
+
 function setPagesOpen(open: boolean): void {
   if (pagesOpen === open) return;
   pagesOpen = open;
@@ -1970,6 +1982,7 @@ function setPagesOpen(open: boolean): void {
     revealActivePage(false);
   }
   morphPagesOpen(open);
+  updatePagesLayoutDuringAnimation();
 }
 
 /** Показать или скрыть список страниц (кнопка «Страницы», клавиша B). */
