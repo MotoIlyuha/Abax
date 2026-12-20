@@ -113,6 +113,44 @@ test('выбор режима, редактирование, буфер обме
   expect(modelRequests).toEqual([]);
 });
 
+test('быстрый ввод вставляет шаблоны у курсора и сохраняет формулу', async ({ page }) => {
+  const board = new Board(page);
+  await board.open('/', 'pen');
+  await selectKeyboard(page);
+  await page.mouse.click(480, 285);
+  await expect(field(page)).toBeFocused();
+  const shortcuts = editor(page).getByRole('group', { name: 'Быстрый ввод формул' });
+  const toggle = editor(page).getByRole('button', { name: 'Клавиатура' });
+
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.type('1+x');
+  await page.keyboard.press('ArrowLeft');
+  await shortcuts.getByRole('button', { name: 'Квадратный корень' }).click();
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type('y');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await shortcuts.getByRole('button', { name: 'Степень' }).press('Enter');
+  await expect(field(page)).toBeFocused();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.type('2');
+  await expect(editor(page).locator('img')).toHaveAttribute('alt', '1+√(y^(2))x');
+  await page.keyboard.press('Control+Enter');
+  await expect(shortcuts).toBeHidden();
+  const [created] = await board.elements();
+  expect(created).toMatchObject({ type: 'math', source: 'keyboard', latex: String.raw`1+\sqrt{y^2}x` });
+
+  await board.quickMenu.getByRole('button', { name: 'Редактировать' }).click();
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('End');
+  await shortcuts.getByRole('button', { name: 'Нижний индекс' }).click();
+  await page.keyboard.type('3');
+  await expect(editor(page).locator('img')).toBeVisible();
+  await editor(page).getByRole('button', { name: 'Сохранить' }).click();
+  expect((await board.elements())[0]).toMatchObject({ id: created.id, latex: String.raw`1+\sqrt{y^2}x_3` });
+});
+
 test('ошибка и отмена загрузки модели оставляют клавиатурный режим доступным', async ({ page }) => {
   const board = new Board(page);
   await board.open('/', null);
@@ -145,6 +183,31 @@ test('ошибка и отмена загрузки модели оставля�
 
 test.describe('сенсорный экран', () => {
   test.use({ hasTouch: true, viewport: { width: 700, height: 740 } });
+
+  test('кнопки доступны над виртуальной клавиатурой на узком экране', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    const board = new Board(page);
+    await board.open('/', 'pen');
+    await selectKeyboard(page);
+    await page.touchscreen.tap(200, 300);
+    const keyboard = page.locator('.ML__keyboard.is-visible');
+    const shortcuts = editor(page).getByRole('group', { name: 'Быстрый ввод формул' });
+    await expect(keyboard).toBeVisible();
+    await expect(shortcuts.getByRole('button')).toHaveCount(4);
+    for (const control of await shortcuts.getByRole('button').all()) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+    }
+    await shortcuts.getByRole('button', { name: 'Дробь' }).tap();
+    await expect(field(page)).toBeFocused();
+    await expect(keyboard).toBeVisible();
+    await page.keyboard.type('1');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('2');
+    await expect(editor(page).locator('img')).toHaveAttribute('alt', '(1)/(2)');
+    await page.keyboard.press('Escape');
+    await expect(keyboard).toHaveCount(0);
+    await expect(shortcuts).toBeVisible();
+  });
 
   test('клавиатура открывается по касанию на масштабированном холсте', async ({ page }) => {
     const board = new Board(page);
