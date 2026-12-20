@@ -98,6 +98,10 @@ it('объединение сохраняет личную комнату, но 
   finish();
   await host.closed;
   expect(app.rooms.connections('a')).toBe(0);
+  const reopened = join(app, 'a', { session: owner.token });
+  await until(() => reopened.last('init'));
+  await new Promise(resolve => setTimeout(resolve, app.app.opts.roomIdleMs * 2));
+  expect(app.rooms.connections('a')).toBe(1);
 });
 
 describe('комната без автора (pro)', () => {

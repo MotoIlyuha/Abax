@@ -122,6 +122,7 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
   // ----- Запись в базу -----
 
   function persist(room: CloudRoom): void {
+    if (rooms.get(room.id) !== room) return;
     if (room.saveTimer) { clearTimeout(room.saveTimer); room.saveTimer = null; }
     if (room.kinds.size === 0) return;
     const kinds = room.kinds;
@@ -142,6 +143,7 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
   }
 
   function onChange(room: CloudRoom, kind: ChangeKind | 'rest'): void {
+    if (rooms.get(room.id) !== room) return;
     room.kinds.set(kind, (room.kinds.get(kind) ?? 0) + 1);
     if (kind === 'task-submit') { persist(room); return; } // ответ ученика — сразу
     if (!room.saveTimer) {
@@ -153,10 +155,12 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
   // ----- Жизнь комнаты -----
 
   function unload(room: CloudRoom, code = CLOSE_ROOM_CLOSED, reason = 'room closed'): void {
+    if (rooms.get(room.id) !== room) return;
     if (room.saveTimer) clearTimeout(room.saveTimer);
     if (room.unloadTimer) clearTimeout(room.unloadTimer);
-    for (const c of [...room.conns]) c.sock.close(code, reason);
+    // Позднее событие close не должно затронуть повторно открытую доску.
     rooms.delete(room.id);
+    for (const c of [...room.conns]) c.sock.close(code, reason);
   }
 
   function open(id: string): CloudRoom | null {
@@ -187,6 +191,7 @@ export function createCloudRooms(app: AppContext, attach: { onUpgrade(fn: (req: 
   }
 
   function leave(room: CloudRoom, conn: Conn): void {
+    if (rooms.get(room.id) !== room) return;
     room.conns.delete(conn);
     // бесплатная комната живёт, пока подключено хотя бы одно устройство автора
     if (conn.isHost && room.plan === 'free' && ![...room.conns].some(c => c.isHost)) {
