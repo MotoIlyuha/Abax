@@ -141,8 +141,8 @@ async function boot(): Promise<void> {
     return { ownerId: me.user.id, limit: me.limitsEnforced ? PLAN_LIMITS[me.plan].maxProjects : Infinity };
   };
   const cloud = initCloudSync({
-    onRemoteProjects: remote => {
-      state.projects = mergeRemoteMetas(state.projects, remote);
+    onRemoteProjects: (remote, unavailable) => {
+      state.projects = mergeRemoteMetas(state.projects.filter(p => !unavailable.has(p.id)), remote);
       document.dispatchEvent(new CustomEvent('doska:projects-changed'));
     },
     // открыта нетронутая стартовая доска, а в облаке есть проекты — открыть самый свежий (SPEC_NIGHT5 §2.1)

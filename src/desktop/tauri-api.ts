@@ -271,8 +271,8 @@ export function installTauriBridge(
   win.addEventListener('unhandledrejection', (event) => log('unhandled-rejection', { message: String(event.reason) }));
 
   const listen = tauri?.event?.listen?.bind(tauri.event);
-  const wire = () => wireTitlebar(doc, invoke, listen);
-  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', () => wire(), { once: true });
-  else wire();
+  if (!wireTitlebar(doc, invoke, listen) && doc.readyState === 'loading') {
+    doc.addEventListener('DOMContentLoaded', () => wireTitlebar(doc, invoke, listen), { once: true });
+  }
   return true;
 }

@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 if (process.argv.includes('--abax-window-titlebar')) {
+  contextBridge.exposeInMainWorld('abaxWindowTitlebar', true);
   window.addEventListener('DOMContentLoaded', () => {
     const titlebar = document.getElementById('desktop-titlebar');
     if (!titlebar) return;

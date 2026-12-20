@@ -11,6 +11,7 @@ async function open(page: Page, desktop: boolean): Promise<Board> {
     localStorage.setItem('doska.enforceLimits', '0');
     // Chromium проверяет общую часть интерфейса после обнаружения оболочки.
     if (showDesktop) {
+      (window as Window & { abaxWindowTitlebar?: boolean }).abaxWindowTitlebar = true;
       document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('desktop-titlebar')!.hidden = false;
       });
@@ -100,4 +101,55 @@ test('в браузере заголовок и его настройка скр
   await page.keyboard.press('Control+Comma');
   await page.locator('.sd-nav-item[data-section="experimental"]').click();
   await expect(page.getByLabel('Заголовок окна')).toHaveCount(0);
+});
+
+test('при смене вкладки сохраняются правки, сделанные во время записи проекта', async ({ page }) => {
+  await page.addInitScript(() => {
+    type SavedProject = { id: string; name: string; createdAt: number; updatedAt: number; pages: unknown[] };
+    const projects = new Map<string, SavedProject>();
+    const desktop = window as Window & { doskaAPI?: unknown; holdWrite?: boolean; finishWrite?: () => void };
+    desktop.doskaAPI = {
+      list: async () => [...projects.values()].map(({ pages, ...meta }) => ({ ...meta, pageCount: pages.length })),
+      load: async (id: string) => projects.get(id) ?? null,
+      save: async (project: SavedProject) => {
+        const snapshot = structuredClone(project);
+        if (desktop.holdWrite) {
+          desktop.holdWrite = false;
+          await new Promise<void>((resolve) => {
+            desktop.finishWrite = resolve;
+          });
+        }
+        projects.set(project.id, snapshot);
+      },
+      remove: async (id: string) => {
+        projects.delete(id);
+      },
+      exportPng: async () => false,
+      pickPdf: async () => null,
+      pickImage: async () => null,
+    };
+  });
+
+  const board = await open(page, true);
+  await create(page, 'Доска два');
+  await board.tool('p');
+  await page.evaluate(() => {
+    (window as Window & { holdWrite?: boolean }).holdWrite = true;
+  });
+  await board.drag([
+    { x: 220, y: 180 },
+    { x: 320, y: 210 },
+  ]);
+  await tabs(page).first().click();
+  await page.waitForFunction(() => !!(window as Window & { finishWrite?: () => void }).finishWrite);
+  await expect(tabs(page).nth(1)).toHaveAttribute('aria-current', 'true');
+  await board.drag([
+    { x: 220, y: 280 },
+    { x: 320, y: 310 },
+  ]);
+  await page.evaluate(() => (window as Window & { finishWrite: () => void }).finishWrite());
+  await expect(tabs(page).first()).toHaveAttribute('aria-current', 'true');
+  await tabs(page).nth(1).click();
+  await expect(tabs(page).nth(1)).toHaveAttribute('aria-current', 'true');
+  expect(await board.elements()).toHaveLength(2);
 });

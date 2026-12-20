@@ -62,7 +62,7 @@ export interface CloudStorageOptions {
   /** Сообщение пользователю (по умолчанию — тост). */
   notify?: (text: string) => void;
   /** Проекты, которые есть только на сервере (на главный экран). */
-  onRemoteProjects?: (metas: ProjectMeta[]) => void;
+  onRemoteProjects?: (metas: ProjectMeta[], unavailable: ReadonlySet<string>) => void;
   /** Начальная синхронизация получила список проектов сервера (все, кроме удаляемых) — замена стартовой заглушки. */
   onSynced?: (metas: ProjectMeta[]) => void;
   projectQuota?: () => { ownerId: string; limit: number } | null;
@@ -356,21 +356,35 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     } catch { return null; }
   }
 
+  function removeUnavailableRemote(id: string): void {
+    if (!remote.some((meta) => meta.id === id)) return;
+    remote = remote.filter((meta) => meta.id !== id);
+    opts.onRemoteProjects?.(remote, new Set([id]));
+  }
+
   async function openFresh(id: string): Promise<Project | null> {
     const local = await base.load(id);
     const api = getClient();
     if (!api || pendingDeletes().includes(id)) return local;
     const synced = getSyncedRev(id);
     if (local && synced === null) return local; // в облаке не бывал — сверять не с чем
+    const session = currentSession();
     let view: OwnView;
     try {
       view = await api.request<OwnView>('GET', `/api/projects/${encodeURIComponent(id)}`);
     } catch (e) {
       // 404: на сервере проекта нет (удалили с другого устройства или сбросили базу) — локальный остаётся и уйдёт как новый
-      if (local && e instanceof ApiError && e.status === 404) clearSyncedRev(id);
+      if (e instanceof ApiError && session === currentSession()) {
+        if (local && e.status === 404) clearSyncedRev(id);
+        if (!local && (e.status === 403 || e.status === 404)) removeUnavailableRemote(id);
+      }
       return local;
     }
-    if (view.role !== 'host') return local;
+    if (session !== currentSession()) return local;
+    if (view.role !== 'host') {
+      if (!local) removeUnavailableRemote(id);
+      return local;
+    }
     if (local && synced !== null && view.rev <= synced) return local;
     if (local && isDirty(id)) return local; // правки есть с обеих сторон: сохранение автора сольётся на сервере (mergeStale)
     const project = await hydrateFromCloud(view.project, api, store);
@@ -427,8 +441,11 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     if (!sameAccount()) return false;
     checkedQuota = quota ? { ownerId: quota.ownerId, session } : null;
     const localIds = new Set(localMetas.map(m => m.id));
+    const previousRemote = remote;
     remote = list.filter(r => !gone.has(r.id) && !localIds.has(r.id)).map(metaOfRemote);
-    opts.onRemoteProjects?.(remote);
+    const available = new Set([...localIds, ...remote.map(m => m.id)]);
+    const unavailable = new Set(previousRemote.filter(m => !available.has(m.id)).map(m => m.id));
+    opts.onRemoteProjects?.(remote, unavailable);
     const serverMetas = list.filter(r => !gone.has(r.id)).map(metaOfRemote);
     quotaDeferred.clear();
     const quotaProjects = (cloudMetas: ProjectMeta[]) => {

@@ -362,25 +362,41 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     return p;
   }
 
+  function stillOnProject(): () => boolean {
+    const { project, view, linkMode, collabRole } = state;
+    return () =>
+      state.project.id === project.id &&
+      state.view === view &&
+      state.linkMode === linkMode &&
+      state.collabRole === collabRole;
+  }
+
+  async function saveBeforeNavigation(current: () => boolean): Promise<boolean> {
+    do {
+      finishLocalPlanePlayback();
+      finishLocalTrigPlayback();
+      await saveNow();
+      if (!current()) return false;
+    } while (state.dirty);
+    saveCamera();
+    return true;
+  }
+
   async function goHome(): Promise<boolean> {
     if (state.view === 'home') return true;
-    if (!confirmCallExit()) return false;
-    finishLocalPlanePlayback();
-    finishLocalTrigPlayback();
-    await saveNow();
-    saveCamera();
+    if (!confirmCallExit() || !(await saveBeforeNavigation(stillOnProject()))) return false;
     setView('home');
     return true;
   }
 
-  async function openProjectHandler(project: Project, pageId?: string): Promise<boolean> {
-    if (project.id !== state.project.id && !confirmCallExit()) return false;
-    finishLocalPlanePlayback();
-    finishLocalTrigPlayback();
-    await saveNow();
-    saveCamera();
-    if (project.id !== state.project.id) rememberOpenProject();
-    openProject(project, pageId);
+  async function openProjectHandler(project: Project, pageId?: string, available = () => true): Promise<boolean> {
+    const source = state.project;
+    const sameProject = project.id === source.id;
+    if (!sameProject && !confirmCallExit()) return false;
+    const current = stillOnProject();
+    if (!(await saveBeforeNavigation(() => current() && available()))) return false;
+    if (!sameProject) rememberOpenProject();
+    openProject(project === source ? state.project : project, pageId);
     if (!state.linkMode) localStorage.setItem('doska.last', JSON.stringify({ pid: project.id, pageId: realPageId() }));
     refresh();
     if (!restoreCamera()) fitContent();
@@ -389,15 +405,18 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
 
   /** Открыть выбранную при входе доску на последней просмотренной странице. */
   async function openRecentProject(id: string): Promise<boolean> {
-    await openFromHome(id, openedMap()[id]?.page);
-    return state.project.id === id;
+    return openFromHome(id, openedMap()[id]?.page);
   }
 
   /** Открывает проект с домашней (на заданной странице или первой). */
   async function openFromHome(projectId: string, pageId?: string): Promise<boolean> {
     // свой проект с учётом облака: на сервере версия могла стать новее (правки с другого устройства или учеников в комнате)
+    const current = stillOnProject();
+    const available = () => state.projects.some(({ id }) => id === projectId);
+    if (!available()) return false;
     const p = state.project.id === projectId ? state.project : await openFresh(projectId);
-    if (p) return openProjectHandler(p, pageId);
+    if (!current() || !available()) return false;
+    if (p) return openProjectHandler(p, pageId, available);
     showToast('Не удалось открыть проект');
     return false;
   }

@@ -2,7 +2,9 @@ const MODE_KEY = 'doska.desktopTitlebarMode';
 const HOME_KEY = 'doska.desktopStartOnHome';
 
 export function desktopTitlebar(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('#desktop-titlebar:not([hidden])');
+  const bar = document.getElementById('desktop-titlebar');
+  const electron = (window as Window & { abaxWindowTitlebar?: boolean }).abaxWindowTitlebar === true;
+  return bar && (electron || !bar.hidden) ? bar : null;
 }
 
 export function desktopTitlebarAutohides(): boolean {
@@ -45,11 +47,14 @@ export function initDesktopTitlebar(): void {
   } catch {
     // По умолчанию заголовок виден всегда.
   }
-  bar.addEventListener('pointerenter', (event) => {
+  bar.addEventListener('pointerover', (event) => {
     if (event.pointerType === 'mouse') bar.setAttribute('data-mouse-hover', '');
   });
-  bar.addEventListener('pointerleave', (event) => {
-    if (event.pointerType === 'mouse') bar.removeAttribute('data-mouse-hover');
+  // Нативная область перетаскивания Electron не посылает события указателя в DOM.
+  document.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'mouse' && event.clientY >= bar.getBoundingClientRect().bottom) {
+      bar.removeAttribute('data-mouse-hover');
+    }
   });
   window.addEventListener('blur', () => bar.removeAttribute('data-mouse-hover'));
 }
