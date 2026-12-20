@@ -9,9 +9,20 @@ protocols:
       - abax
 directories:
   output: release
+compression: maximum
+electronLanguages:
+  - ru
+  - en-US
 files:
   - dist/**
   - '!dist/math-model/**'
+  - '!dist/landing/**'
+  - '!dist/promo/**'
+  - '!dist/plans/**'
+  - '!dist/contacts/**'
+  - '!dist/offer/**'
+  - '!dist/terms/**'
+  - '!dist/privacy/**'
   - electron/**
   - shared/reaction-stamps.json
   - shared/coordinate-plane-limits.json
