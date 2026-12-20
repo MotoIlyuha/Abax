@@ -368,7 +368,12 @@ export function createPlaneGraphsPanel(
           sy + Math.min(surfaceHeight, 120) <= a.bottom,
       );
     const besideRight = inline && fitsAt(right + gap, placed.top);
-    const besideLeft = !besideRight && inline && fitsAt(left - gap - SETTINGS_WIDTH, placed.top);
+    // При сенсорном вводе сохраняем настройки под строкой, если справа нет места.
+    const besideLeft =
+      !besideRight &&
+      inline &&
+      !matchMedia('(any-pointer: coarse)').matches &&
+      fitsAt(left - gap - SETTINGS_WIDTH, placed.top);
     const beside = Boolean(besideRight || besideLeft);
     if (inline) {
       const parent = beside ? wrap : inline;

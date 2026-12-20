@@ -765,7 +765,7 @@ test.describe('множественное выделение: фильтр ти�
     await page.keyboard.press('Control+a');
     const styleBtn = board.quickMenu.locator('.qm-style');
     await expect(styleBtn).toBeVisible();
-    await expect(styleBtn).toHaveAttribute('aria-label', 'Цвет');
+    await expect(styleBtn).toHaveAttribute('aria-label', 'Палитра');
     await expect(board.quickMenu.locator('.qm-format-toggle')).toHaveCount(0);
     await expect(board.quickMenu.locator('.qm-font')).toHaveCount(0);
     await expect(board.quickMenu.locator('.qm-align')).toHaveCount(0);

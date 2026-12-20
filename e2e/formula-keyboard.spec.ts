@@ -78,6 +78,9 @@ test('выбор режима, редактирование, буфер обме
   ]) {
     await board.quickMenu.getByRole('button', { name: 'Копировать формулу как' }).click();
     const formats = board.quickMenu.locator('.qm-math-copy-formats');
+    await formats.evaluate(async (menu) => {
+      await Promise.all(menu.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    });
     const options = await formats.getByRole('button').all();
     const positions = await Promise.all(options.map((option) => option.boundingBox()));
     expect(positions[0]!.y).toBe(positions[1]!.y);
