@@ -793,7 +793,7 @@ function styledElement(el: Element, p: StylePatch): Element {
     if (!/^#[\da-f]{6}$/i.test(color)) return el;
     return { ...el, color, width: Math.min(100, Math.max(0.25, p.width ?? el.width ?? state.style.width)) };
   }
-  if (el.type === 'task') return el;
+  if (el.type === 'task' || el.type === 'table') return el;
   if (el.type === 'stikyNote') {
     if (p.align === undefined && p.valign === undefined && !('font' in p || 'vertical' in p || 'list' in p)) return el;
     const out = { ...el, ...(p.align !== undefined ? { align: p.align } : {}), ...(p.valign !== undefined ? { valign: p.valign } : {}) };
@@ -865,6 +865,7 @@ function styledElement(el: Element, p: StylePatch): Element {
     if (out.startCap === 'none') delete out.startCap;
     if (out.endCap === 'none') delete out.endCap;
     if (out.lineCurve === 'straight') delete out.lineCurve;
+    if (out.lineCurve !== 'ortho') delete out.orthoAngle;
     if (out.lineDash === 'solid') delete out.lineDash;
     for (const key of TEXT_FLAGS) if (out[key] === false) delete out[key];
   }
