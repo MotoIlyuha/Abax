@@ -409,10 +409,9 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   /** Открывает проект с домашней (на заданной странице или первой). */
-  async function openFromHome(projectId: string, pageId?: string): Promise<boolean> {
+  async function openFromHome(projectId: string, pageId?: string, available = () => true): Promise<boolean> {
     // свой проект с учётом облака: на сервере версия могла стать новее (правки с другого устройства или учеников в комнате)
     const current = stillOnProject();
-    const available = () => state.projects.some(({ id }) => id === projectId);
     if (!available()) return false;
     const p = state.project.id === projectId ? state.project : await openFresh(projectId);
     if (!current() || !available()) return false;
@@ -1769,7 +1768,8 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   return {
     goHome,
     newProjectHandler,
-    openProjectTab: (id: string) => openFromHome(id, openedMap()[id]?.page),
+    openProjectTab: (id: string) =>
+      openFromHome(id, openedMap()[id]?.page, () => state.projects.some((m) => m.id === id)),
     saveNow,
     scheduleSave,
     wireProjectPersistence,
