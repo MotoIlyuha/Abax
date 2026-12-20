@@ -1229,7 +1229,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function buildCtxBar(cp: CtxPanel): HTMLElement {
     const titles: Record<string, string> = {
       style: 'Палитра',
-      stikyNote: 'Стикеры',
+      stikyNote: 'Липкие стикеры',
       font: 'Размер текста',
       align: 'Выравнивание текста',
       format: 'Оформление текста',
@@ -2124,7 +2124,6 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function buildStikyNotePanel(cp: CtxPanel): void {
     const p = cp.el;
     p.dataset.kind = 'stikyNote';
-    p.appendChild(sectionHead('Липкие стикеры'));
     const grid = document.createElement('div');
     grid.className = 'stiky-note-stacks';
     for (const [color, label] of STIKY_NOTE_PASTELS) {
