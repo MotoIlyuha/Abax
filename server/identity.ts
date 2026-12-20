@@ -29,8 +29,9 @@ export function findByIdentity(db: Db, provider: IdentityProvider, subject: stri
 }
 
 /** Записать способ входа и данные профиля провайдера пользователю. */
-function assign(db: Db, user: UserRow, id: Identity, now: number): void {
-  db.prepare(`UPDATE users SET ${COLUMN[id.provider]} = ?, updated_at = ? WHERE id = ?`).run(id.subject, now, user.id);
+function assign(db: Db, user: UserRow, id: Identity, now: number, firstLogin = false): void {
+  db.prepare(`UPDATE users SET ${COLUMN[id.provider]} = ?, updated_at = ?,
+    onboarding_complete = CASE WHEN ? THEN 0 ELSE onboarding_complete END WHERE id = ?`).run(id.subject, now, firstLogin ? 1 : 0, user.id);
   refreshProfile(db, user.id, id, now);
 }
 
@@ -70,10 +71,10 @@ export function resolveIdentity(db: Db, id: Identity, mode: AuthMode, current: U
     return getUser(db, existing.id)!;
   }
   if (current && isAnonymousUser(current)) {
-    assign(db, current, id, now);
+    assign(db, current, id, now, true);
     return getUser(db, current.id)!;
   }
   const created = createUser(db, now);
-  assign(db, created, id, now);
+  assign(db, created, id, now, true);
   return getUser(db, created.id)!;
 }

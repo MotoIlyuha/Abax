@@ -78,8 +78,8 @@ export function createToolbarPresets(
       else delete button.dataset.ctx;
       const title =
         set.list.length === 1 || slots === 1
-          ? 'Цвет и толщина'
-          : toolDef(tool).title + ': пресет ' + (index + 1) + (active ? ' - цвет и толщина' : '');
+          ? 'Палитра'
+          : toolDef(tool).title + ': пресет ' + (index + 1) + (active ? ' - палитра' : '');
       if (button.dataset.tip !== title && button.title !== title) button.title = title;
       button.setAttribute('aria-label', title);
       if (preset)

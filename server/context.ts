@@ -78,6 +78,9 @@ export interface AccessEvent { projectId: string; kind: 'deleted' | 'invite-revo
 
 /** Общее состояние сервера, которое получают все обработчики. */
 export interface AppContext {
+  disconnectSession(id: string): void;
+  inRoom(userId: string): boolean;
+  prepareMerge(ids:string[]): () => void;
   liveProject(id: string): Project | null;
   db: Db;
   opts: ResolvedOptions;

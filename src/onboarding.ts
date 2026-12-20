@@ -7,16 +7,22 @@
 // о страницах; проект не создаётся — переименовывается стартовый (шаг есть, только пока он открыт).
 // Весь текст пользователя — через textContent; иконки — константы.
 
+import { qrButton } from './devices';
+import { mergeButton } from './account-merge';
 import { getApi, type MeResponse } from './api-client';
 import { publicInfoLink } from './public-info';
 import { showToast } from './about';
 import {
-  AuthError, authErrorText, authProviders, canRedirectAuth, loginTestUser, startEmail, startRedirect, verifyEmail,
+  AuthError, authErrorText, authProviders, canRedirectAuth, loginTestUser, logout, startEmail, startRedirect, verifyEmail,
   type AuthMode, type AuthResume,
 } from './auth';
 import { createCursorPicker, type CursorPicker } from './cursor-picker';
+import { createUserAvatar, updateUserAvatar } from './avatar';
+import { paintIcon } from './icon-button';
+import { dayLabel, pagesLabel } from './format';
+import type { ProjectMeta } from './types';
 import { createAvatarEditor } from './avatar-editor';
-import { AVATAR_PHOTO_PX, MAX_AVATAR_PHOTO, cleanAvatar } from './avatar-value';
+import { cleanAvatar } from './avatar-value';
 import { DEFAULT_CURSOR_ID } from './cursors';
 import { BACK_CHEVRON_ICON, CLOSE_ICON, ICON_CHECK, ICONS, PROVIDER_ICONS, TOOL_ICONS } from './icons';
 import { createEmailLogin, springLayout, type EmailLogin, type EmailStage } from './email-login';
@@ -27,7 +33,7 @@ import { createLetterLimit } from './letter-limit';
 import { introEnabled, playIntro } from './onboarding-intro';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, resolveName, tabFill, type CursorChoice } from './onboarding-logic';
 import { cursorEntitled, getProfile, setProfile } from './profile';
-import { account, pushProfile, signedIn } from './profile-sync';
+import { acceptAccountProfile, account, importProviderAvatar, providerAvatar, pushProfile, signedIn } from './profile-sync';
 import { preferencesForSubjects, PROFESSIONAL_TOOLS, SUBJECTS, type ProfessionalTool } from '../shared/pro-tools';
 import { onboardingDraftKey, readOnboardingDraft, writeOnboardingDraft, type OnboardingStep } from './onboarding-draft';
 import { professionalPreferences, saveProfessionalPreferences } from './pro-tools-preferences';
@@ -56,6 +62,7 @@ export interface OnboardingOptions {
   error?: string | null;
   /** Шаг «Создайте свой первый проект!»: null — шага нет. */
   project?(): FirstProjectStep | null;
+  openRecentProject?(id: string): Promise<boolean>;
   /** Подготовить стартовую доску после тестового входа. */
   onTestLogin?(): void;
   /** Окно закрыто (имя и курсор сохранены). */
@@ -80,32 +87,6 @@ export function accountName(me: MeResponse | null): string {
   if (!me || me.user.isAnonymous) return '';
   if (me.user.nameCustom) return me.user.displayName;
   return me.user.displayName && me.user.displayName !== 'Гость' ? me.user.displayName : '';
-}
-
-/** Привести фото провайдера к формату, общему для профиля и комнаты. */
-async function providerAvatar(): Promise<string | null> {
-  const api = getApi();
-  if (!api) return null;
-  try {
-    const { photo } = await api.request<{ photo: string }>('GET', '/api/me/provider-avatar');
-    const img = new Image();
-    img.src = photo;
-    await img.decode();
-    const side = Math.min(img.naturalWidth, img.naturalHeight);
-    if (!side) return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = AVATAR_PHOTO_PX;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, AVATAR_PHOTO_PX, AVATAR_PHOTO_PX);
-    ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, AVATAR_PHOTO_PX, AVATAR_PHOTO_PX);
-    for (const quality of [0.86, 0.72, 0.55, 0.4]) {
-      const value = canvas.toDataURL('image/jpeg', quality);
-      if (value.length <= MAX_AVATAR_PHOTO && cleanAvatar(value)) return value;
-    }
-  } catch { /* Фото необязательно для входа. */ }
-  return null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -282,6 +263,9 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const subjects = new Set((resume?.subjects ?? draft?.subjects ?? []).filter(id => SUBJECTS.some(subject => subject.id === id)));
   let avatarChanged = false;
   let avatarLoading = false;
+  let returning = false;
+  let switching = false;
+  let openingProject = false;
   let finished = false;
   let finishIntro: (() => void) | undefined;
   /** Что запомнить перед переходом к провайдеру входа. */
@@ -342,6 +326,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const others = el('div', 'ob-others', 'Другие способы входа');
   providers.insertBefore(others, providers.querySelector('.ob-telegram'));
   const api = getApi();
+  if (api && !signedIn()) providers.append(qrButton(() => go(2)));
   if (api && !signedIn()) void authProviders(api).then(available => {
     if (!available?.dev || current?.root !== root || signedIn()) return;
     const testLogin = button('ob-btn ob-provider', 'Войти как тестовый пользователь');
@@ -426,7 +411,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   const say2 = (text: string, kind: 'error' | 'info' = 'error') => { msg2.hidden = false; msg2.textContent = text; msg2.dataset.kind = kind; fitHeight(); };
   const done = button('ob-btn ob-primary ob-continue', 'Продолжить');
   done.addEventListener('click', next2);
-  s2.append(head, identity, cursorCaption, picker.el, link, msg2, done);
+  const previous = mergeButton(resumeNow, 'Уже пользовались Abax?');
+  previous.title = 'Найти второй аккаунт и объединить профили';
+  previous.hidden = true;
+  s2.append(head, previous, identity, cursorCaption, picker.el, link, msg2, done);
 
   // ----- шаг 3 -----
   const s3 = el('section', 'ob-step ob-step3');
@@ -509,7 +497,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
   }
 
   function saveDraft(): void {
-    if (subscriptionLogin) return;
+    if (subscriptionLogin || returning) return;
     const key = onboardingDraftKey();
     if (key !== firstDraftKey) writeOnboardingDraft(firstDraftKey, null);
     writeOnboardingDraft(key, {
@@ -557,7 +545,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       b.addEventListener('click', () => {
         void chooseProvider(p, 'link', resumeNow, say2, () => {
           if (!form.firstChild) {
-            const login = createEmailLogin({ mode: 'link', onDone: () => { renderLink(); say2('Почта привязана', 'info'); }, onResize: fitHeight });
+            const login = createEmailLogin({ mode: 'link', onIdentityTaken: () => { previous.textContent = 'Объединить аккаунты'; fitHeight(); }, onDone: () => { renderLink(); say2('Почта привязана', 'info'); }, onResize: fitHeight });
             b.hidden = true;
             form.appendChild(login.el);
           }
@@ -570,7 +558,102 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     link.append(row, form, el('p', 'ob-link-note', 'Это можно сделать в любой момент в Настройках, раздел «Профиль»'));
   }
 
+  function showAccount(name: string, owner: string): void {
+    returning = true;
+    const title = el('h2', 'ob-title', 'Вы вошли как ' + name);
+    const user = account()!.user;
+    const face = {
+      name, avatar: user.avatar, cursorId: user.cursorId, status: 'online' as const, bg: 'var(--accent-soft)', fg: 'var(--fg)',
+    };
+    const avatar = createUserAvatar(face, 'ob-account-avatar');
+    if (!user.avatar && user.avatarUrl && api) {
+      void importProviderAvatar(api).then(photo => {
+        if (photo && avatar.isConnected && account()?.user.id === owner) {
+          updateUserAvatar(avatar, { ...face, avatar: photo });
+        }
+      });
+    }
+    avatar.inert = true;
+    avatar.disabled = true;
+    const change = button('ob-btn ob-switch', 'Это не вы? Войти заново');
+    const summary = el('div', 'ob-summary', 'Загружаем проекты…');
+    summary.setAttribute('role', 'status');
+    done.textContent = 'Начать работу';
+    s2.replaceChildren(avatar, title, change, summary, link, msg2, mergeButton(resumeNow), done);
+    s2.classList.add('ob-returning');
+    renderLink();
+    if (opts.error) say2(authErrorText(opts.error));
+    change.addEventListener('click', async () => {
+      if (switching || openingProject) return;
+      switching = true;
+      s2.inert = true;
+      closeBtn.disabled = true;
+      try {
+        await logout();
+        if (current?.root !== root) return;
+        close(false);
+        openOnboarding({ ...opts, subscriptionLogin, step: 1, resume: null, error: null });
+      } catch {
+        switching = false;
+        s2.inert = false;
+        closeBtn.disabled = false;
+        say2(authErrorText('network'));
+      }
+    });
+    const open = opts.openRecentProject;
+    async function selectProject(id: string): Promise<void> {
+      if (!open || switching || openingProject || account()?.user.id !== owner) return;
+      openingProject = true;
+      s2.inert = true;
+      closeBtn.disabled = true;
+      say2('Открываем проект…', 'info');
+      let opened = false;
+      try {
+        opened = await open(id);
+      } catch {
+        // При сетевой ошибке оставляем список для повторной попытки.
+      } finally {
+        openingProject = false;
+        s2.inert = false;
+        closeBtn.disabled = false;
+      }
+      if (opened) finish();
+      else say2('Не удалось открыть проект. Попробуйте ещё раз.');
+    }
+
+    void api?.request<{ projects: ProjectMeta[] }>('GET', '/api/projects').then(({ projects }) => {
+      if (!summary.isConnected || account()?.user.id !== owner) return;
+      summary.textContent = projects.length ? 'Мои проекты в облаке: ' + projects.length : 'У вас пока нет проектов в облаке';
+      for (const project of projects.slice(0, 3)) {
+        const row = el('button', 'project-card project-row');
+        row.type = 'button';
+        row.dataset.project = project.id;
+        row.disabled = !open;
+        const icon = el('span', 'project-icon row');
+        icon.setAttribute('aria-hidden', 'true');
+        if (typeof project.icon === 'string' && project.icon) paintIcon(icon, project.icon);
+        else icon.innerHTML = ICONS.folder;
+        const main = el('span', 'project-main');
+        const label = el('span', 'project-name', project.name || 'Без названия');
+        label.title = label.textContent ?? '';
+        main.append(label, el('span', 'project-info', `${pagesLabel(project.pageCount)} · изменён ${dayLabel(project.updatedAt)}`));
+        row.append(icon, main);
+        row.addEventListener('click', () => void selectProject(project.id));
+        summary.append(row);
+      }
+      fitHeight();
+    }).catch(() => {
+      summary.textContent = 'Не удалось загрузить список проектов';
+      fitHeight();
+    });
+  }
+
   function enterStep2(): void {
+    const user = account()?.user;
+    if (user?.onboardingComplete && !user.isAnonymous) {
+      showAccount(accountName(account()) || user.email || 'Гость', user.id);
+      return;
+    }
     // вошли — имя аккаунта (если оно есть и поле ещё пустое)
     const fromAccount = accountName(account());
     if (fromAccount && !nameInput.value.trim()) nameField.set(fromAccount);
@@ -584,7 +667,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     if (!accountAvatar && avatarValue === null && !avatarChanged && !avatarLoading && signedIn() && account()?.user.avatarUrl) {
       avatarLoading = true;
       const accountId = account()?.user.id;
-      void providerAvatar().then(photo => {
+      void providerAvatar(getApi()).then(photo => {
         if (!photo || avatarChanged || avatarValue !== null || account()?.user.id !== accountId) return;
         if (finished) {
           if (getProfile().avatar === null) { setProfile({ avatar: photo }); void pushProfile(); }
@@ -597,7 +680,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
         saveDraft();
       });
     }
-    h2.textContent = signedIn() ? 'Вы вошли. Как вас называть?' : 'Как вас зовут?';
+    previous.hidden = !signedIn();
+    if (opts.error === 'identity-taken') previous.textContent = 'Объединить аккаунты';
+    h2.textContent = signedIn() ? 'Создаём ваш профиль' : 'Как вас зовут?';
+    if (opts.step === 2 && opts.error) say2(authErrorText(opts.error));
     showName();
     renderLink();
   }
@@ -618,7 +704,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
 
   /** Настройка предметов нужна при первом выборе. */
   function next2(): void {
-    if (subscriptionLogin) finish();
+    if (returning || subscriptionLogin) finish();
     else if (professionalPreferences()) next3();
     else go(3);
   }
@@ -686,12 +772,19 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     fitHeight();
     if (next === 4) projectForm?.focus();
     else if (next === 3) subjectHeading.focus({ preventScroll: true });
-    else if (next === 2) nameInput.focus({ preventScroll: true });
+    else if (next === 2) (returning ? done : nameInput).focus({ preventScroll: true });
     else focusStep1();
     saveDraft();
   }
 
   function finish(): void {
+    if (switching || openingProject) return;
+    if (returning) {
+      writeOnboardingDraft(onboardingDraftKey(), null);
+      acceptAccountProfile();
+      close();
+      return;
+    }
     if (subscriptionLogin && step === 1) { close(); return; }
     finished = true;
     const name = resolveName(nameInput.value, placeholder);
@@ -701,7 +794,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       writeOnboardingDraft(onboardingDraftKey(), null);
     }
     setProfile({ name, cursorId: choice.saved, avatar: avatarValue, onboarded: true });
-    if (getApi()) void pushProfile();
+    if (getApi()) void pushProfile(getApi(), true);
     close();
   }
 
@@ -728,7 +821,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       e.preventDefault();
       if (step === 4) projectForm?.focus();
       else if (step === 3) subjectHeading.focus();
-      else if (step === 2) nameInput.focus();
+      else if (step === 2) (returning ? done : nameInput).focus();
       else focusStep1();
     }
   }
@@ -747,7 +840,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     else if (!e.shiftKey && cur === last) { e.preventDefault(); first.focus(); }
   }
 
-  function close(): void {
+  function close(completed = true): void {
     if (current?.root !== root) return;
     current = null;
     nameField.destroy();
@@ -758,7 +851,7 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     window.removeEventListener('resize', onResize);
     root.remove();
     finishIntro?.();
-    opts.onDone?.();
+    if (completed) opts.onDone?.();
   }
 
   closeBtn.addEventListener('click', finish);
@@ -773,8 +866,11 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
     sx.setAttribute('inert', '');
     sx.setAttribute('aria-hidden', 'true');
   }
-  if (opts.error) say1(authErrorText(opts.error), 'error');
-  const initialStep = opts.step ?? draft?.step ?? 1;
+  if (opts.error && opts.step !== 2) say1(authErrorText(opts.error), 'error');
+  let initialStep = opts.step ?? draft?.step ?? 1;
+  if (!opts.step && signedIn() && !subscriptionLogin && (account()?.user.onboardingComplete || initialStep === 1)) {
+    initialStep = 2;
+  }
   if (initialStep > 1) {
     // без анимации: окно только что появилось
     root.classList.add('ob-no-anim');
@@ -795,6 +891,10 @@ export function openOnboarding(opts: OnboardingOptions = {}): void {
       } });
     } else focusWin();
   }
+}
+
+export function dismissOnboarding(): void {
+  current?.close();
 }
 
 /** Для тестов: закрыть окно без сохранения. */

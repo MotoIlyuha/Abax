@@ -1,5 +1,6 @@
 // Мост для сборки Tauri должен быть первым: storage.ts читает window.doskaAPI при загрузке модуля.
 import './desktop/tauri-bridge';
+import { confirmDevice, watchDeviceSession } from './devices';
 import { isTokenShaped } from './access';
 import { initPanelGrips } from './panel-grip';
 import './style.css';
@@ -17,16 +18,17 @@ import { initAppIcon } from './app-icon';
 import { linkModeOf, parseBoardUrl } from './router';
 import { enterLinkView, openQuotaBoard, startLinkViewCamera } from './link-view-ui';
 import { joinCloudInvite, watchOwnerRoom } from './cloud-room';
-import { cloudEnabled, restoreBrowserSession, sharedSessionOrigin } from './api-client';
+import { cloudEnabled, currentSession, restoreBrowserSession, sharedSessionOrigin } from './api-client';
 import { localGuestTransport, localRoomCode } from './local-transport';
 import { startLocalRoom } from './browser-host';
 import { initCloudSync, mergeRemoteMetas, openFresh, startBackgroundSync } from './cloud-sync';
 import { myCursorId, profileName } from './profile';
 import { account, onAccountChange, startProfileSync, syncAccount } from './profile-sync';
+import { resumeMerge } from './account-merge';
 import { completePendingAuth, type AuthOutcome } from './auth';
-import { needsOnboarding, openOnboarding } from './onboarding';
+import { dismissOnboarding, needsOnboarding, openOnboarding } from './onboarding';
 import { refreshProfessionalPreferences } from './pro-tools-preferences';
-import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openProfileAfterAuth, replaceStarterWithCloud } from './app';
+import { applyCloudConflict, canCopyOnConflict, firstProjectStep, openRecentProject, openProfileAfterAuth, replaceStarterWithCloud } from './app';
 import { STARTER_PROJECT_NAME, clearStarter, markStarter } from './sync-state';
 import { roomFullInfo, showRoomFullModal } from './room-full';
 import { refreshIncomingInvites } from './incoming-invites';
@@ -64,6 +66,12 @@ function placeBoardReturn(back: HTMLElement): void {
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(position).observe(projectGroup);
 }
 
+function takeDeviceLink(): string | undefined {
+  const key = /^#device=([a-zA-Z0-9_-]{32})$/.exec(location.hash)?.[1];
+  if (key) history.replaceState(history.state, '', location.pathname + location.search);
+  return key;
+}
+
 async function boot(): Promise<void> {
   if (launchesTutor()) { await (await import('./tutor-app')).bootTutor(); return; }
   initTooltips();
@@ -90,6 +98,7 @@ async function boot(): Promise<void> {
 
   // guest-режим: ссылка совместной работы — в локальной сети (?room=CODE, клиент раздаёт компьютер
   // автора) или через интернет (#relay=…&r=…, клиент на GitHub Pages, сообщения через ретранслятор)
+  const pairing = takeDeviceLink();
   const q = new URLSearchParams(location.search);
   const roomCode = q.get('room');
   const invite = roomCode ? null : parseCloudInvite(location.hash);
@@ -228,13 +237,19 @@ async function boot(): Promise<void> {
   startUpdateChecks();
   // тариф с сервера и начальная синхронизация проектов (без настроенного облака — ничего не делают)
   // тариф и профиль аккаунта (SPEC_NIGHT4 §8), затем фоновая синхронизация проектов
-  void syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
+  const restoring = !!currentSession() && ((!authOutcome && needsOnboarding()) ||
+    (authOutcome?.mode === 'link' && !authOutcome.ok));
+  const synced = syncAccount().then(() => { startBackgroundSync(); startProfileSync(); void refreshIncomingInvites(true); });
+  if (pairing || restoring || authOutcome?.resume?.merge) await synced;
   window.addEventListener('focus', refreshProfessionalPreferences);
   window.addEventListener('online', refreshProfessionalPreferences);
   // вошли или вышли без перезагрузки (почта, выход) — проекты аккаунта появляются в списке
   document.addEventListener('doska:account-changed', () => { startBackgroundSync(); void refreshIncomingInvites(true); });
   // автор подключается к облачной комнате своего проекта, пока у проекта есть приглашение
-  if (!viewRoute) watchOwnerRoom();
+  if (!viewRoute) {
+    watchOwnerRoom();
+    watchDeviceSession(() => { closeSettingsDialog(); dismissOnboarding(); }, () => openAllSettings('profile'));
+  }
   if (viewRoute) {
     startLinkViewCamera(viewRoute);
     // из просмотра в просмотр — без перезагрузки; во всё остальное (своя доска, совместная работа) — с ней
@@ -248,6 +263,8 @@ async function boot(): Promise<void> {
   } else {
     // со своей доски на ссылку просмотра или приглашение — перезагрузка: у них другой запуск
     const onNavigate = () => {
+      const key = takeDeviceLink();
+      if (key) { confirmDevice(key); return; }
       if (parseBoardUrl(location.href).mode !== 'none') location.reload();
     };
     window.addEventListener('popstate', onNavigate);
@@ -258,7 +275,8 @@ async function boot(): Promise<void> {
   (window as unknown as Record<string, unknown>).__doska = { state, undo, redo, requestRender, importPdfFromDataUrl, startLocalRoom, notify: pushNotice };
 
   // окно первого входа — на обычной доске (не в просмотре по ссылке), когда интерфейс уже показан
-  if (!viewRoute) afterStartup = q.has('tutorProfile') && !authOutcome ? () => openAllSettings('profile') : () => startOnboarding(authOutcome);
+  if (pairing && !viewRoute) afterStartup = () => { if (!account() || account()?.user.isAnonymous) startOnboarding(authOutcome); confirmDevice(pairing); };
+  else if (!viewRoute) afterStartup = q.has('tutorProfile') && !authOutcome ? () => openAllSettings('profile') : () => startOnboarding(authOutcome);
 }
 
 /** Что сделать, когда экран загрузки скрыт. */
@@ -274,13 +292,16 @@ function startOnboarding(outcome: AuthOutcome | null): void {
   }
   const resume = outcome?.resume ?? null;
   if (outcome && resume?.where === 'onboarding') {
-    openOnboarding({ step: outcome.ok ? 2 : 1, resume, error: outcome.ok ? null : outcome.error, project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
+    const showProfile = outcome.ok || (outcome.mode === 'link' && !!account() && !account()?.user.isAnonymous);
+    openOnboarding({ step: showProfile ? 2 : 1, resume: { ...resume, merge: undefined }, error: outcome.ok || resume.merge ? null : outcome.error, project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
   } else if (outcome && resume?.where === 'settings') {
-    openProfileAfterAuth(outcome);
+    if (resume.merge) openAllSettings('profile');
+    else openProfileAfterAuth(outcome);
     showAnalyticsBanner();
   } else if (needsOnboarding()) {
-    openOnboarding({ project: firstProjectStep, onTestLogin, onDone: showAnalyticsBanner });
+    openOnboarding({ project: firstProjectStep, openRecentProject, onTestLogin, onDone: showAnalyticsBanner });
   } else showAnalyticsBanner();
+  resumeMerge(outcome);
 }
 
 // Метка в документе общая даже для копий скрипта, загруженных по разным адресам.

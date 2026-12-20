@@ -41,6 +41,7 @@ import { animateCameraTo, cameraAnimating, clampZoom } from './camera-anim';
 import { stopFollowByUser } from './follow';
 import { fillPageAvatars, initCollabPresence } from './collab-presence';
 import { closePresent, openPresent, presentOpen } from './present';
+import { DEVICES_ICON, renderDevices } from './devices';
 import { renderProfileSettings } from './profile-settings';
 import { authErrorText, logout, type AuthOutcome } from './auth';
 import { myAvatar, myCursorId, onProfileChange, profileName } from './profile';
@@ -60,6 +61,7 @@ import { experimentalHeadIcon, experimentsShown, renderExperimental, setExperime
 import { createToolbarIsland, enableIslandScroll, toolbarIslands } from './toolbar-layout';
 import { renderToolbarEditor } from './toolbar-editor';
 import { GRIP_ROOM, clampFloat, dragFloat, floatSide, orientOfPos, rotateFloat, type Area, type ToolbarFloat } from './toolbar-float';
+import { BAR_LAYOUT_EVENT, notifyBarsLayout } from './floating-bounds';
 import { renderHotkeysSettings } from './hotkeys-settings';
 import { DRAFT_KEY, comboLabel, macKeys } from './hotkeys';
 import { renderAbout, showToast } from './about';
@@ -425,6 +427,12 @@ export function openAllSettings(section?: string): void {
       render: (host, rerender) => renderProfileSettings(host, rerender, { notice: takeProfileNotice(), openSubscription: () => openAllSettings('subscription') }),
     },
     {
+      id: 'devices',
+      title: 'Устройства',
+      icon: DEVICES_ICON,
+      render: host => renderDevices(host, () => openAllSettings('profile')),
+    },
+    {
       id: 'subscription',
       title: 'Подписка',
       icon: ICONS.crown,
@@ -594,6 +602,7 @@ function applyToolbarPos(): void {
   dock.dataset.side = top ? 'top' : 'bottom';
   dock.dataset.tipSide = top ? 'bottom' : 'top';
   positionCtxPanels();
+  notifyBarsLayout();
 }
 
 /** Кнопка страниц — слева вверху, список вертикальный (когда панель инструментов внизу). */
@@ -1956,6 +1965,20 @@ function syncPagesLift(): void {
   document.body.classList.toggle('pages-lift', pagesOpen && pagesLift);
 }
 
+document.addEventListener(BAR_LAYOUT_EVENT, () => positionCtxPanels(true));
+
+let pagesLayoutFrame = 0;
+
+function updatePagesLayoutDuringAnimation(): void {
+  cancelAnimationFrame(pagesLayoutFrame);
+  const until = performance.now() + 1200;
+  const update = (): void => {
+    notifyBarsLayout();
+    if (performance.now() < until) pagesLayoutFrame = requestAnimationFrame(update);
+  };
+  pagesLayoutFrame = requestAnimationFrame(update);
+}
+
 function setPagesOpen(open: boolean): void {
   if (pagesOpen === open) return;
   pagesOpen = open;
@@ -1968,6 +1991,7 @@ function setPagesOpen(open: boolean): void {
     revealActivePage(false);
   }
   morphPagesOpen(open);
+  updatePagesLayoutDuringAnimation();
 }
 
 /** Показать или скрыть список страниц (кнопка «Страницы», клавиша B). */
@@ -2087,6 +2111,7 @@ const {
   setProjectIconHandler,
   syncHome,
   renderHome,
+  openRecentProject,
   quotaProjectCard,
 } = boardProjects;
 boardProjects.wireProjectPersistence();
@@ -2766,7 +2791,11 @@ function wireTopbar(): void {
     menuButton.setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('main-menu-open', open);
   };
-  document.addEventListener('topbar-fit', () => { if (menuShown(menu)) syncMenuChecks(); });
+  document.addEventListener('topbar-fit', () => {
+    if (menuShown(menu)) syncMenuChecks();
+    positionCtxPanels();
+    notifyBarsLayout();
+  });
   document.body.classList.toggle('hide-import-buttons', localStorage.getItem('abax.hideImports') === 'true');
   document.body.classList.toggle('hide-export-button', localStorage.getItem('abax.hideExport') === 'true');
   menuButton.addEventListener('click', () => setMenuOpen(!menuShown(menu)));
@@ -2891,7 +2920,10 @@ function wireTopbar(): void {
   document.getElementById('canvas-wrap')!.addEventListener('pointerdown', event => {
     selectionMenus.closeOnOutsideClick(event.target as HTMLElement);
   }, { capture: true });
-  window.addEventListener('resize', () => positionCtxPanels(true));
+  window.addEventListener('resize', () => {
+    positionCtxPanels(true);
+    notifyBarsLayout();
+  });
   // холст сменил размер (окно, боковая панель) — откреплённая панель остаётся в его пределах
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(() => { if (state.settings.toolbarFloat) applyToolbarPos(); }).observe(document.getElementById('canvas-wrap')!);
@@ -3677,7 +3709,7 @@ function syncSelectionToCollab(): void {
 function initSubscriptionUi(): void {
   setUpgradeHandler(f => openPlansDialog(f));
   setPlansDialogHooks({
-    openLogin: () => openOnboarding({ subscriptionLogin: true }),
+    openLogin: () => openOnboarding({ subscriptionLogin: true, openRecentProject }),
     openPromo: () => { promoFocusNext = true; openAllSettings('subscription'); },
   });
   startProBadges();
@@ -3835,5 +3867,5 @@ export {
 export {
   saveNow, canOpenProjectFile, importProjectFile, openProjectFile, showCloudProject,
   replaceStarterWithCloud, canCopyOnConflict, applyCloudConflict, deleteProjectForQuota,
-  firstProjectStep, quotaProjectCard,
+  firstProjectStep, openRecentProject, quotaProjectCard,
 };

@@ -179,7 +179,7 @@ export function createToolbarEditorPreview(
       (index) => {
         const indicator = el('span', 'tbe-pv-btn');
         indicator.innerHTML = '<i class="style-ind"><b></b></i>';
-        indicator.title = count === 1 ? 'Цвет и толщина' : 'Пресет ' + (index + 1);
+        indicator.title = count === 1 ? 'Палитра' : 'Пресет ' + (index + 1);
         return indicator;
       },
       true,

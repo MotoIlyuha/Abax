@@ -194,6 +194,7 @@ test.describe('выделение и перемещение', () => {
     expect(openingMorph).toBe(true);
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     await expect(panel).toBeVisible();
+    await expect(panel.locator('.panel-grip')).toHaveCount(0);
     await expect(board.quickMenu.locator('.qm-text-b')).toHaveCount(0);
     expect(await board.quickMenu.boundingBox()).toEqual(menuBefore);
     const bold = panel.locator('.qm-text-b');
@@ -764,7 +765,7 @@ test.describe('множественное выделение: фильтр ти�
     await page.keyboard.press('Control+a');
     const styleBtn = board.quickMenu.locator('.qm-style');
     await expect(styleBtn).toBeVisible();
-    await expect(styleBtn).toHaveAttribute('aria-label', 'Цвет');
+    await expect(styleBtn).toHaveAttribute('aria-label', 'Палитра');
     await expect(board.quickMenu.locator('.qm-format-toggle')).toHaveCount(0);
     await expect(board.quickMenu.locator('.qm-font')).toHaveCount(0);
     await expect(board.quickMenu.locator('.qm-align')).toHaveCount(0);
@@ -905,7 +906,7 @@ test.describe('множественное выделение: фильтр ти�
     await board.rect(400, 300, 460, 360);
     await board.tool('l');
     await board.drag([{ x: 540, y: 300 }, { x: 600, y: 360 }]);
-    await byTip(board.quickMenu, 'Цвет и толщина').click();
+    await byTip(board.quickMenu, 'Палитра').click();
     await page.locator('.ctx-panel[data-kind="style"]').getByRole('radio', { name: 'Ступенчатая (ортогональная)' }).click();
     await board.tool('v');
     await board.click({ x: 800, y: 650 });

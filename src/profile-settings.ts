@@ -1,16 +1,18 @@
 // Раздел настроек «Профиль» (SPEC_NIGHT4 §10): аватар, имя, курсор с превью, вход, привязка способов входа и выход.
 // Пользовательские данные (имя, почта, @username) — только textContent.
 
+import { qrButton } from './devices';
 import { getApi } from './api-client';
 import { publicInfoLink } from './public-info';
 import { AuthError, authErrorText, logout } from './auth';
 import { createCursorPicker } from './cursor-picker';
+import { mergeButton } from './account-merge';
 import { createAvatarEditor } from './avatar-editor';
 import { createLetterLimit } from './letter-limit';
 import { NAME_LIMIT, NAME_NEAR, initialChoice, previewLocked } from './onboarding-logic';
 import { PROVIDER_ICONS } from './icons';
 import { PROVIDER_NAMES, button, chooseProvider, emailForm, nameRowWithDice } from './onboarding';
-import { cursorEntitled, getProfile, setProfile } from './profile';
+import { cursorEntitled, getProfile, onProfileChange, setProfile } from './profile';
 import { account, onAccountChange, signedIn } from './profile-sync';
 import type { SectionView } from './settings-dialog';
 import { userPlan } from './plan';
@@ -141,7 +143,7 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
       out.disabled = true;
       void logout().then(() => rerender(), e => { out.disabled = false; say(authErrorText(e instanceof AuthError ? e.code : 'network')); });
     });
-    acc.append(list, formHost, out);
+    acc.append(list, formHost, mergeButton(resume), out);
   } else {
     acc.appendChild(el('p', 'ps-text', 'Вы не вошли. Войдите, чтобы доски синхронизировались между устройствами и не пропали при очистке браузера - все доски этого устройства сохранятся.'));
     const row = el('div', 'ps-providers');
@@ -157,6 +159,7 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
       });
       row.appendChild(b);
     }
+    if (getApi()) row.append(qrButton(rerender, true));
     acc.append(row, formHost);
   }
   if (getApi()) {
@@ -172,6 +175,10 @@ export function renderProfileSettings(host: HTMLElement, rerender: () => void, o
   box.append(acc);
   host.appendChild(box);
   // вошли / вышли / сменился тариф — раздел перерисовывается
+  const offAvatar = onProfileChange(p => {
+    avatar.setValue(p.avatar);
+    picker?.setAvatar(p.avatar);
+  });
   const off = onAccountChange(() => rerender());
-  return { dispose: () => { off(); offBilling(); limited.destroy(); picker?.dispose(); avatar.dispose(); } };
+  return { dispose: () => { offAvatar(); off(); offBilling(); limited.destroy(); picker?.dispose(); avatar.dispose(); } };
 }

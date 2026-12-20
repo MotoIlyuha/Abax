@@ -40,7 +40,17 @@ async function enterFormula(board: Board, latex: string, x: number, y: number) {
 }
 
 async function build(board: Board) {
+  await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
   await board.quickMenu.getByRole('button', { name: 'Построить график', exact: true }).click();
+}
+
+async function expectGraphButtonSize(board: Board) {
+  const graph = await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).boundingBox();
+  const edit = await board.quickMenu.getByRole('button', { name: 'Редактировать', exact: true }).boundingBox();
+  expect(graph).not.toBeNull();
+  expect(edit).not.toBeNull();
+  expect(graph!.width).toBe(edit!.width);
+  expect(graph!.height).toBe(edit!.height);
 }
 
 async function pickExisting(board: Board) {
@@ -51,6 +61,15 @@ async function pickExisting(board: Board) {
 test('клавиатурная формула, размещение, история, сохранение и удаление оригинала', async ({ page }, info) => {
   const board = await open(page);
   const source = await enterFormula(board, 'y=ax^2', 325, 360);
+  await expectGraphButtonSize(board);
+  await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
+  await expect(
+    board.quickMenu.getByRole('button', { name: 'Добавить на существующую координатную плоскость' }),
+  ).toHaveCount(0);
+  const graphOptions = board.quickMenu.locator('.qm-math-graph-options');
+  await expect(graphOptions).toBeVisible();
+  expect((await graphOptions.boundingBox())!.y).toBeLessThan((await board.quickMenu.boundingBox())!.y);
+  await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
   await build(board);
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
   const [original, plane] = await board.elements();
@@ -96,6 +115,11 @@ test('выбор существующей КП, Escape, несколько гр�
   await expect.poll(() => board.count('coordinatePlane')).toBe(1);
   const plane = (await board.elements()).find((element) => element.type === 'coordinatePlane')!;
   await enterFormula(board, 'y=a/x', 280, 490);
+  await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
+  await expect(
+    board.quickMenu.getByRole('button', { name: 'Добавить на существующую координатную плоскость' }),
+  ).toBeVisible();
+  await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
   await pickExisting(board);
   const guide = page.locator('.formula-graph-guide');
   const highlight = page.locator('.formula-graph-target');
@@ -218,6 +242,8 @@ test.describe('сенсорный выбор КП', () => {
   test('добавляет график касанием по плоскости', async ({ page }) => {
     const board = await open(page);
     await enterFormula(board, 'y=x', 190, 310);
+    await expectGraphButtonSize(board);
+    await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).tap();
     await board.quickMenu.getByRole('button', { name: 'Построить график' }).tap();
     await expect.poll(() => board.count('coordinatePlane')).toBe(1);
     const plane = (await board.elements()).find((el) => el.type === 'coordinatePlane')!;

@@ -141,6 +141,7 @@ test.describe('надпись в фигуре', () => {
     await expect(qm.locator('.qm-align')).toBeVisible();
     await qm.locator('.qm-align').click();
     const panel = page.locator('.ctx-panel[data-kind="align"]');
+    await expect(panel.locator('.panel-grip')).toHaveCount(0);
     await expect(panel.locator('[data-align="center"]')).toHaveClass(/active/);
     await expect(panel.locator('[data-align="middle"]')).toHaveClass(/active/);
     await panel.locator('[data-align="left"]').click();

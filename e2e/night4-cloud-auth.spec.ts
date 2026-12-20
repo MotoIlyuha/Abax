@@ -11,7 +11,7 @@ let srv: AppServer;
 let base = '';
 let tmp = '';
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
   tmp = mkdtempSync(path.join(tmpdir(), 'abax-e2e-auth-'));
   srv = createAppServer({
     dbPath: ':memory:', assetsDir: path.join(tmp, 'assets'), jwtSecret: 'e2e-secret', devAuth: true,
@@ -20,7 +20,7 @@ test.beforeAll(async () => {
   });
   base = (await srv.listen(0, '127.0.0.1')).url;
 });
-test.afterAll(async () => {
+test.afterEach(async () => {
   await srv.close();
   rmSync(tmp, { recursive: true, force: true });
 });
@@ -48,6 +48,109 @@ const me = (page: Page) => page.evaluate(async api => {
 }, base);
 
 test.describe('вход через облако (dev-провайдеры)', () => {
+  test('возврат на другом устройстве, привязка и смена аккаунта без изменения профиля', async ({ browser }) => {
+    test.slow();
+    const first = await device(browser);
+    const email = async (page: Page) => {
+      await page.locator('.ob-step1 [data-provider="email"]').click();
+      await page.locator('.ob-step1 .em-input').fill('returning@abax.example');
+      await page.locator('.ob-step1 .em-go').click();
+      const hint = page.locator('.ob-step1 .em-otp .ob-dev-hint');
+      await expect(hint).toContainText('Режим разработки');
+      await page.locator('.ob-step1 .em-code').fill(/(\d{6})/.exec((await hint.textContent())!)![1]);
+    };
+    await email(first);
+    await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
+    await first.locator('.ob-name').fill('Мария');
+    await first.locator('.ob-step2 [data-cursor="lavender"]').click();
+    await continueOnboarding(first);
+    await expect.poll(async () => (await me(first)).onboardingComplete).toBe(true);
+    expect(await me(first)).toMatchObject({ displayName: 'Мария', cursorId: 'lavender' });
+    const second = await device(browser);
+    try {
+      await email(second);
+      await expect(second.getByText('Вы вошли как Мария')).toBeVisible();
+      await expect(second.locator('.ob-summary')).toContainText('в облаке');
+      await expect(second.locator('.ob-name')).toHaveCount(0);
+      await second.locator('.ob-link [data-provider="telegram"]').click();
+      await expect(second.locator('.ob-link [data-provider="telegram"]')).toHaveCount(0);
+      await expect(second.getByText('Вы вошли как Мария')).toBeVisible();
+      await expect(second.locator('.ob-account-avatar .ua-circle')).toHaveText('🐳');
+      await second.getByRole('button', { name: /Это не вы/ }).click();
+      await expect(second.locator('#onboarding')).toHaveAttribute('data-step', '1');
+      expect((await me(second)).isAnonymous).toBe(true);
+      await second.locator('.ob-step1 [data-provider="telegram"]').click();
+      await second.getByRole('button', { name: 'Начать работу' }).click();
+      await expect(second.locator('#onboarding')).toHaveCount(0);
+      await second.reload();
+      await expect(second.locator('#toolbar .tool').first()).toBeVisible();
+      await expect(second.locator('#onboarding')).toHaveCount(0);
+      expect(await me(second)).toMatchObject({ displayName: 'Мария', cursorId: 'lavender', telegram: true });
+    } finally {
+      await first.context().close();
+      await second.context().close();
+    }
+  });
+
+  test('из подтверждения входа можно открыть второй проект без меню и повторной настройки', async ({ browser }) => {
+    const first = await device(browser);
+    try {
+      first.setDefaultTimeout(6000);
+      await first.evaluate(() => localStorage.setItem('abax.analytics-consent', 'rejected'));
+      await first.locator('.ob-step1 .ob-google').click();
+      await expect(first.locator('#onboarding')).toHaveAttribute('data-step', '2');
+      await first.locator('.ob-name').fill('Анна Орлова');
+      await first.locator('.ob-continue').click();
+      await first.locator('.ob-subject-continue').click();
+      await first.locator('.ob-step4 .pd-name').fill('Алгебра');
+      await first.locator('.ob-create').click();
+      await expect(first.locator('#onboarding')).toHaveCount(0);
+      await expect.poll(() => first.evaluate(async () => {
+        const headers = { Authorization: 'Bearer ' + localStorage.getItem('doska.session') };
+        return (await (await fetch('/api/projects', { headers })).json()).projects[0]?.name;
+      })).toBe('Алгебра');
+      await new Board(first).home();
+      await first.locator('#home .new-project').click();
+      await first.locator('#project-dialog .pd-name').fill('Геометрия');
+      await first.locator('#project-dialog .pd-create').click();
+      await expect.poll(() => first.evaluate(async () => {
+        const headers = { Authorization: 'Bearer ' + localStorage.getItem('doska.session') };
+        return (await (await fetch('/api/projects', { headers })).json()).projects.length;
+      })).toBe(2);
+      const second = await device(browser);
+      try {
+        await second.setViewportSize({ width: 390, height: 844 });
+        await second.locator('.ob-step1 .ob-google').click();
+        await expect(second.locator('.ob-account-avatar .ua-circle')).toHaveText('🐼');
+        const rows = second.locator('.ob-summary .project-row');
+        await expect(rows.locator('.project-name')).toHaveText(['Геометрия', 'Алгебра']);
+        await expect(rows.locator('button, .project-actions')).toHaveCount(0);
+        await rows.last().click();
+        await expect(second.locator('#onboarding')).toHaveCount(0);
+        await expect(second.locator('#project-name')).toHaveValue('Алгебра');
+        await second.reload();
+        await expect(second.locator('#project-name')).toHaveValue('Алгебра');
+      } finally { await second.context().close(); }
+    } finally { await first.context().close(); }
+  });
+
+  test('фото Google подставляется при повторном входе и сохраняется в аккаунте', async ({ browser }) => {
+    const page = await device(browser);
+    try {
+      srv.db.prepare(`INSERT INTO users (id, google_sub, display_name, plan, created_at, updated_at)
+        VALUES ('returning', 'dev-google-1', 'Анна', 'free', 1, 1)`).run();
+      const photo = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.getContext('2d')!.fillRect(0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL();
+      });
+      await page.context().route('**/api/me/provider-avatar', route => route.fulfill({ json: { photo } }));
+      await page.locator('.ob-step1 .ob-google').click();
+      await expect(page.locator('.ob-account-avatar img')).toBeVisible();
+      expect((await me(page)).avatar).toMatch(/^data:image\/jpeg;base64,/);
+    } finally { await page.context().close(); }
+  });
+
   test('вход тестового пользователя одним нажатием без кода', async ({ browser }) => {
     const page = await device(browser);
     try {
@@ -127,7 +230,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     });
   }
 
-  test('почта на шаге 1 → шаг 2 «Вы вошли», привязка Telegram и возврат на шаг 2, имя уходит на сервер', async ({ browser }) => {
+  test('почта на шаге 1 → шаг 2 «Создаём ваш профиль», привязка Telegram и возврат на шаг 2, имя уходит на сервер', async ({ browser }) => {
     const page = await device(browser);
     await page.locator('.ob-step1 [data-provider="email"]').click();
     await page.locator('.ob-step1 .em-input').fill('anya@mailinator.com');
@@ -141,7 +244,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     const code = /(\d{6})/.exec((await hint.textContent())!)![1];
     await page.locator('.ob-step1 .em-code').fill(code);
     await expect(page.locator('#onboarding')).toHaveAttribute('data-step', '2');
-    await expect(page.locator('.ob-step2 .ob-title')).toContainText('Вы вошли');
+    await expect(page.locator('.ob-step2 .ob-title')).toHaveText('Создаём ваш профиль');
     await expect(page.locator('.ob-link [data-provider]')).toHaveCount(2);
     await expect(page.locator('.ob-link')).toContainText('в любой момент в Настройках');
 
@@ -180,7 +283,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     await expect(page.locator('.ps-method[data-provider="email"] .ps-link')).toHaveText('Привязать');
     await page.locator('.ps-logout').click();
     await expect(page.locator('.ps-providers [data-provider]')).toHaveCount(3);
-    expect(await me(page)).toMatchObject({ isAnonymous: true });
+    await expect.poll(async () => await me(page)).toMatchObject({ isAnonymous: true });
     // профиль устройства после выхода остаётся
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('doska.profile')!).name)).toBe('Тестовый Google');
     await page.context().close();

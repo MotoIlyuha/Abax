@@ -1,6 +1,7 @@
+import { DEFAULT_BAR_SELECTORS } from './floating-bounds';
 import { dismissControlTooltip, scheduleControlTooltip, showHeldTooltip } from './tooltip';
 
-const TITLE_HINT = 'Нажмите на заголовок, чтобы панель можно было перетащить';
+const TITLE_HINT = 'Потяните за заголовок, чтобы переместить панель';
 const GRIP_HINT = 'Потяните за ручку, чтобы переместить панель. Нажмите, чтобы вернуть на место';
 const TOUCH_HINT_KEY = 'abax.panel-grip-touch-hint';
 let touchHintShown = false;
@@ -82,7 +83,7 @@ export function createPanelGrip({ panel, title, detached, move, dock }: GripOpti
   grip.addEventListener('blur', () => queueMicrotask(scheduleTitle));
   grip.addEventListener('pointerdown', (event) => {
     suppressClick = false;
-    if (event.button !== 0 || !event.isPrimary || grip.classList.contains('shows-title')) return;
+    if (event.button !== 0 || !event.isPrimary) return;
     drag = {
       id: event.pointerId,
       x: event.clientX,
@@ -100,6 +101,7 @@ export function createPanelGrip({ panel, title, detached, move, dock }: GripOpti
     const dy = event.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
+    revealed = true;
     move(drag.left + dx, drag.top + dy);
     sync();
   });
@@ -196,9 +198,7 @@ export function placeFloatingPanel(panel: HTMLElement, wrap: HTMLElement, left: 
   const margin = 8;
   const bounds = wrap.getBoundingClientRect();
   let areas: FreeRect[] = [{ left: margin, top: margin, right: bounds.width - margin, bottom: bounds.height - margin }];
-  for (const obstacle of document.querySelectorAll(
-    '#toolbar, #topbar, #pages-dock, #bottombar, #btn-tasks, .fit-undo .undo-group',
-  )) {
+  for (const obstacle of document.querySelectorAll(DEFAULT_BAR_SELECTORS.join(', '))) {
     if (panel.contains(obstacle) || !obstacle.getClientRects().length) continue;
     const box = obstacle.getBoundingClientRect();
     if (!box.width || !box.height) continue;

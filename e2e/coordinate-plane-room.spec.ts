@@ -142,6 +142,7 @@ test('редактор видит график из формулы автора,
   const editor = host.page.getByRole('region', { name: 'Редактор формулы' });
   await editor.locator('math-field').press('x');
   await editor.getByRole('button', { name: 'Вставить' }).click();
+  await host.board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
   await host.board.quickMenu.getByRole('button', { name: 'Построить график' }).click();
   await expect.poll(() => guest.board.count()).toBe(2);
   const [formula, plane] = await guest.board.elements();
@@ -160,7 +161,7 @@ test('редактор видит график из формулы автора,
   await guest.board.tool('v');
   await guest.board.click(from);
   await expect.poll(async () => (await guest.board.state()).selection).toEqual([formula.id]);
-  await expect(guest.board.quickMenu.getByRole('button', { name: 'Построить график' })).toHaveCount(0);
+  await expect(guest.board.quickMenu.getByRole('button', { name: 'Действия с графиком' })).toHaveCount(0);
   await guest.board.move(from);
   await guest.page.mouse.down();
   await guest.board.move(to, 10);

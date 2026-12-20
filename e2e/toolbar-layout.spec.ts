@@ -37,7 +37,7 @@ test('стандартные островки и пресеты внутри г�
   expect(await board.count('stroke')).toBe(1);
 });
 
-test('возврат откреплённой ЦТ при закрытой группе', async ({ page }) => {
+test('возврат откреплённой палитры при закрытой группе', async ({ page }) => {
   await page.locator('#btn-draw').click();
   const group = page.locator('.ctx-panel[data-kind="shapes"]');
   const current = group.locator('.style-btn.current');
@@ -289,6 +289,25 @@ test('ручка показывает подсказку сверху и воз�
   await dragGrip(page, grip, 600, 235);
   await expect(panel).toHaveClass(/detached/);
   await grip.press('Space');
+  await expect(panel).not.toHaveClass(/detached/);
+});
+
+test('панель перетаскивается сразу за заголовок и возвращается по ручке', async ({ page }) => {
+  await page.locator('#btn-solids').click();
+  const panel = page.locator('.ctx-panel[data-kind="shapes"]');
+  const grip = panel.locator('.panel-grip');
+  await expect(grip).toHaveClass(/shows-title/);
+  await panel.locator('.ctx-shapes .tool').first().scrollIntoViewIfNeeded();
+  const start = (await grip.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2 + 180, start.y + start.height / 2 + 100, { steps: 8 });
+  await page.mouse.up();
+  await expect(panel).toHaveClass(/detached/);
+  await expect(grip).not.toHaveClass(/shows-title/);
+  const finish = (await grip.boundingBox())!;
+  expect(finish.x - start.x).toBeGreaterThan(80);
+  await grip.click();
   await expect(panel).not.toHaveClass(/detached/);
 });
 

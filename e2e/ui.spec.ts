@@ -44,6 +44,9 @@ test.describe('панель цвета и толщины', () => {
     await panel.locator(`.ctx-swatches.custom [data-c="${color}"]`).click({ button: 'right' });
     await page.getByRole('button', { name: 'Убрать из моих цветов' }).click();
     await expect(panel.locator(`.ctx-swatches.custom [data-c="${color}"]`)).toHaveCount(0);
+    const emptySlots = panel.locator('.ctx-swatches.custom .ctx-drop-hint');
+    await expect(emptySlots).toHaveCount(4);
+    for (const slot of await emptySlots.all()) await expect(slot).toBeVisible();
   });
 
   test('перетаскивание в «Мои цвета»: круглые приёмники синеют над зоной', async ({ board, page }) => {
@@ -52,13 +55,13 @@ test.describe('панель цвета и толщины', () => {
     const hints = panel.locator('.ctx-drop-hint');
     const hint = hints.first();
     await expect(hints).toHaveCount(4);
-    await expect(panel.locator('.ctx-drop-row')).toHaveCSS('height', '0px');
+    await expect(panel.locator('.ctx-add-color')).toHaveText('+ Добавить');
+    for (const circle of await hints.all()) await expect(circle).toBeVisible();
     await board.settled();
     const src = (await panel.locator('.ctx-swatches:not(.custom) [data-c="#ff6464"]').boundingBox())!;
     await page.mouse.move(src.x + 17, src.y + 17);
     await page.mouse.down();
     await page.mouse.move(src.x + 25, src.y + 25, { steps: 3 });
-    await expect(panel.locator('.ctx-drop-row')).toHaveCSS('height', '34px');
     const dst = (await hint.boundingBox())!;
     await page.mouse.move(dst.x + dst.width / 2, dst.y + dst.height / 2, { steps: 8 });
     await page.mouse.move(dst.x + dst.width / 2 + 4, dst.y + dst.height / 2);
@@ -192,7 +195,7 @@ test.describe('панель цвета и толщины', () => {
     expect((await board.state()).style.width).toBeLessThan(1.5);
   });
 
-  test('цвет и толщина применяются к выделенному через быстрое меню', async ({ board, page }) => {
+  test('цвет и толщина из палитры применяются к выделенному через быстрое меню', async ({ board, page }) => {
     await board.rect(400, 300, 500, 400);
     await board.tool('v');
     await board.click({ x: 450, y: 350 });
@@ -232,7 +235,7 @@ test.describe('панель цвета и толщины', () => {
     await page.keyboard.type('x');
     await page.keyboard.press('Enter');
     // вставленный текст выделен — меню выделения уже над ним
-    await expect(byTip(board.quickMenu, 'Цвет')).toBeVisible();
+    await expect(byTip(board.quickMenu, 'Палитра')).toBeVisible();
     await board.quickMenu.locator('[data-ctx="style"]').click();
     await expect(page.locator('.ctx-panel[data-kind="style"] .qs-track')).toHaveCount(0);
   });

@@ -76,7 +76,16 @@ test('выбор режима, редактирование, буфер обме
     ['LaTeX', created.latex],
     ['MathML', created.mathml],
   ]) {
-    await board.quickMenu.getByText('Копировать как').click();
+    await board.quickMenu.getByRole('button', { name: 'Копировать формулу как' }).click();
+    const formats = board.quickMenu.locator('.qm-math-copy-formats');
+    await formats.evaluate(async (menu) => {
+      await Promise.all(menu.getAnimations({ subtree: true }).map((animation) => animation.finished));
+    });
+    const options = await formats.getByRole('button').all();
+    const positions = await Promise.all(options.map((option) => option.boundingBox()));
+    expect(positions[0]!.y).toBe(positions[1]!.y);
+    expect(positions[1]!.x).toBeGreaterThan(positions[0]!.x);
+    expect((await formats.boundingBox())!.y).toBeLessThan((await board.quickMenu.boundingBox())!.y);
     await board.quickMenu.getByRole('button', { name: label, exact: true }).click();
     await expect
       .poll(() => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n')))
@@ -122,6 +131,20 @@ test('быстрый ввод вставляет шаблоны у курсор�
   const shortcuts = editor(page).getByRole('group', { name: 'Быстрый ввод формул' });
   const toggle = editor(page).getByRole('button', { name: 'Клавиатура' });
 
+  await expect(shortcuts.locator('.math-keyboard-shortcut-row').nth(0).getByRole('button')).toHaveText([
+    'a⁄b',
+    'xⁿ',
+    '√x',
+    'log',
+    'xₙ',
+  ]);
+  await expect(shortcuts.locator('.math-keyboard-shortcut-row').nth(1).getByRole('button')).toHaveText([
+    'sin',
+    'cos',
+    'tg',
+    'ctg',
+  ]);
+
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.type('1+x');
   await page.keyboard.press('ArrowLeft');
@@ -149,6 +172,27 @@ test('быстрый ввод вставляет шаблоны у курсор�
   await expect(editor(page).locator('img')).toBeVisible();
   await editor(page).getByRole('button', { name: 'Сохранить' }).click();
   expect((await board.elements())[0]).toMatchObject({ id: created.id, latex: String.raw`1+\sqrt{y^2}x_3` });
+});
+
+test('логарифм и тригонометрические функции вставляются и отображаются', async ({ page }) => {
+  const board = new Board(page);
+  await board.open('/', 'pen');
+  await selectKeyboard(page);
+  await page.mouse.click(480, 285);
+  const shortcuts = editor(page).getByRole('group', { name: 'Быстрый ввод формул' });
+  for (const label of ['Синус', 'Косинус', 'Тангенс', 'Котангенс']) {
+    await shortcuts.getByRole('button', { name: label, exact: true }).click();
+    await page.keyboard.type('x');
+    await expect(editor(page).getByRole('button', { name: 'Вставить' })).toBeEnabled();
+    await editor(page).getByRole('button', { name: 'Очистить' }).click();
+  }
+  await shortcuts.getByRole('button', { name: 'Логарифм' }).click();
+  await page.keyboard.type('2');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('8');
+  await expect(editor(page).getByRole('button', { name: 'Вставить' })).toBeEnabled();
+  await editor(page).getByRole('button', { name: 'Вставить' }).click();
+  expect((await board.elements())[0]).toMatchObject({ type: 'math', source: 'keyboard' });
 });
 
 test('ошибка и отмена загрузки модели оставляют клавиатурный режим доступным', async ({ page }) => {
@@ -188,12 +232,13 @@ test.describe('сенсорный экран', () => {
     await page.setViewportSize({ width: 390, height: 700 });
     const board = new Board(page);
     await board.open('/', 'pen');
+    await page.getByRole('button', { name: 'Скрыть советы до конца сеанса' }).click();
     await selectKeyboard(page);
     await page.touchscreen.tap(200, 300);
     const keyboard = page.locator('.ML__keyboard.is-visible');
     const shortcuts = editor(page).getByRole('group', { name: 'Быстрый ввод формул' });
     await expect(keyboard).toBeVisible();
-    await expect(shortcuts.getByRole('button')).toHaveCount(4);
+    await expect(shortcuts.getByRole('button')).toHaveCount(9);
     for (const control of await shortcuts.getByRole('button').all()) {
       await expect(control).toBeInViewport({ ratio: 1 });
     }

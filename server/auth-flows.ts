@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import { domainToASCII } from 'node:url';
 import type { AppContext } from './context';
 import type { AuthFlowRow, EmailCodeRow } from './db';
+import { mergeMode, prove, registerMerge } from './account-merge';
 import { sessionReply, requireUser } from './auth';
 import disposableEmailDomains from './disposable-email-domains.json';
 import { jwksVerifier, type JwksVerifier } from './jwks';
@@ -108,6 +109,12 @@ function getFlow(app: AppContext, id: unknown): AuthFlowRow | null {
 
 /** Выполнить вход по данным провайдера и запомнить результат в потоке (ошибку — тоже). */
 function settleFlow(app: AppContext, flow: AuthFlowRow, identity: Identity): void {
+  if (flow.mode.startsWith('merge:')) {
+    const found = findByIdentity(app.db, identity.provider, identity.subject);
+    app.db.prepare('UPDATE auth_flows SET result_user_id = ?, error = ? WHERE id = ? AND result_user_id IS NULL AND error IS NULL')
+      .run(found?.id ?? null, found ? null : 'merge-missing', flow.id);
+    return;
+  }
   const current = flow.user_id ? getUser(app.db, flow.user_id) : null;
   try {
     const user = resolveIdentity(app.db, identity, flow.mode as AuthMode, current, app.now());
@@ -184,6 +191,7 @@ function jwtPayload(token: unknown): Record<string, unknown> | null {
 }
 
 export function registerAuthFlowRoutes(router: Router): void {
+  registerMerge(router);
   router.get('/api/auth/providers', ctx => {
     const o = ctx.app.opts;
     return {
@@ -202,12 +210,12 @@ export function registerAuthFlowRoutes(router: Router): void {
     const { app } = ctx;
     if (!app.opts.devAuth) throw new HttpError(404, 'not-found');
     const current = requireUser(ctx);
-    if (!isAnonymousUser(current)) return sessionReply(app, current);
+    if (!isAnonymousUser(current)) return sessionReply(ctx, current, 'Тестовый вход');
     const user = resolveIdentity(app.db, {
       provider: 'email', subject: `test-${randomBytes(12).toString('hex')}@example.invalid`,
       displayName: 'Тестовый пользователь',
     }, 'link', current, app.now());
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, 'Тестовый вход');
   });
 
   // ----- почта -----
@@ -249,7 +257,7 @@ export function registerAuthFlowRoutes(router: Router): void {
   router.post('/api/auth/email/verify', async ctx => {
     const app = ctx.app;
     const admin = checkAdminLogin(app, ctx.req);
-    const body = await ctx.body() as { email?: unknown; code?: unknown; mode?: unknown } | undefined;
+    const body = await ctx.body() as { email?: unknown; code?: unknown; mode?: unknown; merge?: unknown } | undefined;
     const email = normalizeEmail(body?.email);
     const code = typeof body?.code === 'string' ? body.code.replace(/\s+/g, '') : '';
     const mode: AuthMode = !admin && isAuthMode(body?.mode) ? body.mode : 'login';
@@ -280,19 +288,20 @@ export function registerAuthFlowRoutes(router: Router): void {
       const session = startAdminSession(app, findByIdentity(app.db, 'email', email));
       return { json: { ok: true }, headers: { 'Set-Cookie': session } };
     }
+    if (body?.merge !== undefined) return prove(ctx, mergeMode(ctx, body.merge), findByIdentity(app.db, 'email', email));
     const user = resolveIdentity(app.db, { provider: 'email', subject: email }, mode, ctx.user, now);
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, 'Почта');
   }, { maxBody: 4096 });
 
   // ----- потоки с переходом на сайт провайдера -----
 
   router.post('/api/auth/flow', async ctx => {
     const app = ctx.app;
-    const body = await ctx.body() as { provider?: unknown; mode?: unknown; returnTo?: unknown } | undefined;
+    const body = await ctx.body() as { provider?: unknown; mode?: unknown; merge?: unknown; returnTo?: unknown } | undefined;
     const provider = body?.provider;
     if (provider !== 'telegram' && provider !== 'google') throw new HttpError(400, 'bad-provider');
     if (!providerEnabled(app, provider)) throw new HttpError(503, 'provider-disabled');
-    const mode: AuthMode = isAuthMode(body?.mode) ? body.mode : 'login';
+    const mode = body?.merge !== undefined ? mergeMode(ctx, body.merge) : isAuthMode(body?.mode) ? body.mode : 'login';
     if (mode === 'link') requireUser(ctx);
     const returnTo = allowedReturn(app, body?.returnTo);
     if (!returnTo) throw new HttpError(400, 'bad-return');
@@ -321,8 +330,8 @@ export function registerAuthFlowRoutes(router: Router): void {
     const flow = getFlow(app, ctx.query.get('flow'));
     if (!flow || flow.expires_at <= app.now() || !devFor(app, flow.provider as 'telegram' | 'google')) throw new HttpError(400, 'bad-flow');
     const identity: Identity = flow.provider === 'telegram'
-      ? { provider: 'telegram', ...DEV_TELEGRAM }
-      : { provider: 'google', ...DEV_GOOGLE };
+      ? { provider: 'telegram', avatarUrl: 'dev:telegram', ...DEV_TELEGRAM }
+      : { provider: 'google', avatarUrl: 'dev:google', ...DEV_GOOGLE };
     settleFlow(app, flow, identity);
     return backToApp(flow);
   });
@@ -446,7 +455,8 @@ export function registerAuthFlowRoutes(router: Router): void {
     done();
     if (flow.error) throw new HttpError(flow.error === 'identity-taken' ? 409 : 400, flow.error);
     const user = flow.result_user_id ? getUser(app.db, flow.result_user_id) : null;
+    if (flow.mode.startsWith('merge:')) return prove(ctx, flow.mode, user);
     if (!user) throw new HttpError(400, 'flow-pending');
-    return sessionReply(app, user);
+    return sessionReply(ctx, user, flow.provider === 'google' ? 'Google' : 'Telegram');
   }, { maxBody: 8192 });
 }

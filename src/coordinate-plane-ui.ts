@@ -10,6 +10,7 @@ import {
 } from './coordinate-plane';
 import { planeColors } from './coordinate-plane-render';
 import { ICONS, svg } from './icons';
+import { BAR_LAYOUT_EVENT, collectBarObstacles, placeRectAvoidingObstacles } from './floating-bounds';
 import { claimMenu, closeMenu, menuShown, openMenu, releaseMenu } from './menu-motion';
 import { createNumberInput } from './number-input';
 import { coordinatePlaneLegendLayout, onBoardFrame, planeGraphPreviewActive, setPlaneLegendResize } from './renderer';
@@ -381,21 +382,26 @@ export function initCoordinatePlaneUI(
     const b = anchor.getBoundingClientRect();
     const margin = 8,
       gap = 5;
-    if (b.right - pane.left + gap + menu.offsetWidth <= width - margin) {
-      menu.style.left = `${b.right - pane.left + gap}px`;
-      menu.style.maxHeight = `${height - margin * 2}px`;
-      menu.style.top = `${Math.max(margin, Math.min(b.top - pane.top, height - menu.offsetHeight - margin))}px`;
-      return;
-    }
-    const left = Math.max(margin, Math.min(b.right - pane.left - menu.offsetWidth, width - menu.offsetWidth - margin));
-    const below = b.bottom - pane.top + gap;
-    const above = b.top - pane.top - gap;
-    const belowSpace = height - below - margin;
-    const useBelow = belowSpace >= 230 || belowSpace >= above - margin;
-    menu.style.left = `${left}px`;
-    menu.style.maxHeight = `${Math.max(30, useBelow ? belowSpace : above - margin)}px`;
-    menu.style.top = `${useBelow ? below : Math.max(margin, above - menu.offsetHeight)}px`;
+    menu.style.maxHeight = '';
+    const menuW = menu.offsetWidth;
+    const menuH = Math.max(menu.offsetHeight, menu.scrollHeight);
+    const placed = placeRectAvoidingObstacles({
+      bounds: { left: margin, top: margin, right: width - margin, bottom: height - margin },
+      obstacles: collectBarObstacles(pane, margin, undefined, menu),
+      width: menuW,
+      height: menuH,
+      minHeight: 60,
+      candidates: [
+        { x: b.right - pane.left + gap, y: b.top - pane.top },
+        { x: b.right - pane.left - menuW, y: b.bottom - pane.top + gap },
+        { x: b.right - pane.left - menuW, y: b.top - pane.top - gap - menuH },
+      ],
+    });
+    menu.style.left = `${placed.left}px`;
+    menu.style.maxHeight = `${Math.max(30, placed.maxHeight)}px`;
+    menu.style.top = `${placed.top}px`;
   }
+  document.addEventListener(BAR_LAYOUT_EVENT, positionMenu);
 
   function close(focus: boolean, immediate = !focus): void {
     if (!anchor) return;

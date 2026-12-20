@@ -44,6 +44,7 @@ test.describe('перетаскивание инструментов на хол
     await board.tool('n');
     const panel = page.locator('.ctx-panel[data-kind="stikyNote"]');
     await expect(panel).toContainText('Липкие стикеры');
+    await expect(panel.getByText('Липкие стикеры', { exact: true })).toHaveCount(1);
     await expect(panel.locator('.stiky-note-stack')).toHaveCount(8);
     const stack = panel.getByRole('button', { name: 'Сиреневый' });
     await expect(stack).not.toHaveAttribute('aria-pressed');

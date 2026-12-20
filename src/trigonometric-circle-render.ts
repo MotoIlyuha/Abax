@@ -1052,7 +1052,7 @@ export function drawTrigonometricCircle(
     }
   }
 
-  // 13. Внешняя рамка ЦТ (внутренняя обводка аналогично КП)
+  // 13. Внешняя рамка палитры (внутренняя обводка аналогично КП)
   if (circle.color && (circle.width ?? 0) > 0) {
     ctx.strokeStyle = circle.color;
     ctx.lineWidth = circle.width! * 2;

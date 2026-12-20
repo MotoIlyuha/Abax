@@ -11,6 +11,7 @@ import { createCloudRooms, type CloudRooms } from './cloud-room-manager';
 import { registerInviteRoutes } from './invite-routes';
 import { registerEmailInviteRoutes } from './email-invites';
 import { registerProjectRoutes } from './projects';
+import { registerDevices } from './devices';
 import { authenticate, registerAuthRoutes } from './auth';
 import { normalizeEmail, registerAuthFlowRoutes } from './auth-flows';
 import { registerBillingRoutes } from './billing';
@@ -200,6 +201,9 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   const log = options.log ?? (() => {});
   const logError = (e: unknown) => log(`Ошибка обработчика: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
   const app: AppContext = {
+    disconnectSession: id => rooms.disconnectSession(id),
+    inRoom: id => rooms.inRoom(id),
+    prepareMerge: ids => rooms.prepareMerge(ids),
     liveProject: id => rooms.projectOf(id),
     db,
     opts: resolveOptions(options),
@@ -216,6 +220,7 @@ export function createAppServer(options: AppOptions, extraRoutes: RouteModule[] 
   };
   const router = new Router();
   registerAuthRoutes(router);
+  registerDevices(router);
   registerMiniAppAuth(router);
   registerStudents(router);
   registerCalendar(router);

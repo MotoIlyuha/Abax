@@ -10,6 +10,7 @@ import {
 import { planePlaybackSnapshot } from './coordinate-plane-playback';
 import { planePointPresence, planePointViewport } from './coordinate-plane-point-render';
 import { hitTest } from './geom';
+import { BAR_LAYOUT_EVENT, collectBarObstacles, freeRects, placeRectAvoidingObstacles } from './floating-bounds';
 import { ICONS, ICON_CHECK, WIDTH_ICON } from './icons';
 import { configureMathfield } from './math/field';
 import { canonicalMathLatex } from './math/expression';
@@ -316,44 +317,106 @@ export function createPlaneGraphsPanel(
         ? window.mathVirtualKeyboard.boundingRect.top - bounds.top
         : wrap.clientHeight;
     const available = Math.max(0, Math.min(wrap.clientHeight, keyboardTop));
+    const areaBounds = {
+      left: margin,
+      top: margin,
+      right: Math.max(margin, wrap.clientWidth - margin),
+      bottom: Math.max(margin, available - margin),
+    };
+    const obstacles = collectBarObstacles(bounds, margin, undefined, panel);
+    const free = freeRects(areaBounds, obstacles);
+    const widestFree = Math.max(0, ...free.filter((a) => a.bottom - a.top >= 60).map((a) => a.right - a.left));
+    const maxAllowedWidth = widestFree > 0 ? widestFree : Math.max(0, areaBounds.right - areaBounds.left);
+
     const below = buttonBounds.bottom - bounds.top + gap;
     const above = Math.min(buttonBounds.top - bounds.top - gap, available - margin);
-    const spaceBelow = available - below - margin;
     const planeLeft = (shownPlane.x - camera.x) * camera.zoom;
     const planeRight = planeLeft + shownPlane.w * camera.zoom;
     const rightLimit = wrap.clientWidth - margin;
-    const minWidth = Math.max(0, Math.min(292, rightLimit - margin));
-    const left = Math.max(margin, Math.min(planeLeft, rightLimit - minWidth));
-    const right = Math.min(rightLimit, Math.max(left + minWidth, planeRight));
-    panel.style.left = px(left);
-    panel.style.width = px(right - left);
+    const minWidth = Math.max(0, Math.min(292, maxAllowedWidth));
+    const rawLeft = Math.max(margin, Math.min(planeLeft, rightLimit - minWidth));
+    const rawRight = Math.min(rightLimit, Math.max(rawLeft + minWidth, planeRight));
+    const panelWidth = Math.min(maxAllowedWidth, Math.max(minWidth, rawRight - rawLeft));
+    panel.style.width = px(panelWidth);
 
     const inline = variableSettings.target?.row ?? (settingsId ? rows.get(settingsId)?.group : undefined);
     const surface = variableSettings.target ? variableSettings.surface : settings;
     const subScroller = variableSettings.target ? variableSettings.scroller : settingsScroller;
-    const beside = inline && right + gap + SETTINGS_WIDTH <= rightLimit;
+
+    const naturalHeight = Math.max(scroller.scrollHeight + 2, 40);
+    const placed = placeRectAvoidingObstacles({
+      bounds: areaBounds,
+      obstacles,
+      width: panelWidth,
+      height: naturalHeight,
+      minHeight: 60,
+      candidates: [
+        { x: rawLeft, y: below },
+        { x: rawLeft, y: above - naturalHeight },
+      ],
+    });
+    const left = placed.left;
+    const right = left + panelWidth;
+
+    const surfaceHeight = Math.max(subScroller.scrollHeight + 2, 40);
+    const fitsAt = (sx: number, sy: number) =>
+      free.some(
+        (a) =>
+          sx >= a.left &&
+          sx + SETTINGS_WIDTH <= a.right &&
+          sy >= a.top &&
+          sy + Math.min(surfaceHeight, 120) <= a.bottom,
+      );
+    // На сенсорном экране настройки раскрываются под строкой графика или переменной.
+    const floating = inline && !matchMedia('(any-pointer: coarse)').matches;
+    const besideRight = floating && fitsAt(right + gap, placed.top);
+    const besideLeft = !besideRight && floating && fitsAt(left - gap - SETTINGS_WIDTH, placed.top);
+    const beside = Boolean(besideRight || besideLeft);
     if (inline) {
       const parent = beside ? wrap : inline;
       if (surface.parentElement !== parent) {
         parent.append(surface);
         if (!beside) surface.removeAttribute('style');
       }
-      surface.classList.toggle('plane-graph-settings-floating', !!beside);
+      surface.classList.toggle('plane-graph-settings-floating', beside);
     }
 
-    const preferredHeight = Math.max(scroller.scrollHeight + 2, beside ? subScroller.scrollHeight + 2 : 0);
-    const useBelow = spaceBelow >= preferredHeight || spaceBelow >= above - margin;
-    const space = Math.max(0, useBelow ? spaceBelow : above - margin);
-    panel.style.maxHeight = px(space);
-    const top = useBelow ? below : Math.max(margin, above - Math.min(space, preferredHeight));
-    panel.style.top = px(top);
+    const finalHeight = Math.max(scroller.scrollHeight + 2, 40);
+    const finalPlaced =
+      finalHeight === naturalHeight
+        ? placed
+        : placeRectAvoidingObstacles({
+            bounds: areaBounds,
+            obstacles,
+            width: panelWidth,
+            height: finalHeight,
+            minHeight: 60,
+            candidates: [
+              { x: rawLeft, y: below },
+              { x: rawLeft, y: above - finalHeight },
+            ],
+          });
+
+    panel.style.left = px(finalPlaced.left);
+    panel.style.maxHeight = px(Math.max(40, finalPlaced.maxHeight));
+    panel.style.top = px(finalPlaced.top);
     if (beside) {
-      surface.style.left = px(right + gap);
-      surface.style.top = px(top);
+      const subX = besideRight ? finalPlaced.left + panelWidth + gap : finalPlaced.left - gap - SETTINGS_WIDTH;
+      const subPlaced = placeRectAvoidingObstacles({
+        bounds: areaBounds,
+        obstacles,
+        width: SETTINGS_WIDTH,
+        height: surfaceHeight,
+        minHeight: 60,
+        candidates: [{ x: subX, y: finalPlaced.top }],
+      });
+      surface.style.left = px(subPlaced.left);
+      surface.style.top = px(subPlaced.top);
       surface.style.width = px(SETTINGS_WIDTH);
-      surface.style.maxHeight = px(Math.max(0, available - top - margin));
+      surface.style.maxHeight = px(Math.max(40, subPlaced.maxHeight));
     }
   }
+  document.addEventListener(BAR_LAYOUT_EVENT, position);
 
   function keyboardLayout(): void {
     keyboard.setAttribute('aria-pressed', String(window.mathVirtualKeyboard.visible));

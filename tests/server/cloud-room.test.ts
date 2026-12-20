@@ -66,6 +66,44 @@ async function setup(plan = 'pro', over: Parameters<typeof makeApp>[0] = {}) {
   return { app, owner };
 }
 
+it('отзыв сеанса закрывает его сокет и запрещает повторный вход владельца', async () => {
+  const { app, owner } = await setup();
+  app.db.prepare("UPDATE users SET email='owner@example.org' WHERE id=?").run(owner.id);
+  const remote = await anon(app, owner.device);
+  const client = join(app, 'a', { session: remote.token, name: 'Автор' });
+  await until(() => client.last('init'));
+  const { current } = (await call(app, 'GET', '/api/devices', undefined, { token: remote.token })).body;
+  expect((await call(app, 'POST', '/api/devices/revoke', { id: current }, { token: owner.token })).status).toBe(200);
+  expect((await client.closed).reason).toBe('session revoked');
+  const again = join(app, 'a', { session: remote.token, name: 'Автор' });
+  await again.closed;
+  expect(again.last('init')).toBeUndefined();
+  const here = join(app, 'a', { session: owner.token, name: 'Автор' });
+  await until(() => here.last('init'));
+});
+
+it('объединение сохраняет личную комнату, но не закрывает доску с гостем', async () => {
+  const { app, owner } = await setup();
+  const host = join(app, 'a', { session: owner.token });
+  await until(() => host.last('init'));
+  expect(app.app.inRoom(owner.id)).toBe(false);
+  const guest = join(app, 'a', { invite: 'inv-edit', name: 'Маша' });
+  await until(() => guest.last('init'));
+  expect(app.app.inRoom(owner.id)).toBe(true);
+  expect(() => app.app.prepareMerge([owner.id])).toThrow('merge-room');
+  guest.ws.close();
+  await until(() => !app.app.inRoom(owner.id));
+  const finish = app.app.prepareMerge([owner.id]);
+  expect(app.rooms.connections('a')).toBe(1);
+  finish();
+  await host.closed;
+  expect(app.rooms.connections('a')).toBe(0);
+  const reopened = join(app, 'a', { session: owner.token });
+  await until(() => reopened.last('init'));
+  await new Promise(resolve => setTimeout(resolve, app.app.opts.roomIdleMs * 2));
+  expect(app.rooms.connections('a')).toBe(1);
+});
+
 describe('комната без автора (pro)', () => {
   it('гость заходит по приглашению при отсутствующем авторе: проект без ответов, права из приглашения', async () => {
     const { app } = await setup();
