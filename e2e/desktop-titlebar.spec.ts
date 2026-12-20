@@ -26,6 +26,7 @@ async function open(page: Page, desktop: boolean): Promise<Board> {
 async function create(page: Page, name: string): Promise<void> {
   await titlebar(page).getByRole('button', { name: 'Добавить вкладку' }).click();
   await menu(page).getByRole('menuitem', { name: 'Создать проект' }).click();
+  await expect(titlebar(page).locator('#desktop-projects')).toBeHidden();
   await page.getByLabel('Название проекта', { exact: true }).last().fill(name);
   await page.locator('#project-dialog .pd-create').click();
   await expect(titlebar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'true');
@@ -147,7 +148,7 @@ test('при смене вкладки сохраняются правки, сд
     { x: 220, y: 280 },
     { x: 320, y: 310 },
   ]);
-  await page.evaluate(() => (window as Window & { finishWrite: () => void }).finishWrite());
+  await page.evaluate(() => (window as Window & { finishWrite?: () => void }).finishWrite?.());
   await expect(tabs(page).first()).toHaveAttribute('aria-current', 'true');
   await tabs(page).nth(1).click();
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-current', 'true');

@@ -369,6 +369,7 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     const synced = getSyncedRev(id);
     if (local && synced === null) return local; // в облаке не бывал — сверять не с чем
     const session = currentSession();
+    const knownRemote = remote.some((meta) => meta.id === id);
     let view: OwnView;
     try {
       view = await api.request<OwnView>('GET', `/api/projects/${encodeURIComponent(id)}`);
@@ -388,6 +389,8 @@ export function createCloudStorage(base: BoardsStorage, opts: CloudStorageOption
     if (local && synced !== null && view.rev <= synced) return local;
     if (local && isDirty(id)) return local; // правки есть с обеих сторон: сохранение автора сольётся на сервере (mergeStale)
     const project = await hydrateFromCloud(view.project, api, store);
+    if (session !== currentSession() || deleting.has(id) || pendingDeletes().includes(id)) return null;
+    if (knownRemote && !remote.some((meta) => meta.id === id)) return base.load(id);
     await base.save(project);
     setSyncedRev(id, view.rev);
     setSyncBase(id, typeof view.sig === 'string' ? view.sig : contentSignature(view.project));

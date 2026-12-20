@@ -464,7 +464,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
         return;
       cancelSave();
       state.dirty = false;
-      await openProjectHandler(p);
+      if (!(await openProjectHandler(p))) return;
       await cloud.removeLocal(sid);
       clearStarter(sid);
       homeProjects.delete(sid);

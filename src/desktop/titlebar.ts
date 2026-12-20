@@ -48,11 +48,13 @@ export function initDesktopTitlebar(): void {
     // По умолчанию заголовок виден всегда.
   }
   bar.addEventListener('pointerover', (event) => {
-    if (event.pointerType === 'mouse') bar.setAttribute('data-mouse-hover', '');
+    if (event.pointerType === 'mouse' && bar.hasAttribute('data-autohide')) {
+      bar.setAttribute('data-mouse-hover', '');
+    }
   });
   // Нативная область перетаскивания Electron не посылает события указателя в DOM.
   document.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'mouse' && event.clientY >= bar.getBoundingClientRect().bottom) {
+    if (event.pointerType === 'mouse' && bar.hasAttribute('data-mouse-hover') && event.clientY >= bar.offsetHeight) {
       bar.removeAttribute('data-mouse-hover');
     }
   });

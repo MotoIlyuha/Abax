@@ -187,7 +187,7 @@ body:has(#desktop-titlebar:not([hidden]):not([data-autohide])) {
   position: fixed;
   inset: 0 0 auto;
   height: var(--desktop-titlebar-height);
-  z-index: 2147483646;
+  z-index: 890;
 }
 #desktop-titlebar[data-autohide]:not([data-mouse-hover]):not(:has(:focus-visible)):not(:has(:popover-open)) {
   height: 8px;
@@ -209,9 +209,11 @@ body:has(#desktop-titlebar:not([hidden]):not([data-autohide])) {
 .desktop-titlebar-drag {
   flex: 1;
   min-width: 64px;
+  user-select: none;
+}
+.desktop-titlebar-drag:not([data-tauri-drag-region]) {
   -webkit-app-region: drag;
   app-region: drag;
-  user-select: none;
 }
 body.no-ui-anim .desktop-titlebar-content { transition: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -232,6 +234,10 @@ body.no-ui-anim .desktop-titlebar-content { transition: none; }
   border-radius: 0;
 }
 #desktop-projects:not([hidden]), #desktop-tabs { display: flex; min-width: 0; align-items: stretch; }
+/* Модальные формы привязаны к текущей доске. Пока форма открыта, вкладки недоступны. */
+body:has(> [aria-modal="true"]:not([hidden]), > :not([hidden]) > [aria-modal="true"]:not([hidden])) #desktop-projects {
+  visibility: hidden;
+}
 #desktop-tabs { overflow: auto hidden; scrollbar-width: none; }
 #desktop-projects > button { flex: 0 0 40px; }
 #desktop-projects button svg { width: 18px; height: 18px; }
@@ -5310,7 +5316,7 @@ body.no-ui-anim .collab-edge-pointer, body.no-ui-anim .collab-edge-pointer .ep-l
 /* автор с автопереходом на скрытой странице: участники остались на предыдущей */
 #follow-hidden-badge {
   position: absolute;
-  top: calc(72px + var(--desktop-top));
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
@@ -5360,7 +5366,7 @@ body.no-ui-anim .collab-edge-pointer, body.no-ui-anim .collab-edge-pointer .ep-l
   text-overflow: ellipsis;
 }
 #follow-banner .follow-wait { color: var(--muted); padding-right: 8px; }
-body.following #follow-hidden-badge { top: calc(112px + var(--desktop-top)); }
+body.following #follow-hidden-badge { top: 112px; }
 
 /* ----- Ночь №5, TASK-07: «Комната заполнена», все страницы скрыты, входящие приглашения ----- */
 /* все страницы скрыты автором: холст закрыт баннером, панели нет */
