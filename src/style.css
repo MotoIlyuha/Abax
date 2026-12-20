@@ -8548,7 +8548,6 @@ button.tbe-pv-btn[aria-expanded="true"], .tbe-configure[aria-expanded="true"] { 
   .grid-switch.plane-graph-toggle { min-height: 40px; }
   .plane-graph-colors .ctx-swatch { width: 28px; height: 28px; }
   #quick-menu:has(.qm-math-graph) { flex-wrap: wrap; max-width: calc(100% - 16px); }
-  .qm-math-graph .qm-btn { width: 40px; height: 40px; }
   .qm-math-graph .qm-math-formats button, .plane-graph-handwriting button, .formula-graph-guide button { min-height: 40px; }
 }
 
