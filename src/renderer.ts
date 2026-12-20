@@ -1700,7 +1700,7 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
     ctx.arc((from.x - cam.x) * cam.zoom, (from.y - cam.y) * cam.zoom, 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (const { h, x, y, axis, len } of hs) {
+  for (const { h, x, y, axis, len, angle } of hs) {
     const sx = (x - cam.x) * cam.zoom;
     const sy = (y - cam.y) * cam.zoom;
     ctx.fillStyle = '#ffffff';
@@ -1709,13 +1709,15 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
     if (h.kind === 'segment') {
       const major = len ?? 16;
       const minor = 7;
-      const rw = axis === 'y' ? major : minor;
-      const rh = axis === 'y' ? minor : major;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate((angle ?? 0) + (axis === 'y' ? 0 : Math.PI / 2));
       ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(sx - rw / 2, sy - rh / 2, rw, rh, minor / 2);
-      else ctx.rect(sx - rw / 2, sy - rh / 2, rw, rh);
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(-major / 2, -minor / 2, major, minor, minor / 2);
+      else ctx.rect(-major / 2, -minor / 2, major, minor);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
       continue;
     }
     if (h.kind === 'insert') {
@@ -1746,7 +1748,7 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
       ctx.stroke();
       continue;
     }
-    if (h.kind === 'rotate' && (el.type === 'shape' || el.type === 'image' || el.type === 'reactionStamp')) {
+    if (h.kind === 'rotate' && (el.type === 'shape' || el.type === 'image' || el.type === 'math' || el.type === 'reactionStamp')) {
       // у левого верхнего угла: только иконка «дуга со стрелками», без круга
       drawRotateIcon(ctx, sx, sy, (el.rot ?? 0) - Math.PI / 4);
       continue;
@@ -1791,14 +1793,18 @@ function drawRotateIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, a
   ctx.restore();
 }
 
-/** Ручки общего прямоугольника выделения — квадратики по углам и серединам сторон. */
-function drawBoxHandles(ctx: CanvasRenderingContext2D, cam: Camera, box: AABB): void {
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = selColor;
-  ctx.lineWidth = 1.5;
-  for (const { x, y } of boxHandles(box, cam.zoom)) {
+/** Ручки общего прямоугольника выделения: квадратики по углам и серединам сторон, при множественном выделении — и ручка поворота. */
+function drawBoxHandles(ctx: CanvasRenderingContext2D, cam: Camera, box: AABB, withRotate = false): void {
+  for (const { h, x, y } of boxHandles(box, cam.zoom, undefined, withRotate)) {
     const sx = (x - cam.x) * cam.zoom;
     const sy = (y - cam.y) * cam.zoom;
+    if (h.kind === 'rotate') {
+      drawRotateIcon(ctx, sx, sy, -Math.PI / 4);
+      continue;
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = selColor;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.rect(sx - 3.5, sy - 3.5, 7, 7);
     ctx.fill();
@@ -2127,7 +2133,7 @@ function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: num
     }
     ctx.setLineDash([]);
     if (editable && state.selection.size === 1) drawElHandles(ctx, cam, selected[0]);
-    else if (editable) drawBoxHandles(ctx, cam, target.box);
+    else if (editable) drawBoxHandles(ctx, cam, target.box, true);
   }
   ctx.restore();
 }

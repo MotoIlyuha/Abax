@@ -129,10 +129,17 @@ test('быстрый ввод вставляет шаблоны у курсор�
   const toggle = editor(page).getByRole('button', { name: 'Клавиатура' });
 
   await expect(shortcuts.locator('.math-keyboard-shortcut-row').nth(0).getByRole('button')).toHaveText([
-    'a⁄b', 'xⁿ', '√x', 'log', 'xₙ',
+    'a⁄b',
+    'xⁿ',
+    '√x',
+    'log',
+    'xₙ',
   ]);
   await expect(shortcuts.locator('.math-keyboard-shortcut-row').nth(1).getByRole('button')).toHaveText([
-    'sin', 'cos', 'tg', 'ctg',
+    'sin',
+    'cos',
+    'tg',
+    'ctg',
   ]);
 
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');

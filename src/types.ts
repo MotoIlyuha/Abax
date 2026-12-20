@@ -105,6 +105,8 @@ export interface ShapeEl extends BaseEl, TextLayoutStyle {
   endCap?: LineCap;
   /** Тип изгиба линии; отсутствие означает 'straight'. */
   lineCurve?: LineCurve;
+  /** Направление осей ортогонального маршрута в радианах. */
+  orthoAngle?: number;
   /** Тип штриха линии; отсутствие означает 'solid'. */
   lineDash?: LineDash;
   /** Промежуточные узлы линии как смещения от (x, y). */
@@ -546,7 +548,7 @@ export type Handle =
 export interface Guide { axis: 'x' | 'y'; at: number; from: number; to: number }
 
 /** from — начало направляющей (высота, радиус), которую рисуем к ручке; axis/len — для пилюли сегмента линии. */
-export interface HandlePos { h: Handle; x: number; y: number; from?: { x: number; y: number }; axis?: 'x' | 'y'; len?: number }
+export interface HandlePos { h: Handle; x: number; y: number; from?: { x: number; y: number }; axis?: 'x' | 'y'; len?: number; angle?: number }
 
 /** Позиция панели инструментов. */
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';

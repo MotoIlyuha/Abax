@@ -41,8 +41,9 @@ import {
 } from './state';
 import { recognizeInkShape } from './ink-shape';
 import {
-  type AABB, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles, elementAABB, elementHandles,
-  applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox, scaleElement, shapeHoldsText, snapValue, translateElement,
+  type AABB, SELECTION_PAD_PX, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles,
+  canRotateInGroup, elementAABB, elementHandles, applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox,
+  rotateElementAround, scaleElement, shapeHoldsText, snapRotation, snapValue, translateElement,
 } from './geom';
 import { hitLineHandle, insertLineNode, lineCurveOf, lineStyleFields, removeLineNode } from './line';
 import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser, sendPlanePlayback } from './collab';
@@ -126,6 +127,11 @@ type Action = { pid: number } & (
   | {
     kind: 'scale'; pre: Element[]; orig: Map<string, Element>; box: AABB; h: Extract<Handle, { kind: 'resize' }>;
     changed: boolean; others: AABB[] | null;
+  }
+  /** Поворот группы выделенных элементов вокруг общего центра. */
+  | {
+    kind: 'rotate'; pre: Element[]; orig: Map<string, Element>; cx: number; cy: number; a0: number;
+    changed: boolean;
   }
   | { kind: 'marquee'; flash?: boolean }
   | { kind: 'laser' }
@@ -466,17 +472,20 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   /**
-   * Ручки изменения размера общего выделения: у нескольких объектов — всегда,
+   * Ручки общей рамки выделения: у нескольких объектов (2+) — всегда с ручкой поворота,
    * у одиночного — только если у него нет собственных ручек (например, штрих).
    */
   function selectionFrame(): { box: AABB; handles: ReturnType<typeof boxHandles> } | null {
-    const els = state.board.elements.filter(
-      el => state.selection.has(el.id) && el.id !== state.hideElId && !isElementLocked(el)
-        && (el.type !== 'trigonometricCircle' || canManageTrigCircle()),
-    );
-    if (els.length === 0) return null;
-    if (els.length === 1 && elementHandles(fromPlane(els[0], state.board.elements), state.camera.zoom).length > 0) return null;
-    const box = els.map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion);
+    const selected = state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId);
+    if (selected.length === 0) return null;
+    if (selected.length >= 2) {
+      const box = selected.map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion);
+      return { box, handles: boxHandles(box, state.camera.zoom, SELECTION_PAD_PX, true) };
+    }
+    const only = selected[0];
+    if (isElementLocked(only) || (only.type === 'trigonometricCircle' && !canManageTrigCircle())) return null;
+    if (elementHandles(fromPlane(only, state.board.elements), state.camera.zoom).length > 0) return null;
+    const box = elementAABB(fromPlane(only, state.board.elements));
     return { box, handles: boxHandles(box, state.camera.zoom) };
   }
 
@@ -918,6 +927,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         update();
         break;
       case 'scale':
+      case 'rotate':
         state.liveEdit = false;
         if (a.changed) pushHistory(a.pre);
         update();
@@ -1122,19 +1132,36 @@ export function initController(canvas: HTMLCanvasElement): void {
         update();
         break;
       case 'select': {
-        // общая рамка нескольких выделенных: тянем за её ручки — меняется размер всех
+        // общая рамка нескольких выделенных: ручки масштаба и поворота вокруг общего центра
         const frame = selectionFrame();
         if (frame) {
           const r = HANDLE_HIT_PX / state.camera.zoom;
           for (const hp of frame.handles) {
-            if (hp.h.kind !== 'resize' || Math.hypot(hp.x - s.x, hp.y - s.y) > r) continue;
+            if (Math.hypot(hp.x - s.x, hp.y - s.y) > r) continue;
+            if (hp.h.kind === 'rotate') {
+              const orig = new Map<string, Element>();
+              for (const el of state.board.elements) {
+                if (state.selection.has(el.id) && canRotateInGroup(el) && canTouchElement(el)) orig.set(el.id, el);
+              }
+              if (orig.size === 0) return;
+              const cx = (frame.box.x0 + frame.box.x1) / 2;
+              const cy = (frame.box.y0 + frame.box.y1) / 2;
+              action = {
+                pid: e.pointerId, kind: 'rotate', pre: state.board.elements, orig, cx, cy,
+                a0: Math.atan2(s.y - cy, s.x - cx), changed: false,
+              };
+              state.liveEdit = true;
+              return;
+            }
+            if (hp.h.kind !== 'resize') continue;
             // прикреплённые к выделенному элементы меняются вместе с ним, как при переносе
             const orig = new Map<string, Element>();
             for (const id of withAttached(state.selection, state.board.elements)) {
               const el = state.board.elements.find(x => x.id === id);
-              if (el && !isElementLocked(el) && (el.type !== 'trigonometricCircle' || canManageTrigCircle())) orig.set(id, el);
+              if (el && canTouchElement(el) && !isElementLocked(el) && (el.type !== 'trigonometricCircle' || canManageTrigCircle())) orig.set(id, el);
             }
             for (const el of orig.values()) if (isPlaneContent(el) && orig.has(el.planeId)) orig.delete(el.id);
+            if (orig.size === 0) return;
             action = {
               pid: e.pointerId, kind: 'scale', pre: state.board.elements, orig, box: frame.box, h: hp.h,
               changed: false, others: guideTargets(new Set(orig.keys())),
@@ -1578,7 +1605,8 @@ export function initController(canvas: HTMLCanvasElement): void {
         // направляющие: у ручки размера неповёрнутого элемента — по краю, который тянут; у конца линии и узла — по точке
         const h = a.h;
         const rotated = 'rot' in a.el && !!a.el.rot;
-        const guided = a.others && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment' || (h.kind === 'resize' && !rotated)) ? a.others : null;
+        const rotatedSegment = h.kind === 'segment' && a.el.type === 'shape' && !!a.el.orthoAngle;
+        const guided = a.others && !rotatedSegment && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment' || (h.kind === 'resize' && !rotated)) ? a.others : null;
         const gx = guided !== null && (h.kind === 'segment' ? h.axis === 'x' : h.kind !== 'resize' || h.dx !== 0);
         const gy = guided !== null && (h.kind === 'segment' ? h.axis === 'y' : h.kind !== 'resize' || h.dy !== 0);
         if (guided) {
@@ -1624,6 +1652,22 @@ export function initController(canvas: HTMLCanvasElement): void {
           showGuides(box, xs, ys, guided);
         }
         replaceElements(state.board.elements.map(el => (a.orig.has(el.id) ? editInBoard(a.orig.get(el.id)!, item => scaleElement(item, a.box, box)) : el)));
+        a.changed = true;
+        break;
+      }
+      case 'rotate': {
+        const s = toScene(lp.x, lp.y);
+        const delta = snapRotation(Math.atan2(s.y - a.cy, s.x - a.cx) - a.a0, e.shiftKey);
+        if (Math.abs(delta) < 1e-6) {
+          if (a.changed) {
+            replaceElements(state.board.elements.map(el => (a.orig.has(el.id) ? a.orig.get(el.id)! : el)));
+            a.changed = false;
+          }
+          break;
+        }
+        replaceElements(
+          state.board.elements.map(el => (a.orig.has(el.id) ? rotateElementAround(a.orig.get(el.id)!, a.cx, a.cy, delta) : el)),
+        );
         a.changed = true;
         break;
       }

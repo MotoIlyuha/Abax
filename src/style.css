@@ -1431,6 +1431,86 @@ body.no-ui-anim .ctx-line-pill { transition: none !important; }
 .ctx-line-cap-btn svg, .qm-line-cap svg { width: 20px; height: 20px; }
 .qm-line-swap svg { width: 18px; height: 18px; }
 
+/* фильтр по типам множественного выделения */
+.qm-filter {
+  width: auto;
+  padding: 0 8px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.qm-filter-count {
+  color: var(--fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.qm-filter.active .qm-filter-count { color: inherit; opacity: 0.85; }
+.qm-filter-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease;
+}
+.qm-filter-chevron svg { width: 14px; height: 14px; }
+.qm-filter[aria-expanded="true"] .qm-filter-chevron { transform: rotate(180deg); }
+.ctx-panel[data-kind="filter"] {
+  width: auto;
+  min-width: 216px;
+  max-width: 300px;
+  padding: 4px;
+}
+.ctx-panel[data-kind="filter"]:not(.mm-in, .mm-out) { animation: none; }
+.qm-filter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.qm-filter-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.qm-filter-item:hover { background: var(--hover); }
+.qm-filter-item.active { background: var(--accent-soft); color: var(--accent); }
+.qm-filter-check, .qm-filter-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.qm-filter-check {
+  width: 15px;
+  height: 15px;
+  opacity: 0;
+}
+.qm-filter-item.active .qm-filter-check { opacity: 1; }
+.qm-filter-check svg { width: 14px; height: 14px; }
+.qm-filter-icon svg { width: 16px; height: 16px; }
+.qm-filter-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qm-filter-qty {
+  flex: none;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-secondary);
+}
+.qm-filter-item.active .qm-filter-qty { color: inherit; opacity: 0.85; }
+
 /* число сторон основания призмы/пирамиды: − n = 4 + */
 .qm-sides { display: flex; align-items: center; }
 .qm-step { width: 24px; font-size: 17px; line-height: 1; }
