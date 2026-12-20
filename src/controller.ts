@@ -1605,7 +1605,8 @@ export function initController(canvas: HTMLCanvasElement): void {
         // направляющие: у ручки размера неповёрнутого элемента — по краю, который тянут; у конца линии и узла — по точке
         const h = a.h;
         const rotated = 'rot' in a.el && !!a.el.rot;
-        const guided = a.others && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment' || (h.kind === 'resize' && !rotated)) ? a.others : null;
+        const rotatedSegment = h.kind === 'segment' && a.el.type === 'shape' && !!a.el.orthoAngle;
+        const guided = a.others && !rotatedSegment && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment' || (h.kind === 'resize' && !rotated)) ? a.others : null;
         const gx = guided !== null && (h.kind === 'segment' ? h.axis === 'x' : h.kind !== 'resize' || h.dx !== 0);
         const gy = guided !== null && (h.kind === 'segment' ? h.axis === 'y' : h.kind !== 'resize' || h.dy !== 0);
         if (guided) {

@@ -865,6 +865,7 @@ function styledElement(el: Element, p: StylePatch): Element {
     if (out.startCap === 'none') delete out.startCap;
     if (out.endCap === 'none') delete out.endCap;
     if (out.lineCurve === 'straight') delete out.lineCurve;
+    if (out.lineCurve !== 'ortho') delete out.orthoAngle;
     if (out.lineDash === 'solid') delete out.lineDash;
     for (const key of TEXT_FLAGS) if (out[key] === false) delete out[key];
   }

@@ -87,6 +87,35 @@ export function lineWithNodes(el: ShapeEl, nodes: readonly LinePt[]): ShapeEl {
   return next;
 }
 
+/** Переход между координатами сцены и осями маршрута относительно начала линии. */
+function rotateAround(p: LinePt, origin: LinePt, angle: number): LinePt {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  const x = p.x - origin.x;
+  const y = p.y - origin.y;
+  return { x: origin.x + x * c - y * s, y: origin.y + x * s + y * c };
+}
+
+function localOrtho(el: ShapeEl): ShapeEl {
+  const origin = { x: el.x, y: el.y };
+  const local = lineWithNodes(
+    el,
+    lineNodes(el).map((p) => rotateAround(p, origin, -(el.orthoAngle ?? 0))),
+  );
+  delete local.orthoAngle;
+  return local;
+}
+
+function editRotatedOrtho(el: ShapeEl, pt: LinePt, edit: (local: ShapeEl, point: LinePt) => ShapeEl): ShapeEl {
+  const origin = { x: el.x, y: el.y };
+  const angle = el.orthoAngle ?? 0;
+  const local = edit(localOrtho(el), rotateAround(pt, origin, -angle));
+  return lineWithNodes(
+    el,
+    lineNodes(local).map((p) => rotateAround(p, origin, angle)),
+  );
+}
+
 /** Вставляет промежуточный узел после узла segIndex (в координатах сцены). */
 export function insertLineNode(el: ShapeEl, segIndex: number, pt: LinePt): ShapeEl {
   const nodes = lineNodes(el);
@@ -108,6 +137,9 @@ export function removeLineNode(el: ShapeEl, i: number): ShapeEl | null {
 
 /** Обновляет позицию конца с сохранением абсолютных координат промежуточных узлов. */
 export function moveLineEnd(el: ShapeEl, i: 0 | 1, pt: LinePt): ShapeEl {
+  if (lineCurveOf(el) === 'ortho' && el.orthoAngle) {
+    return editRotatedOrtho(el, pt, (local, point) => moveLineEnd(local, i, point));
+  }
   if (lineCurveOf(el) === 'ortho' && el.pts?.length) return moveOrthoEnd(el, i, pt);
   if (!el.pts?.length) {
     if (i === 0) return { ...el, x: pt.x, y: pt.y, w: el.x + el.w - pt.x, h: el.y + el.h - pt.y };
@@ -167,6 +199,10 @@ function isAlreadyOrtho(pts: readonly LinePt[]): boolean {
 
 /** Ортогональный маршрут через заданные узлы (все отрезки строго горизонтальны или вертикальны). */
 export function orthoPoints(el: ShapeEl): LinePt[] {
+  if (el.orthoAngle) {
+    const origin = { x: el.x, y: el.y };
+    return orthoPoints(localOrtho(el)).map((p) => rotateAround(p, origin, el.orthoAngle!));
+  }
   const nodes = lineNodes(el);
   if (nodes.length === 2) {
     const [a, b] = nodes;
@@ -255,6 +291,9 @@ function moveOrthoEnd(el: ShapeEl, endIdx: 0 | 1, pt: LinePt): ShapeEl {
  * Если тянут крайний сегмент, у неподвижного конца добавляется перпендикулярный перелом.
  */
 export function moveOrthoSegment(el: ShapeEl, segIndex: number, pt: LinePt): ShapeEl {
+  if (el.orthoAngle) {
+    return editRotatedOrtho(el, pt, (local, point) => moveOrthoSegment(local, segIndex, point));
+  }
   const pts = orthoPoints(el).map((p) => ({ x: p.x, y: p.y }));
   if (segIndex < 0 || segIndex >= pts.length - 1) return el;
   const a = pts[segIndex];
@@ -726,16 +765,20 @@ export function lineHandles(el: ShapeEl, zoom: number): HandlePos[] {
   const curve = lineCurveOf(el);
   if (curve === 'ortho') {
     out.push({ h: { kind: 'end', i: 1 }, x: nodes[nodes.length - 1].x, y: nodes[nodes.length - 1].y });
-    const pts = orthoPoints(el);
+    const angle = el.orthoAngle ?? 0;
+    const origin = { x: el.x, y: el.y };
+    const pts = orthoPoints(angle ? localOrtho(el) : el);
     for (const seg of orthoSegments(pts)) {
       const lenPx = orthoPillLengthPx(seg.len, zoom);
       if (lenPx === null) continue;
+      const mid = angle ? rotateAround(seg.mid, origin, angle) : seg.mid;
       out.push({
         h: { kind: 'segment', i: seg.i, axis: seg.axis },
-        x: seg.mid.x,
-        y: seg.mid.y,
+        x: mid.x,
+        y: mid.y,
         axis: seg.axis,
         len: lenPx,
+        angle,
       });
     }
     return out;
@@ -767,12 +810,10 @@ export function hitLineHandle(hp: HandlePos, x: number, y: number, zoom: number,
   const r = hitPx / zoom;
   if (hp.h.kind === 'segment') {
     const half = (hp.len ?? 16) / 2 / zoom;
-    if (hp.axis === 'y') {
-      // Горизонтальная пилюля (двигается по Y)
-      return distToSeg(x, y, hp.x - half, hp.y, hp.x + half, hp.y) <= r;
-    }
-    // Вертикальная пилюля (двигается по X)
-    return distToSeg(x, y, hp.x, hp.y - half, hp.x, hp.y + half) <= r;
+    const angle = (hp.angle ?? 0) + (hp.axis === 'y' ? 0 : Math.PI / 2);
+    const dx = Math.cos(angle) * half;
+    const dy = Math.sin(angle) * half;
+    return distToSeg(x, y, hp.x - dx, hp.y - dy, hp.x + dx, hp.y + dy) <= r;
   }
   return Math.hypot(hp.x - x, hp.y - y) <= r;
 }

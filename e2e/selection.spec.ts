@@ -901,6 +901,45 @@ test.describe('множественное выделение: фильтр ти�
     expect((await board.elements()).find(e => e.id === beforeRect.id)!.rot).toBeCloseTo(shiftedRect.rot, 2);
   });
 
+  test('ортогональная линия сохраняет форму при повороте группы и остаётся редактируемой после загрузки', async ({ board, page }) => {
+    await board.rect(400, 300, 460, 360);
+    await board.tool('l');
+    await board.drag([{ x: 540, y: 300 }, { x: 600, y: 360 }]);
+    await byTip(board.quickMenu, 'Цвет и толщина').click();
+    await page.locator('.ctx-panel[data-kind="style"]').getByRole('radio', { name: 'Ступенчатая (ортогональная)' }).click();
+    await board.tool('v');
+    await board.click({ x: 800, y: 650 });
+    await page.keyboard.press('Control+a');
+    const before = (await board.elements()).find(e => e.shape === 'line')!;
+    const angle = Math.PI / 4;
+    const rotate = (x: number, y: number) => ({
+      x: 500 + (x - 500) * Math.cos(angle) - (y - 330) * Math.sin(angle),
+      y: 330 + (x - 500) * Math.sin(angle) + (y - 330) * Math.cos(angle),
+    });
+    await board.drag([{ x: 383, y: 283 }, rotate(383, 283)], { steps: 10 });
+    const after = (await board.elements()).find(e => e.id === before.id)!;
+    expect(after.orthoAngle).toBeCloseTo(angle, 2);
+    expect(after.pts).toHaveLength(2);
+    for (const [i, p] of [rotate(570, 300), rotate(570, 360)].entries()) {
+      expect(after.x + after.pts[i].x).toBeCloseTo(p.x, 0);
+      expect(after.y + after.pts[i].y).toBeCloseTo(p.y, 0);
+    }
+    await page.keyboard.press('Control+z');
+    expect((await board.elements()).find(e => e.id === before.id)!.pts).toBeUndefined();
+    await page.keyboard.press('Control+y');
+    await expect.poll(async () => (await board.state()).dirty).toBe(false);
+    await page.reload();
+    await board.ready();
+    const loaded = (await board.elements()).find(e => e.id === before.id)!;
+    expect(loaded.orthoAngle).toBeCloseTo(angle, 2);
+    expect(loaded.pts).toEqual(after.pts);
+    await board.tool('v');
+    const mid = rotate(555, 300);
+    await board.click(mid);
+    await board.drag([mid, { x: mid.x - 20 * Math.sin(angle), y: mid.y + 20 * Math.cos(angle) }]);
+    expect((await board.elements()).find(e => e.id === before.id)!.pts).not.toEqual(after.pts);
+  });
+
   test('неповорачиваемые элементы остаются на месте, а группа без поворачиваемых не создаёт шаг Undo', async ({ board, page }) => {
     const r = await board.rect(360, 260, 440, 320);
     await board.tool('t');

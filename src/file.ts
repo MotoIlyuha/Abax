@@ -87,7 +87,7 @@ const SPECS: Record<string, { req: Record<string, Check>; opt: Record<string, Ch
       font: isStr, vertical: isBool, list: v => v === 'bullet' || v === 'number',
       fill: isStr, fillOpacity: isNum, opacity: isNum, rot: isNum, radius: isNum, text: isStr, textSize: isNum,
       bold: isBool, italic: isBool, underline: isBool, strike: isBool, runs: Array.isArray, align: v => ALIGNS.includes(v as string), valign: v => VALIGNS.includes(v as string),
-      startCap: isLineCap, endCap: isLineCap, lineCurve: isLineCurve, lineDash: isLineDash, pts: Array.isArray,
+      startCap: isLineCap, endCap: isLineCap, lineCurve: isLineCurve, lineDash: isLineDash, orthoAngle: isNum, pts: Array.isArray,
     },
   },
   poly: {
@@ -272,6 +272,7 @@ export function sanitizeElement(rawInput: unknown): Element | null {
       if (out.startCap === 'none') delete out.startCap;
       if (out.endCap === 'none') delete out.endCap;
       if (out.lineCurve === 'straight') delete out.lineCurve;
+      if (out.lineCurve !== 'ortho') delete out.orthoAngle;
       if (out.lineDash === 'solid') delete out.lineDash;
       if ('pts' in out) {
         const pts = sanitizeLinePts(out.pts);
@@ -282,6 +283,7 @@ export function sanitizeElement(rawInput: unknown): Element | null {
       delete out.startCap;
       delete out.endCap;
       delete out.lineCurve;
+      delete out.orthoAngle;
       delete out.lineDash;
       delete out.pts;
     }

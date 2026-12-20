@@ -5,7 +5,7 @@ import { fromPlane, isPlaneContent, planeById } from './coordinate-plane-content
 import { isElementLocked } from './element-lock';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
-import { applyLineHandle, lineAABB, lineHandles, lineHitTest, lineNodes, lineWithNodes } from './line';
+import { applyLineHandle, lineAABB, lineHandles, lineHitTest, lineNodes, lineWithNodes, orthoPoints } from './line';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
 import { widthAt } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
@@ -851,8 +851,15 @@ export function rotateElementAround(el: Element, cx: number, cy: number, delta: 
     y: cy + (px - cx) * sin + (py - cy) * cos,
   });
   if (el.type === 'shape' && el.shape === 'line') {
-    const nodes = lineNodes(el).map(p => rotPt(p.x, p.y));
-    return lineWithNodes(el, nodes);
+    const ortho = el.lineCurve === 'ortho';
+    const nodes = (ortho ? orthoPoints(el) : lineNodes(el)).map(p => rotPt(p.x, p.y));
+    const next = lineWithNodes(el, nodes);
+    if (ortho) {
+      const angle = Math.atan2(Math.sin((el.orthoAngle ?? 0) + delta), Math.cos((el.orthoAngle ?? 0) + delta));
+      if (Math.abs(angle) < 1e-10) delete next.orthoAngle;
+      else next.orthoAngle = angle;
+    }
+    return next;
   }
   if (el.type === 'shape' || el.type === 'image' || el.type === 'math' || el.type === 'reactionStamp') {
     const c = rotPt(el.x + el.w / 2, el.y + el.h / 2);

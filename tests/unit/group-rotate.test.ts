@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { createCoordinatePlane } from '../../src/coordinate-plane';
 import { parseProject, sanitizeElement } from '../../src/file';
 import { SELECTION_PAD_PX, boxHandles, canRotateInGroup, rotateElementAround, snapRotation } from '../../src/geom';
-import { lineEndAngles, lineNodes } from '../../src/line';
+import {
+  hitLineHandle,
+  lineEndAngles,
+  lineHandles,
+  lineHitTest,
+  lineNodes,
+  lineSampledPath,
+  moveLineEnd,
+  moveOrthoSegment,
+  orthoPoints,
+} from '../../src/line';
 import { createTable } from '../../src/tables/model';
 import { createTrigonometricCircle } from '../../src/trigonometric-circle';
 import type {
@@ -128,6 +138,45 @@ describe('поворот группы: ручка общей рамки и кл�
 });
 
 describe('rotateElementAround: математика поворота вокруг общего центра', () => {
+  it.each([Math.PI / 12, Math.PI / 4, Math.PI / 2])(
+    'сохраняет маршрут и наконечники ортогональной стрелки при повороте на %s',
+    (delta) => {
+      for (const pts of [
+        undefined,
+        [
+          { x: 80, y: 0 },
+          { x: 80, y: 60 },
+        ],
+      ]) {
+        const arrow = line('ortho', 30, 40, 140, 60, { lineCurve: 'ortho', endCap: 'arrow', pts });
+        const before = orthoPoints(arrow);
+        const rotated = rotateElementAround(arrow, 90, 100, delta) as ShapeEl;
+        const after = orthoPoints(rotated);
+        expect(after).toHaveLength(before.length);
+        before.forEach((p, i) => {
+          expect(after[i].x).toBeCloseTo(90 + (p.x - 90) * Math.cos(delta) - (p.y - 100) * Math.sin(delta), 6);
+          expect(after[i].y).toBeCloseTo(100 + (p.x - 90) * Math.sin(delta) + (p.y - 100) * Math.cos(delta), 6);
+        });
+        const angles = lineEndAngles(arrow);
+        const newAngles = lineEndAngles(rotated);
+        expect(Math.cos(newAngles.end - angles.end - delta)).toBeCloseTo(1, 6);
+        expect(Math.cos(newAngles.start - angles.start - delta)).toBeCloseTo(1, 6);
+        const loaded = sanitizeElement(JSON.parse(JSON.stringify(rotated))) as ShapeEl;
+        expect(loaded.orthoAngle).toBeCloseTo(delta, 8);
+        expect(orthoPoints(loaded)).toEqual(after);
+        const path = lineSampledPath(loaded);
+        expect(lineHitTest(loaded, path[1].x, path[1].y, 1)).toBe(true);
+        const handle = lineHandles(loaded, 1).find((p) => p.h.kind === 'segment')!;
+        expect(hitLineHandle(handle, handle.x, handle.y, 1, 4)).toBe(true);
+        const moved = moveOrthoSegment(loaded, (handle.h as { i: number }).i, { x: handle.x + 10, y: handle.y + 20 });
+        expect(orthoPoints(moved)).not.toEqual(after);
+        const movedEnd = moveLineEnd(loaded, 1, { x: loaded.x + loaded.w + 20, y: loaded.y + loaded.h + 10 });
+        const end = orthoPoints(movedEnd).at(-1)!;
+        expect(end.x).toBeCloseTo(loaded.x + loaded.w + 20, 6);
+        expect(end.y).toBeCloseTo(loaded.y + loaded.h + 10, 6);
+      }
+    },
+  );
   it('поворачивает прямоугольники, картинки и формулы вокруг общего центра на 90° с сохранением размеров', () => {
     // Два прямоугольника по сторонам от общего центра (75, 25)
     const a = rect('a', 0, 0, 50, 50); // центр (25, 25)

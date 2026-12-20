@@ -1700,7 +1700,7 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
     ctx.arc((from.x - cam.x) * cam.zoom, (from.y - cam.y) * cam.zoom, 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (const { h, x, y, axis, len } of hs) {
+  for (const { h, x, y, axis, len, angle } of hs) {
     const sx = (x - cam.x) * cam.zoom;
     const sy = (y - cam.y) * cam.zoom;
     ctx.fillStyle = '#ffffff';
@@ -1709,13 +1709,15 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
     if (h.kind === 'segment') {
       const major = len ?? 16;
       const minor = 7;
-      const rw = axis === 'y' ? major : minor;
-      const rh = axis === 'y' ? minor : major;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate((angle ?? 0) + (axis === 'y' ? 0 : Math.PI / 2));
       ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') ctx.roundRect(sx - rw / 2, sy - rh / 2, rw, rh, minor / 2);
-      else ctx.rect(sx - rw / 2, sy - rh / 2, rw, rh);
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(-major / 2, -minor / 2, major, minor, minor / 2);
+      else ctx.rect(-major / 2, -minor / 2, major, minor);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
       continue;
     }
     if (h.kind === 'insert') {
