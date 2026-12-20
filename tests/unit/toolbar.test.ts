@@ -49,6 +49,27 @@ describe('настройка по умолчанию', () => {
     expect(visible.keys).toBe(config.keys);
   });
 
+  it('сохраняет правки профессиональных наборов после загрузки и добавления других наборов', () => {
+    saveProfessionalPreferences({ subjects: [], tools: ['solids', 'coordinate-plane'] });
+    const cfg = visibleToolbar(defaultToolbar());
+    const moved = moveEntry(cfg, { tool: 'coordinatePlane' }, { list: 'items', before: { tool: 'select' } });
+    const hidden = setEntryHidden(moved, { group: 'professional-solids' }, true);
+    const saved = sanitizeToolbar(JSON.parse(JSON.stringify(hidden)));
+    expect(visibleToolbar(saved)).toBe(saved);
+    expect(layout(saved)[0]).toBe('coordinatePlane');
+    expect(allTools(saved)).not.toContain('handwrittenMath');
+    saveProfessionalPreferences({ subjects: [], tools: ['solids', 'coordinate-plane', 'formulas'] });
+    const updated = visibleToolbar(saved);
+    expect(layout(updated)[0]).toBe('coordinatePlane');
+    expect(layout(updated, 'hidden')).toContainEqual(expect.stringMatching(/^professional-solids/));
+    expect(layout(updated)).toContain('handwrittenMath');
+    expect(new Set(allTools(updated)).size).toBe(allTools(updated).length);
+    saveProfessionalPreferences({ subjects: [], tools: ['formulas'] });
+    const reduced = visibleToolbar(updated);
+    expect(allTools(reduced)).not.toContain('cube');
+    expect(allTools(reduced)).not.toContain('coordinatePlane');
+  });
+
   it('все инструменты ровно один раз, группы как раньше', () => {
     const cfg = defaultToolbar();
     expect(allTools(cfg).sort()).toEqual(TOOL_DEFS.map(t => t.id).sort());
