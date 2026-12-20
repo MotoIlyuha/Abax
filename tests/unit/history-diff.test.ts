@@ -35,7 +35,7 @@ describe('describeChange: добавление и удаление', () => {
     expect(describeChange([], [rect('a', { shape: 'line' })])).toBe('Добавлена линия');
     expect(describeChange([], [image('a')])).toBe('Добавлено изображение');
     expect(describeChange([text('a')], [])).toBe('Удалён текст');
-    expect(describeChange([rect('a', { shape: 'arrow' })], [])).toBe('Удалена стрелка');
+    expect(describeChange([rect('a', { shape: 'line', endCap: 'arrow' })], [])).toBe('Удалена стрелка');
     expect(describeChange([task('a')], [])).toBe('Удалено задание');
   });
 

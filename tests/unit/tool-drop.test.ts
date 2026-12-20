@@ -36,7 +36,7 @@ describe('перетаскивание инструментов на холст'
 
   it('линия идёт снизу слева вверх направо', () => {
     const line = toolDropElement('arrow', 'a1', at, 1, style, '#ffe066') as ShapeEl;
-    expect(line).toMatchObject({ shape: 'arrow' });
+    expect(line).toMatchObject({ shape: 'line', endCap: 'arrow' });
     expect(line.w).toBeGreaterThan(0);
     expect(line.h).toBeLessThan(0);
   });

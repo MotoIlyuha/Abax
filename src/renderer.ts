@@ -28,6 +28,20 @@ import {
   shapeHoldsText, wrapText, textSpans, measureSpan, textFlowSize, TEXT_FONT, STIKY_NOTE_PAD, STIKY_NOTE_FONT, STIKY_NOTE_FOLD, STIKY_NOTE_TEXT_COLOR,
 } from './geom';
 import { ribbonPath, trimStrokeStart } from './stroke';
+import {
+  type CapGeometry,
+  curveCubicSegments,
+  lineAABB,
+  lineCapsGeometry,
+  lineCurveOf,
+  lineDashOf,
+  lineDashPattern,
+  lineNodes,
+  lineSampledPath,
+  orthoCornerGeometry,
+  orthoPoints,
+  trimLinePolyline,
+} from './line';
 import { styledSegments, type TextStyle } from './text-runs';
 import { fitSolid, solidGeometry, type SolidPrim } from './solid';
 import { FADE_STROKE_DELAY_MS, state } from './state';
@@ -358,7 +372,157 @@ function rotateShape(ctx: CanvasRenderingContext2D, el: ShapeEl, rot: number): v
   ctx.translate(-cx, -cy);
 }
 
+let lineOffscreen: HTMLCanvasElement | null = null;
+
+function traceLineShaft(ctx: CanvasRenderingContext2D, el: ShapeEl, trimStart: number, trimEnd: number): boolean {
+  if (trimStart > 0 || trimEnd > 0) {
+    const trimmed = trimLinePolyline(lineSampledPath(el), trimStart, trimEnd);
+    if (trimmed.length < 2) return false;
+    ctx.moveTo(trimmed[0].x, trimmed[0].y);
+    for (let i = 1; i < trimmed.length; i++) ctx.lineTo(trimmed[i].x, trimmed[i].y);
+    return true;
+  }
+  const curve = lineCurveOf(el);
+  if (curve === 'straight') {
+    const nodes = lineNodes(el);
+    if (nodes.length < 2) return false;
+    ctx.moveTo(nodes[0].x, nodes[0].y);
+    for (let i = 1; i < nodes.length; i++) ctx.lineTo(nodes[i].x, nodes[i].y);
+    return true;
+  }
+  if (curve === 'curve') {
+    const segs = curveCubicSegments(lineNodes(el));
+    if (segs.length === 0) return false;
+    ctx.moveTo(segs[0].p0.x, segs[0].p0.y);
+    for (const s of segs) ctx.bezierCurveTo(s.c1.x, s.c1.y, s.c2.x, s.c2.y, s.p3.x, s.p3.y);
+    return true;
+  }
+  const pts = orthoPoints(el);
+  if (pts.length < 2) return false;
+  const corners = orthoCornerGeometry(pts, el.width);
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const corner = corners[i];
+    if (corner) ctx.arcTo(corner.vertex.x, corner.vertex.y, corner.outPt.x, corner.outPt.y, corner.radius);
+    else ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  return true;
+}
+
+function traceCap(ctx: CanvasRenderingContext2D, cap: CapGeometry): void {
+  if (cap.kind === 'none' || cap.points.length < 2) return;
+  ctx.moveTo(cap.points[0].x, cap.points[0].y);
+  for (let i = 1; i < cap.points.length; i++) ctx.lineTo(cap.points[i].x, cap.points[i].y);
+  if (cap.kind === 'filled') ctx.closePath();
+}
+
+function drawLinePrimitives(
+  ctx: CanvasRenderingContext2D,
+  el: ShapeEl,
+  caps: { start: CapGeometry; end: CapGeometry },
+): void {
+  const dash = lineDashOf(el);
+  ctx.strokeStyle = el.color;
+  ctx.fillStyle = el.color;
+  ctx.lineWidth = el.width;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const singleStroke =
+    dash === 'solid' &&
+    caps.start.kind !== 'filled' &&
+    caps.end.kind !== 'filled' &&
+    caps.start.trim === 0 &&
+    caps.end.trim === 0;
+  if (singleStroke) {
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    traceLineShaft(ctx, el, 0, 0);
+    traceCap(ctx, caps.start);
+    traceCap(ctx, caps.end);
+    ctx.stroke();
+    return;
+  }
+
+  ctx.setLineDash(lineDashPattern(dash, el.width));
+  ctx.beginPath();
+  const hasShaft = traceLineShaft(ctx, el, caps.start.trim, caps.end.trim);
+  if (hasShaft) ctx.stroke();
+  ctx.setLineDash([]);
+
+  for (const cap of [caps.start, caps.end]) {
+    if (cap.kind === 'none') continue;
+    ctx.beginPath();
+    traceCap(ctx, cap);
+    if (cap.kind === 'filled') ctx.fill();
+    else ctx.stroke();
+  }
+}
+
+function drawLineEl(ctx: CanvasRenderingContext2D, el: ShapeEl): void {
+  const caps = lineCapsGeometry(el);
+  const alpha = ctx.globalAlpha;
+  const needsComposite =
+    alpha < 0.999 &&
+    (caps.start.kind !== 'none' || caps.end.kind !== 'none') &&
+    typeof document !== 'undefined' &&
+    typeof ctx.getTransform === 'function';
+  if (needsComposite) {
+    const box = lineAABB(el);
+    const pad = Math.max(el.width, 2) + 2;
+    const bx0 = box.x0 - pad;
+    const by0 = box.y0 - pad;
+    const bx1 = box.x1 + pad;
+    const by1 = box.y1 + pad;
+    const m = ctx.getTransform();
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (const [x, y] of [
+      [bx0, by0],
+      [bx1, by0],
+      [bx1, by1],
+      [bx0, by1],
+    ]) {
+      xs.push(m.a * x + m.c * y + m.e);
+      ys.push(m.b * x + m.d * y + m.f);
+    }
+    const px0 = Math.floor(Math.min(...xs));
+    const py0 = Math.floor(Math.min(...ys));
+    const cw = Math.ceil(Math.max(...xs)) - px0;
+    const ch = Math.ceil(Math.max(...ys)) - py0;
+    if (cw > 0 && ch > 0 && cw <= 4096 && ch <= 4096) {
+      if (!lineOffscreen) lineOffscreen = document.createElement('canvas');
+      if (lineOffscreen.width < cw) lineOffscreen.width = cw;
+      if (lineOffscreen.height < ch) lineOffscreen.height = ch;
+      const octx = lineOffscreen.getContext('2d');
+      if (octx) {
+        octx.save();
+        octx.setTransform(1, 0, 0, 1, 0, 0);
+        octx.clearRect(0, 0, cw, ch);
+        octx.setTransform(m.a, m.b, m.c, m.d, m.e - px0, m.f - py0);
+        octx.globalAlpha = 1;
+        drawLinePrimitives(octx, el, caps);
+        octx.restore();
+
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(lineOffscreen, 0, 0, cw, ch, px0, py0, cw, ch);
+        ctx.restore();
+        return;
+      }
+    }
+  }
+  ctx.save();
+  drawLinePrimitives(ctx, el, caps);
+  ctx.restore();
+}
+
 function drawShapeEl(ctx: CanvasRenderingContext2D, el: ShapeEl, text: Caption | null = null): void {
+  if (el.shape === 'line') {
+    drawLineEl(ctx, el);
+    return;
+  }
   const rot = el.rot ?? 0;
   if (rot) {
     ctx.save();
@@ -381,26 +545,12 @@ function drawShapeEl(ctx: CanvasRenderingContext2D, el: ShapeEl, text: Caption |
     ctx.lineTo(x1, y1);
     ctx.lineTo(x0, y1);
     ctx.closePath();
-  } else if (el.shape === 'ellipse') {
+  } else {
     const cx = el.x + el.w / 2;
     const cy = el.y + el.h / 2;
     ctx.ellipse(cx, cy, Math.abs(el.w / 2) || 0.5, Math.abs(el.h / 2) || 0.5, 0, 0, Math.PI * 2);
-  } else {
-    ctx.moveTo(el.x, el.y);
-    ctx.lineTo(el.x + el.w, el.y + el.h);
   }
-  if (el.shape === 'arrow') {
-    // наконечник — в том же контуре: у полупрозрачной стрелки острие не темнее древка
-    const tipx = el.x + el.w;
-    const tipy = el.y + el.h;
-    const ang = Math.atan2(el.h, el.w);
-    const hl = Math.min(Math.max(el.width * 4.5, 12), 46);
-    for (const s of [-0.45, 0.45]) {
-      ctx.moveTo(tipx, tipy);
-      ctx.lineTo(tipx - hl * Math.cos(ang + s), tipy - hl * Math.sin(ang + s));
-    }
-  }
-  if (el.fill && el.shape !== 'line' && el.shape !== 'arrow') {
+  if (el.fill) {
     const borderAlpha = ctx.globalAlpha;
     ctx.globalAlpha = el.fillOpacity ?? el.opacity ?? 1;
     ctx.fillStyle = el.fill;
@@ -1550,17 +1700,34 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
     ctx.arc((from.x - cam.x) * cam.zoom, (from.y - cam.y) * cam.zoom, 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (const { h, x, y } of hs) {
+  for (const { h, x, y, axis, len, angle } of hs) {
     const sx = (x - cam.x) * cam.zoom;
     const sy = (y - cam.y) * cam.zoom;
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = selColor;
     ctx.lineWidth = 1.5;
+    if (h.kind === 'segment') {
+      const major = len ?? 16;
+      const minor = 7;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate((angle ?? 0) + (axis === 'y' ? 0 : Math.PI / 2));
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(-major / 2, -minor / 2, major, minor, minor / 2);
+      else ctx.rect(-major / 2, -minor / 2, major, minor);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      continue;
+    }
     if (h.kind === 'insert') {
       ctx.beginPath();
-      ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+      ctx.arc(sx, sy, 3.5, 0, Math.PI * 2);
       ctx.fillStyle = selColor;
       ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
       continue;
     }
     if (h.kind === 'resize') {
@@ -1581,7 +1748,7 @@ function drawElHandles(ctx: CanvasRenderingContext2D, cam: Camera, el: Element):
       ctx.stroke();
       continue;
     }
-    if (h.kind === 'rotate' && (el.type === 'shape' || el.type === 'image' || el.type === 'reactionStamp')) {
+    if (h.kind === 'rotate' && (el.type === 'shape' || el.type === 'image' || el.type === 'math' || el.type === 'reactionStamp')) {
       // у левого верхнего угла: только иконка «дуга со стрелками», без круга
       drawRotateIcon(ctx, sx, sy, (el.rot ?? 0) - Math.PI / 4);
       continue;
@@ -1626,14 +1793,18 @@ function drawRotateIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, a
   ctx.restore();
 }
 
-/** Ручки общего прямоугольника выделения — квадратики по углам и серединам сторон. */
-function drawBoxHandles(ctx: CanvasRenderingContext2D, cam: Camera, box: AABB): void {
-  ctx.fillStyle = '#ffffff';
-  ctx.strokeStyle = selColor;
-  ctx.lineWidth = 1.5;
-  for (const { x, y } of boxHandles(box, cam.zoom)) {
+/** Ручки общего прямоугольника выделения: квадратики по углам и серединам сторон, при множественном выделении — и ручка поворота. */
+function drawBoxHandles(ctx: CanvasRenderingContext2D, cam: Camera, box: AABB, withRotate = false): void {
+  for (const { h, x, y } of boxHandles(box, cam.zoom, undefined, withRotate)) {
     const sx = (x - cam.x) * cam.zoom;
     const sy = (y - cam.y) * cam.zoom;
+    if (h.kind === 'rotate') {
+      drawRotateIcon(ctx, sx, sy, -Math.PI / 4);
+      continue;
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = selColor;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.rect(sx - 3.5, sy - 3.5, 7, 7);
     ctx.fill();
@@ -1767,6 +1938,10 @@ function drawContent(ctx: CanvasRenderingContext2D, cache: SceneCache, cam: Came
       id: '', type: 'shape', shape: ls.shape,
       x: ls.x0, y: ls.y0, w: ls.x1 - ls.x0, h: ls.y1 - ls.y0,
       color: ls.color, width: ls.width,
+      ...(ls.startCap ? { startCap: ls.startCap } : {}),
+      ...(ls.endCap ? { endCap: ls.endCap } : {}),
+      ...(ls.lineCurve ? { lineCurve: ls.lineCurve } : {}),
+      ...(ls.lineDash ? { lineDash: ls.lineDash } : {}),
     });
     ctx.globalAlpha = 1;
   }
@@ -1958,7 +2133,7 @@ function drawLocalSelection(ctx: CanvasRenderingContext2D, cam: Camera, now: num
     }
     ctx.setLineDash([]);
     if (editable && state.selection.size === 1) drawElHandles(ctx, cam, selected[0]);
-    else if (editable) drawBoxHandles(ctx, cam, target.box);
+    else if (editable) drawBoxHandles(ctx, cam, target.box, true);
   }
   ctx.restore();
 }

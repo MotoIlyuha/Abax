@@ -61,11 +61,20 @@ export interface TextLayoutStyle {
 export type TextAlign = 'left' | 'center' | 'right';
 export type TextVAlign = 'top' | 'middle' | 'bottom';
 
+/** Тип наконечника на конце линии. */
+export type LineCap = 'none' | 'arrow' | 'stealth' | 'sharp' | 'triangle';
+/** Тип изгиба (маршрутизации) линии. */
+export type LineCurve = 'straight' | 'ortho' | 'curve';
+/** Тип штриха линии. */
+export type LineDash = 'solid' | 'dashed' | 'dotted';
+/** Промежуточный узел линии в локальных координатах (смещение от якоря x, y). */
+export interface LinePt { x: number; y: number }
+
 export interface ShapeEl extends BaseEl, TextLayoutStyle {
   type: 'shape';
   planeId?: string;
-  shape: 'rect' | 'ellipse' | 'triangle' | 'line' | 'arrow';
-  /** x,y — якорь; w,h — смещения (для линии/стрелки могут быть отрицательными). */
+  shape: 'rect' | 'ellipse' | 'triangle' | 'line';
+  /** x,y — якорь; w,h — смещения (для линии могут быть отрицательными). */
   x: number; y: number; w: number; h: number;
   color: string;
   /** Цвет заливки; отсутствие означает прозрачную заливку. */
@@ -90,6 +99,18 @@ export interface ShapeEl extends BaseEl, TextLayoutStyle {
   /** Выравнивание надписи; нет поля — по центру. */
   align?: TextAlign;
   valign?: TextVAlign;
+  /** Наконечник в начале линии; отсутствие означает 'none'. */
+  startCap?: LineCap;
+  /** Наконечник в конце линии; отсутствие означает 'none'. */
+  endCap?: LineCap;
+  /** Тип изгиба линии; отсутствие означает 'straight'. */
+  lineCurve?: LineCurve;
+  /** Направление осей ортогонального маршрута в радианах. */
+  orthoAngle?: number;
+  /** Тип штриха линии; отсутствие означает 'solid'. */
+  lineDash?: LineDash;
+  /** Промежуточные узлы линии как смещения от (x, y). */
+  pts?: LinePt[];
 }
 
 /** Ломаная: открытая или замкнутая (контур). */
@@ -517,6 +538,7 @@ export type Handle =
   | { kind: 'end'; i: 0 | 1 }
   | { kind: 'node'; i: number }
   | { kind: 'insert'; i: number }
+  | { kind: 'segment'; i: number; axis: 'x' | 'y' }
   | { kind: 'resize'; dx: -1 | 0 | 1; dy: -1 | 0 | 1 }
   | { kind: 'rotate' }
   /** Параметр тела: a — ребро куба (меняет w, d, h разом). */
@@ -525,8 +547,8 @@ export type Handle =
 /** Направляющая выравнивания: axis 'x' — вертикальная линия x = at (от y = from до y = to), 'y' — горизонтальная. */
 export interface Guide { axis: 'x' | 'y'; at: number; from: number; to: number }
 
-/** from — начало направляющей (высота, радиус), которую рисуем к ручке. */
-export interface HandlePos { h: Handle; x: number; y: number; from?: { x: number; y: number } }
+/** from — начало направляющей (высота, радиус), которую рисуем к ручке; axis/len — для пилюли сегмента линии. */
+export interface HandlePos { h: Handle; x: number; y: number; from?: { x: number; y: number }; axis?: 'x' | 'y'; len?: number; angle?: number }
 
 /** Позиция панели инструментов. */
 export type ToolbarPos = 'left' | 'right' | 'top' | 'bottom';

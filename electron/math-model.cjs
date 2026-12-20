@@ -1,11 +1,22 @@
 const { createHash } = require('node:crypto');
 const { createWriteStream } = require('node:fs');
-const { mkdir, readFile, stat, rename, rm } = require('node:fs/promises');
+const { readdir, mkdir, readFile, stat, rename, rm } = require('node:fs/promises');
 const path = require('node:path');
 const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { app, ipcMain } = require('electron');
 const pack = require('../src/math/model-pack.json');
+
+/** Совпадает с обычным WASM-файлом модели, но не с вариантами .jsep/.asyncify. */
+const ORT_WASM_RE = /^ort-wasm-simd-threaded(?:-[A-Za-z0-9_-]+)?\.wasm$/;
+const DEFAULT_ASSETS_DIR = path.join(__dirname, '..', 'dist', 'assets');
+
+async function resolveMathModelWasmPath(assetsDir = DEFAULT_ASSETS_DIR) {
+  const names = await readdir(assetsDir).catch(() => []);
+  const match = names.find((name) => ORT_WASM_RE.test(name));
+  if (match) return path.join(assetsDir, match);
+  return require.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm');
+}
 
 function targetFor(file) {
   return path.join(app.getPath('userData'), 'math-model', pack.revision, file.path);
@@ -45,7 +56,8 @@ async function downloadFile(file, target, signal) {
   }
 }
 
-function registerMathModel(isBoard) {
+function registerMathModel(isBoard, opts = {}) {
+  const assetsDir = opts.assetsDir ?? DEFAULT_ASSETS_DIR;
   ipcMain.handle('math-model:status', async (event) => {
     if (!isBoard(event)) return false;
     const records = await Promise.all(pack.files.map((file) => stat(targetFor(file)).catch(() => null)));
@@ -86,9 +98,9 @@ function registerMathModel(isBoard) {
   });
   ipcMain.handle('math-model:wasm', async (event) => {
     if (!isBoard(event)) throw new Error('Среда распознавания недоступна');
-    const contents = await readFile(require.resolve('onnxruntime-web/ort-wasm-simd-threaded.wasm'));
+    const contents = await readFile(await resolveMathModelWasmPath(assetsDir));
     return contents.buffer.slice(contents.byteOffset, contents.byteOffset + contents.byteLength);
   });
 }
 
-module.exports = { registerMathModel };
+module.exports = { registerMathModel, resolveMathModelWasmPath };

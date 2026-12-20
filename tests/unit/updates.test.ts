@@ -71,6 +71,35 @@ describe('файл релиза под платформу', () => {
   });
 });
 
+describe('сборка WebView2 рядом с Electron', () => {
+  // релиз с обеими Windows-сборками: Electron и экспериментальная WebView2 (src-tauri, release.yml)
+  const BOTH = ['Abax-WebView2.Setup.2.2.0.exe', 'Abax-WebView2.2.2.0.exe', 'Abax.Setup.2.2.0.exe', 'Abax.2.2.0.exe'].map(asset);
+
+  it('win-setup и win-portable не берут файлы WebView2, даже если они идут первыми', () => {
+    expect(pickAsset(BOTH, 'win-setup')?.name).toBe('Abax.Setup.2.2.0.exe');
+    expect(pickAsset(BOTH, 'win-portable')?.name).toBe('Abax.2.2.0.exe');
+    expect(pickAsset([...BOTH].reverse(), 'win-setup')?.name).toBe('Abax.Setup.2.2.0.exe');
+  });
+
+  it('релиз только с WebView2: Electron-клиентам файла нет (страница релиза)', () => {
+    const onlyWebView2 = ['Abax-WebView2.Setup.2.2.0.exe', 'Abax-WebView2.2.2.0.exe'].map(asset);
+    expect(pickAsset(onlyWebView2, 'win-setup')).toBeNull();
+    expect(pickAsset(onlyWebView2, 'win-portable')).toBeNull();
+  });
+
+  it('webview2 получает свой установщик и не получает Electron-файлы', () => {
+    expect(pickAsset(BOTH, 'webview2')?.name).toBe('Abax-WebView2.Setup.2.2.0.exe');
+    expect(pickAsset(ASSETS, 'webview2')).toBeNull();
+  });
+
+  it('updateFromRelease выбирает точное имя по платформе', () => {
+    const r = release('v2.2.0', { assets: BOTH });
+    expect(updateFromRelease(r, '2.1.0', 'webview2')?.file).toBe('Abax-WebView2.Setup.2.2.0.exe');
+    expect(updateFromRelease(r, '2.1.0', 'win-setup')?.file).toBe('Abax.Setup.2.2.0.exe');
+    expect(updateFromRelease(r, '2.1.0', 'win-portable')?.file).toBe('Abax.2.2.0.exe');
+  });
+});
+
 describe('описание релиза', () => {
   it('вступление и пункты; «Что скачать», контрольные суммы и блоки кода - мимо', () => {
     expect(releaseNotes(BODY)).toEqual({

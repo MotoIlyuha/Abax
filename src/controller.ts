@@ -41,9 +41,11 @@ import {
 } from './state';
 import { recognizeInkShape } from './ink-shape';
 import {
-  type AABB, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles, elementAABB, elementHandles,
-  applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox, scaleElement, shapeHoldsText, snapValue, translateElement,
+  type AABB, SELECTION_PAD_PX, hitTest, erasePart, aabbIntersects, aabbUnion, alignGuides, alignShift, boxAnchors, boxHandles,
+  canRotateInGroup, elementAABB, elementHandles, applyHandle, insertPolyNode, removePolyNode, gridStepFor, resizeBox,
+  rotateElementAround, scaleElement, shapeHoldsText, snapRotation, snapValue, translateElement,
 } from './geom';
+import { hitLineHandle, insertLineNode, lineCurveOf, lineStyleFields, removeLineNode } from './line';
 import { collabActive, foreignElementHint, noteCursor, protectionActive, sendFadeStroke, sendFlash, sendLaser, sendPlanePlayback } from './collab';
 import { addGestureProbe } from './gesture';
 import { isNativeApp } from './native';
@@ -125,6 +127,11 @@ type Action = { pid: number } & (
   | {
     kind: 'scale'; pre: Element[]; orig: Map<string, Element>; box: AABB; h: Extract<Handle, { kind: 'resize' }>;
     changed: boolean; others: AABB[] | null;
+  }
+  /** Поворот группы выделенных элементов вокруг общего центра. */
+  | {
+    kind: 'rotate'; pre: Element[]; orig: Map<string, Element>; cx: number; cy: number; a0: number;
+    changed: boolean;
   }
   | { kind: 'marquee'; flash?: boolean }
   | { kind: 'laser' }
@@ -465,17 +472,20 @@ export function initController(canvas: HTMLCanvasElement): void {
   }
 
   /**
-   * Ручки изменения размера общего выделения: у нескольких объектов — всегда,
+   * Ручки общей рамки выделения: у нескольких объектов (2+) — всегда с ручкой поворота,
    * у одиночного — только если у него нет собственных ручек (например, штрих).
    */
   function selectionFrame(): { box: AABB; handles: ReturnType<typeof boxHandles> } | null {
-    const els = state.board.elements.filter(
-      el => state.selection.has(el.id) && el.id !== state.hideElId && !isElementLocked(el)
-        && (el.type !== 'trigonometricCircle' || canManageTrigCircle()),
-    );
-    if (els.length === 0) return null;
-    if (els.length === 1 && elementHandles(fromPlane(els[0], state.board.elements), state.camera.zoom).length > 0) return null;
-    const box = els.map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion);
+    const selected = state.board.elements.filter(el => state.selection.has(el.id) && el.id !== state.hideElId);
+    if (selected.length === 0) return null;
+    if (selected.length >= 2) {
+      const box = selected.map(el => elementAABB(fromPlane(el, state.board.elements))).reduce(aabbUnion);
+      return { box, handles: boxHandles(box, state.camera.zoom, SELECTION_PAD_PX, true) };
+    }
+    const only = selected[0];
+    if (isElementLocked(only) || (only.type === 'trigonometricCircle' && !canManageTrigCircle())) return null;
+    if (elementHandles(fromPlane(only, state.board.elements), state.camera.zoom).length > 0) return null;
+    const box = elementAABB(fromPlane(only, state.board.elements));
     return { box, handles: boxHandles(box, state.camera.zoom) };
   }
 
@@ -678,8 +688,14 @@ export function initController(canvas: HTMLCanvasElement): void {
     const w = ls.x1 - ls.x0;
     const h = ls.y1 - ls.y0;
     if (Math.hypot(w, h) * state.camera.zoom < 3) { update(); return; } // случайный клик
-    let el: ShapeEl = { id: uid(), type: 'shape', shape: ls.shape, x: ls.x0, y: ls.y0, w, h, color: ls.color, width: ls.width, ...opacityField(ls.opacity) };
-    if (ls.shape !== 'line' && ls.shape !== 'arrow') {
+    let el: ShapeEl = {
+      id: uid(), type: 'shape', shape: ls.shape, x: ls.x0, y: ls.y0, w, h, color: ls.color, width: ls.width, ...opacityField(ls.opacity),
+      ...(ls.startCap ? { startCap: ls.startCap } : {}),
+      ...(ls.endCap ? { endCap: ls.endCap } : {}),
+      ...(ls.lineCurve ? { lineCurve: ls.lineCurve } : {}),
+      ...(ls.lineDash ? { lineDash: ls.lineDash } : {}),
+    };
+    if (ls.shape !== 'line') {
       el = { ...el, x: Math.min(ls.x0, ls.x1), y: Math.min(ls.y0, ls.y1), w: Math.abs(w), h: Math.abs(h) };
     }
     const plane = planeById(state.board.elements, ls.planeId);
@@ -911,6 +927,7 @@ export function initController(canvas: HTMLCanvasElement): void {
         update();
         break;
       case 'scale':
+      case 'rotate':
         state.liveEdit = false;
         if (a.changed) pushHistory(a.pre);
         update();
@@ -1080,17 +1097,23 @@ export function initController(canvas: HTMLCanvasElement): void {
       case 'ellipse':
       case 'triangle':
       case 'line':
-      case 'arrow':
+      case 'arrow': {
         // толщина без множителя: фигура сразу выделяется и её толщина отражается в панели
+        const isArrowTool = tool === 'arrow';
+        const isLineTool = tool === 'line' || isArrowTool;
         state.drawingPlaneId = drawingPlaneAt(s.x, s.y)?.id ?? null;
         state.liveShape = {
           planeId: state.drawingPlaneId ?? undefined,
-          shape: tool, ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y,
+          shape: isLineTool ? 'line' : tool,
+          ax0: s.x, ay0: s.y, x0: s.x, y0: s.y, x1: s.x, y1: s.y,
           color: state.style.color, width: state.style.width, ...opacityField(state.style.opacity),
+          ...(isArrowTool ? { endCap: 'arrow' as const } : {}),
+          ...(isLineTool ? lineStyleFields(state.lineStyle.curve, state.lineStyle.dash) : {}),
         };
         action = { pid: e.pointerId, kind: 'shape' };
         update();
         break;
+      }
       case 'cube':
       case 'box':
       case 'prism':
@@ -1109,19 +1132,36 @@ export function initController(canvas: HTMLCanvasElement): void {
         update();
         break;
       case 'select': {
-        // общая рамка нескольких выделенных: тянем за её ручки — меняется размер всех
+        // общая рамка нескольких выделенных: ручки масштаба и поворота вокруг общего центра
         const frame = selectionFrame();
         if (frame) {
           const r = HANDLE_HIT_PX / state.camera.zoom;
           for (const hp of frame.handles) {
-            if (hp.h.kind !== 'resize' || Math.hypot(hp.x - s.x, hp.y - s.y) > r) continue;
+            if (Math.hypot(hp.x - s.x, hp.y - s.y) > r) continue;
+            if (hp.h.kind === 'rotate') {
+              const orig = new Map<string, Element>();
+              for (const el of state.board.elements) {
+                if (state.selection.has(el.id) && canRotateInGroup(el) && canTouchElement(el)) orig.set(el.id, el);
+              }
+              if (orig.size === 0) return;
+              const cx = (frame.box.x0 + frame.box.x1) / 2;
+              const cy = (frame.box.y0 + frame.box.y1) / 2;
+              action = {
+                pid: e.pointerId, kind: 'rotate', pre: state.board.elements, orig, cx, cy,
+                a0: Math.atan2(s.y - cy, s.x - cx), changed: false,
+              };
+              state.liveEdit = true;
+              return;
+            }
+            if (hp.h.kind !== 'resize') continue;
             // прикреплённые к выделенному элементы меняются вместе с ним, как при переносе
             const orig = new Map<string, Element>();
             for (const id of withAttached(state.selection, state.board.elements)) {
               const el = state.board.elements.find(x => x.id === id);
-              if (el && !isElementLocked(el) && (el.type !== 'trigonometricCircle' || canManageTrigCircle())) orig.set(id, el);
+              if (el && canTouchElement(el) && !isElementLocked(el) && (el.type !== 'trigonometricCircle' || canManageTrigCircle())) orig.set(id, el);
             }
             for (const el of orig.values()) if (isPlaneContent(el) && orig.has(el.planeId)) orig.delete(el.id);
+            if (orig.size === 0) return;
             action = {
               pid: e.pointerId, kind: 'scale', pre: state.board.elements, orig, box: frame.box, h: hp.h,
               changed: false, others: guideTargets(new Set(orig.keys())),
@@ -1141,8 +1181,23 @@ export function initController(canvas: HTMLCanvasElement): void {
                 const plane = planeById(state.board.elements, sel.planeId);
                 if (!plane || !planeContains(plane, hp.x, hp.y) || !planeContains(plane, s.x, s.y)) continue;
               }
-              if (Math.hypot(hp.x - s.x, hp.y - s.y) <= r) {
+              const hit = sel.type === 'shape' && sel.shape === 'line'
+                ? hitLineHandle(hp, s.x, s.y, state.camera.zoom, HANDLE_HIT_PX)
+                : Math.hypot(hp.x - s.x, hp.y - s.y) <= r;
+              if (hit) {
                 state.liveEdit = true;
+                if (sel.type === 'shape' && sel.shape === 'line' && hp.h.kind === 'insert') {
+                  // вставка промежуточного узла на месте ручки: пишем один шаг истории на завершении перетаскивания
+                  const insertIndex = hp.h.i;
+                  const pre = state.board.elements;
+                  const withNode = editInBoard(sel, el => insertLineNode(el as ShapeEl, insertIndex, { x: s.x, y: s.y }));
+                  replaceElements(state.board.elements.map(x => (x.id === sel.id ? withNode : x)));
+                  action = {
+                    pid: e.pointerId, kind: 'handle', el: withNode, h: { kind: 'node', i: insertIndex }, pre, changed: true,
+                    others: guideTargets(new Set([sel.id])),
+                  };
+                  return;
+                }
                 if (sel.type === 'poly' && hp.h.kind === 'insert') {
                   // вставка узла на месте ручки — и сразу тянем его
                   const withNode = insertPolyNode(sel, hp.h.i, { x: s.x, y: s.y, p: 0.5 });
@@ -1502,7 +1557,7 @@ export function initController(canvas: HTMLCanvasElement): void {
                 ? state.liveTrigonometricCircle
                 : state.liveCoordinatePlane;
         if (ls) {
-          const isLine = 'shape' in ls && (ls.shape === 'line' || ls.shape === 'arrow');
+          const isLine = 'shape' in ls && ls.shape === 'line';
           // модификаторы как при resize: Alt — от центра, Shift/Ctrl — пропорции/45°;
           // куб и шар всегда вписываются в квадрат
           let dx = s.x - ls.ax0, dy = s.y - ls.ay0;
@@ -1550,9 +1605,10 @@ export function initController(canvas: HTMLCanvasElement): void {
         // направляющие: у ручки размера неповёрнутого элемента — по краю, который тянут; у конца линии и узла — по точке
         const h = a.h;
         const rotated = 'rot' in a.el && !!a.el.rot;
-        const guided = a.others && (h.kind === 'end' || h.kind === 'node' || (h.kind === 'resize' && !rotated)) ? a.others : null;
-        const gx = guided !== null && (h.kind !== 'resize' || h.dx !== 0);
-        const gy = guided !== null && (h.kind !== 'resize' || h.dy !== 0);
+        const rotatedSegment = h.kind === 'segment' && a.el.type === 'shape' && !!a.el.orthoAngle;
+        const guided = a.others && !rotatedSegment && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment' || (h.kind === 'resize' && !rotated)) ? a.others : null;
+        const gx = guided !== null && (h.kind === 'segment' ? h.axis === 'x' : h.kind !== 'resize' || h.dx !== 0);
+        const gy = guided !== null && (h.kind === 'segment' ? h.axis === 'y' : h.kind !== 'resize' || h.dy !== 0);
         if (guided) {
           const tol = GUIDE_SNAP_PX / state.camera.zoom;
           const sx = gx ? alignShift([snapped.x], guided, 'x', tol) : null;
@@ -1596,6 +1652,22 @@ export function initController(canvas: HTMLCanvasElement): void {
           showGuides(box, xs, ys, guided);
         }
         replaceElements(state.board.elements.map(el => (a.orig.has(el.id) ? editInBoard(a.orig.get(el.id)!, item => scaleElement(item, a.box, box)) : el)));
+        a.changed = true;
+        break;
+      }
+      case 'rotate': {
+        const s = toScene(lp.x, lp.y);
+        const delta = snapRotation(Math.atan2(s.y - a.cy, s.x - a.cx) - a.a0, e.shiftKey);
+        if (Math.abs(delta) < 1e-6) {
+          if (a.changed) {
+            replaceElements(state.board.elements.map(el => (a.orig.has(el.id) ? a.orig.get(el.id)! : el)));
+            a.changed = false;
+          }
+          break;
+        }
+        replaceElements(
+          state.board.elements.map(el => (a.orig.has(el.id) ? rotateElementAround(a.orig.get(el.id)!, a.cx, a.cy, delta) : el)),
+        );
         a.changed = true;
         break;
       }
@@ -1852,9 +1924,23 @@ export function initController(canvas: HTMLCanvasElement): void {
       return;
     }
     if (activeTool() !== 'select') return;
-    // удаление узла ломаной двойным кликом по ручке
+    // удаление узла ломаной или промежуточного узла линии двойным кликом по ручке
     if (state.selection.size === 1) {
       const sel = state.board.elements.find(el => state.selection.has(el.id));
+      if (sel && sel.type === 'shape' && sel.shape === 'line' && lineCurveOf(sel) !== 'ortho') {
+        const hs = elementHandles(fromPlane(sel, state.board.elements), state.camera.zoom);
+        const r = HANDLE_HIT_PX / state.camera.zoom;
+        for (const hp of hs) {
+          if (hp.h.kind === 'node' && Math.hypot(hp.x - s.x, hp.y - s.y) <= r) {
+            const reduced = removeLineNode(sel, hp.h.i);
+            if (reduced) {
+              pushHistory(state.board.elements);
+              replaceElements(state.board.elements.map(x => (x.id === sel.id ? reduced : x)));
+            }
+            return;
+          }
+        }
+      }
       if (sel && sel.type === 'poly') {
         const hs = elementHandles(sel, state.camera.zoom);
         const r = HANDLE_HIT_PX / state.camera.zoom;

@@ -37,7 +37,7 @@ function card(id: string, x: number, y: number, w: number, h: number, label: str
 }
 
 function connector(id: string, x: number, y: number, w: number, h: number): ShapeEl {
-  return { id, type: 'shape', shape: 'arrow', x, y, w, h, color: muted, width: 3 };
+  return { id, type: 'shape', shape: 'line', endCap: 'arrow', x, y, w, h, color: muted, width: 3 };
 }
 
 function board(id: string, name: string, elements: Element[]): Project {

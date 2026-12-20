@@ -2264,7 +2264,7 @@ function dropToolOnCanvas(tool: ToolId, x: number, y: number, stikyNoteColor: st
   const at = dropScenePoint(x, y);
   const el = toolDropElement(
     tool, uid(), at, state.camera.zoom,
-    { color: state.style.color, width: state.style.width, opacity: state.style.opacity },
+    { color: state.style.color, width: state.style.width, opacity: state.style.opacity, lineStyle: state.lineStyle },
     stikyNoteColor,
   );
   if (!el) return;

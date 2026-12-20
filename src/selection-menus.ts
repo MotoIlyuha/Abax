@@ -9,6 +9,9 @@ import { startCrop } from './crop';
 import type {
   Element,
   ImageEl,
+  LineCap,
+  LineCurve,
+  LineDash,
   StikyNoteEl,
   ShapeEl,
   TaskEl,
@@ -19,6 +22,8 @@ import type {
   ToolId,
   ToolbarPos,
 } from './types';
+import { LINE_CAPS, LINE_CURVES, LINE_DASHES, isLineShape, lineCapOf, lineCurveOf, lineDashOf } from './line';
+import { S, motionEnabled, reduceMotion, register, step, tune, uiAnimOff, wake, type Spring } from './motion';
 import { createValueCounter } from './value-counter';
 import { buildDropSlider } from './width-slider';
 import { createTabPill, type TabPill } from './tab-pill';
@@ -31,6 +36,8 @@ import {
   setStyleColor,
   setStyleWidth,
   setStyleOpacity,
+  setLineStyle,
+  swapLineCaps,
   pickTool,
   colorElement,
   addElement,
@@ -61,7 +68,20 @@ import { formatRange, remapRuns, styledSegments, TEXT_FLAGS, type TextFlag } fro
 import { RichTextEditor } from './rich-text-editor';
 import type { StylePatch } from './state';
 import { mathPicture, requestRender } from './renderer';
-import { hasBaseSides, SIDES_MAX, SIDES_MIN, solidSides } from './solid';
+import { SIDES_MAX, SIDES_MIN, solidSides } from './solid';
+import {
+  filterPoolIds,
+  formatSelectionCount,
+  groupSelectionByType,
+  selectionCapabilities,
+  supportsBorderRemoval,
+  supportsCornerRadius,
+  supportsStyleOpacity,
+  supportsStyleWidth,
+  toggleFilterType,
+  type SelectionFilterGroup,
+  type SelectionFilterType,
+} from './selection-filter';
 import {
   elementAABB,
   hitTest,
@@ -109,7 +129,19 @@ import { copyBoardLink, currentBoardLink } from './link-view-ui';
 import { attachSelection, selectionAttachBlock } from './chat-attach';
 import { chatAvailable, chatCanWrite, openChat } from './collab-chat';
 import { isTeacher } from './task-overlay';
-import { ALIGN_ICONS, FONT_ICON, ICONS, OPACITY_ICON, VALIGN_ICONS, WIDTH_ICON, svg } from './icons';
+import {
+  ALIGN_ICONS,
+  FONT_ICON,
+  ICONS,
+  LINE_CURVE_ICONS,
+  LINE_DASH_ICONS,
+  LINE_SWAP_ICON,
+  OPACITY_ICON,
+  VALIGN_ICONS,
+  WIDTH_ICON,
+  lineCapIcon,
+  svg,
+} from './icons';
 
 export interface ToolDropOptions {
   activate?: boolean;
@@ -260,9 +292,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       return backgroundColor().slice(0, 7);
     }
     if (styleColorTab === 'fill') {
-      const shape = selectedForStyle().find(
-        (e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow',
-      );
+      const shape = selectedForStyle().find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line');
       return shape?.fill ?? '';
     }
     const selected = selectedForStyle();
@@ -933,7 +963,6 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         : null;
     }
     const first = els[0];
-    const shape = els.find((x): x is ShapeEl => x.type === 'shape');
     // у надписи с подобранным кеглем показываем тот, что получился (с учётом набираемого текста)
     const size =
       first.type === 'text'
@@ -944,8 +973,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     return {
       size,
       auto: first.type === 'shape' && !first.textSize,
-      shapes: !!shape,
-      vertical: first.type !== 'text',
+      shapes: els.every((x) => x.type === 'shape'),
+      vertical: els.every((x) => x.type !== 'text'),
       align: first.align ?? (first.type === 'shape' ? 'center' : 'left'),
       valign: first.type === 'text' ? 'top' : (first.valign ?? (first.type === 'shape' ? 'middle' : 'top')),
     };
@@ -1034,6 +1063,20 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
    * откреплённых может быть сколько угодно.
    */
   const ctxPanels: CtxPanel[] = [];
+  /** Активная сторона единого подменю наконечников линии. */
+  let lineCapSide: 'start' | 'end' = 'start';
+  /** Сессия открытого фильтра типов множественного выделения (сбрасывается при закрытии и внешнем изменении). */
+  interface FilterSession {
+    pool: SelectionFilterGroup[];
+    active: Set<SelectionFilterType>;
+    appliedKey: string;
+  }
+  let filterSession: FilterSession | null = null;
+  const filterSelectionKey = (els: readonly Element[]): string =>
+    `${state.pageId}:${els
+      .map((e) => e.id)
+      .sort()
+      .join(',')}`;
   /** Счётчик z-index: панель, которую трогали последней, — поверх остальных. */
   let ctxZ = 0;
 
@@ -1051,6 +1094,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   const isGroupPanel = (cp: CtxPanel): boolean => cp.el.dataset.kind === 'shapes' && cp.source === 'toolbar';
 
+  function lineCapTrigger(side: 'start' | 'end'): HTMLElement | null {
+    const kind = side === 'start' ? 'lineStartCap' : 'lineEndCap';
+    return quickMenuEl().querySelector<HTMLElement>(`[data-ctx="${kind}"]`);
+  }
+
   function closePanel(cp: CtxPanel): void {
     const i = ctxPanels.indexOf(cp);
     if (i < 0) return;
@@ -1061,12 +1109,15 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     cp.colorTabs?.component.dispose();
     cp.textTabs?.dispose();
     if (cp.kind === 'font') qmFrozen = null;
-    if (cp.kind === 'format' || cp.kind === 'list') {
+    const hadFilterSession = cp.kind === 'filter' && !!filterSession;
+    if (cp.kind === 'filter') filterSession = null;
+    const isCompactMenu = cp.kind === 'format' || cp.kind === 'list' || cp.kind === 'lineCap' || cp.kind === 'filter';
+    if (isCompactMenu) {
       const anchor = ctxAnchor(cp);
       if (cp.el.querySelector('.mt-hl')) morphLeave(true);
       // Меню выделения пересобирается при обновлениях доски: втягиваемся в актуальную кнопку.
       if (menuShown(cp.el)) {
-        if (anchor) animateFormatPanel(cp, anchor);
+        if (anchor) animateFormatPanel(cp, anchor, cp.kind === 'lineCap' ? null : undefined);
         cp.el.inert = true;
         closeMenu(cp.el, !anchor);
       } else cp.el.remove();
@@ -1075,6 +1126,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       cp.el.remove();
     }
     syncCtxButtons();
+    if (hadFilterSession && selectedForStyle().length < 2) updateQuickMenu();
   }
 
   /** Закрывает пристыкованную панель; откреплённые остаются на доске. */
@@ -1098,7 +1150,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     }
     const same = panelOf(kind);
     if (same) closePanel(same);
-    if (kind === 'format' || kind === 'list') {
+    const isCompactMenu = kind === 'format' || kind === 'list' || kind === 'lineCap' || kind === 'filter';
+    if (isCompactMenu) {
       const closing = ctxLayerEl().querySelector<HTMLElement>(`[data-kind=${kind}].mm-closing`);
       if (closing) settleMenu(closing);
     }
@@ -1128,10 +1181,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     );
     ctxLayerEl().appendChild(el);
     buildPanelBody(cp);
-    el.prepend(buildCtxBar(cp));
-    if (kind === 'format' || kind === 'list') {
+    // Подменю наконечников и фильтра не перетаскиваются, ручку не добавляем.
+    if (kind !== 'lineCap' && kind !== 'filter') el.prepend(buildCtxBar(cp));
+    if (isCompactMenu) {
       const anchor = ctxAnchor(cp);
-      if (anchor) animateFormatPanel(cp, anchor);
+      const pop = kind === 'lineCap' ? lineCapTrigger(lineCapSide) : undefined;
+      if (anchor) animateFormatPanel(cp, anchor, pop);
       else closePanel(cp);
     } else {
       positionCtxPanel(cp);
@@ -1140,10 +1195,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (isGroupPanel(cp)) stretchOpen(el, ctxAnchor(cp));
   }
 
-  function animateFormatPanel(cp: CtxPanel, anchor: HTMLElement): void {
+  function animateFormatPanel(cp: CtxPanel, anchor: HTMLElement, pop?: HTMLElement | null): void {
     openMenu(cp.el, {
       from: anchor,
-      items: () => [...cp.el.querySelectorAll<HTMLButtonElement>('.qm-btn')],
+      ...(pop !== undefined ? { pop } : {}),
+      items: () => [...cp.el.querySelectorAll<HTMLButtonElement>('.qm-btn, .qm-filter-item')],
       place: () => positionCtxPanel(cp),
       remove: true,
       onSettled: () => {
@@ -1157,6 +1213,23 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const cur = panelOf(kind);
     if (cur && (cur.detached || cur.source === source)) closePanel(cur);
     else openCtxPanel(kind, source);
+  }
+
+  /** Переключает сторону в уже открытом меню наконечников без закрытия и сдвига панели. */
+  function toggleLineCapPanel(side: 'start' | 'end'): void {
+    const cur = panelOf('lineCap');
+    if (cur && cur.source === 'quick') {
+      if (lineCapSide === side) {
+        closePanel(cur);
+      } else {
+        lineCapSide = side;
+        syncLineCapPanel(cur);
+        syncCtxButtons();
+      }
+      return;
+    }
+    lineCapSide = side;
+    openCtxPanel('lineCap', 'quick');
   }
 
   function setCtxDetached(cp: CtxPanel, v: boolean): void {
@@ -1258,6 +1331,20 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const expanded = ctxOpenFrom('format', 'quick');
     format?.classList.toggle('active', expanded);
     format?.setAttribute('aria-expanded', String(expanded));
+    const lineCapOpen = ctxOpenFrom('lineCap', 'quick');
+    for (const [side, kind] of [
+      ['start', 'lineStartCap'],
+      ['end', 'lineEndCap'],
+    ] as const) {
+      const btn = quickMenuEl().querySelector(`[data-ctx="${kind}"]`);
+      const open = lineCapOpen && lineCapSide === side;
+      btn?.classList.toggle('active', open);
+      btn?.setAttribute('aria-expanded', String(open));
+    }
+    const filterBtn = quickMenuEl().querySelector('[data-ctx="filter"]');
+    const filterOpen = ctxOpenFrom('filter', 'quick');
+    filterBtn?.classList.toggle('active', filterOpen);
+    filterBtn?.setAttribute('aria-expanded', String(filterOpen));
   }
 
   /** Элемент, вызвавший панель (кнопка тулбара или плавающего меню). */
@@ -1268,6 +1355,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
         ? quickMenuEl()
         : document.getElementById('toolbar');
     if (!host || host.hidden) return null;
+    // Единое меню наконечников всегда центрируется по кнопке «Поменять местами».
+    if (cp.kind === 'lineCap' && cp.source === 'quick') return host.querySelector<HTMLElement>('.qm-line-swap');
     const own = host.querySelector<HTMLElement>(`[data-ctx="${cp.kind}"]`);
     // липкий стикер, убранный в группу, показывает цвета у кнопки этой группы
     if (!own && cp.kind === 'stikyNote' && cp.source === 'toolbar')
@@ -1297,7 +1386,13 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       closePanel(cp);
       return;
     }
-    if ((cp.kind === 'format' || cp.kind === 'list') && p.classList.contains('mm-morph')) return;
+    const isLineCapMenu = cp.kind === 'lineCap';
+    const isFilterMenu = cp.kind === 'filter';
+    if (
+      (cp.kind === 'format' || cp.kind === 'list' || isLineCapMenu || isFilterMenu) &&
+      p.classList.contains('mm-morph')
+    )
+      return;
     const wr = document.getElementById('canvas-wrap')!.getBoundingClientRect();
     const gap = 10;
     const margin = 8;
@@ -1310,17 +1405,38 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const ay = ar.top + ar.height / 2 - wr.top;
     const topbar = document.getElementById('topbar')?.getBoundingClientRect();
     const bottomBar = document.getElementById('bottombar')?.getBoundingClientRect();
-    const topEdge = Math.max(margin, (topbar?.bottom ?? wr.top) - wr.top + margin);
-    const bottomEdge = bottomBar?.height
+    let leftEdge = margin;
+    let rightEdge = wr.width - margin;
+    let topEdge = Math.max(margin, (topbar?.bottom ?? wr.top) - wr.top + margin);
+    let bottomEdge = bottomBar?.height
       ? Math.min(wr.height - margin, bottomBar.top - wr.top - margin)
       : wr.height - margin;
-    let left = ax - w / 2;
+    const avoidsToolbar = cp.source === 'quick' && (isLineCapMenu || isFilterMenu);
+    const toolbarRect = avoidsToolbar ? document.getElementById('toolbar')?.getBoundingClientRect() : undefined;
+    if (toolbarRect && toolbarRect.width > 0 && toolbarRect.height > 0 && !state.settings.toolbarFloat) {
+      const pos = toolbarSide();
+      if (pos === 'left') leftEdge = Math.max(leftEdge, toolbarRect.right - wr.left + gap);
+      else if (pos === 'right') rightEdge = Math.min(rightEdge, toolbarRect.left - wr.left - gap);
+      else if (pos === 'top') topEdge = Math.max(topEdge, toolbarRect.bottom - wr.top + gap);
+      else if (pos === 'bottom') bottomEdge = Math.min(bottomEdge, toolbarRect.top - wr.top - gap);
+    }
+    let left = isFilterMenu ? ar.left - wr.left : ax - w / 2;
     let top: number;
     let maxH: number;
     if (cp.source === 'quick') {
       // как в Miro: сразу под плавающим меню, по центру кнопки; не влезает или мешает панель инструментов/шапка — обходим
       const qr = quickMenuEl().getBoundingClientRect();
       const obstacles = collectBarObstacles(wr, margin, [...DEFAULT_BAR_SELECTORS, '#bottombar'], p);
+      // Ручки выделения должны оставаться доступными, пока панель открыта.
+      const target = quickMenuTarget(wr);
+      if (target) {
+        obstacles.push({
+          left: target.sx - 24,
+          top: target.sy - target.topGap,
+          right: target.sx + target.sw + 24,
+          bottom: target.ey + 24,
+        });
+      }
       if (qr.width > 0 && qr.height > 0) {
         obstacles.push({
           left: qr.left - wr.left - gap,
@@ -1329,12 +1445,13 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
           bottom: qr.bottom - wr.top + gap,
         });
       }
-      const belowCandidate = { x: ax - w / 2, y: qr.bottom - wr.top + gap };
-      const aboveCandidate = { x: ax - w / 2, y: qr.top - wr.top - gap - natural };
+      const belowCandidate = { x: left, y: qr.bottom - wr.top + gap };
+      const aboveCandidate = { x: left, y: qr.top - wr.top - gap - natural };
       const rightCandidate = { x: qr.right - wr.left + gap, y: qr.top - wr.top };
       const leftCandidate = { x: qr.left - wr.left - w - gap, y: qr.top - wr.top };
       // небольшие панели оформления текста — над меню, если влезают: не закрывают набираемый текст
-      const preferAbove = cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format' || cp.kind === 'list';
+      const preferAbove =
+        cp.kind === 'font' || cp.kind === 'align' || cp.kind === 'format' || cp.kind === 'list' || isLineCapMenu;
       const candidates = preferAbove
         ? [aboveCandidate, belowCandidate, rightCandidate, leftCandidate]
         : [belowCandidate, aboveCandidate, rightCandidate, leftCandidate];
@@ -1382,8 +1499,31 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     maxH = Math.max(40, maxH);
     p.style.maxHeight = `${maxH}px`;
     const h = Math.min(natural, maxH);
-    left = Math.max(margin, Math.min(left, wr.width - w - margin));
+    if (rightEdge - w >= leftEdge) left = Math.max(leftEdge, Math.min(left, rightEdge - w));
+    else left = Math.max(margin, Math.min(left, wr.width - w - margin));
     top = Math.max(topEdge, Math.min(top, bottomEdge - h));
+    // Для откреплённой ПИ сдвигаем меню в сторону, если они пересекаются.
+    if (
+      avoidsToolbar &&
+      toolbarRect &&
+      toolbarRect.width > 0 &&
+      toolbarRect.height > 0 &&
+      state.settings.toolbarFloat
+    ) {
+      const pLeft = wr.left + left;
+      const pTop = wr.top + top;
+      const overlaps =
+        pLeft < toolbarRect.right &&
+        pLeft + w > toolbarRect.left &&
+        pTop < toolbarRect.bottom &&
+        pTop + h > toolbarRect.top;
+      if (overlaps) {
+        const rightCandidate = toolbarRect.right - wr.left + gap;
+        const leftCandidate = toolbarRect.left - wr.left - w - gap;
+        if (rightCandidate + w <= wr.width - margin) left = rightCandidate;
+        else if (leftCandidate >= margin) left = leftCandidate;
+      }
+    }
     p.style.left = `${left}px`;
     p.style.top = `${top}px`;
   }
@@ -1573,38 +1713,22 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   /** Выделенные элементы, к которым относится панель из меню выделения. */
   function selectedForStyle(): Element[] {
-    return state.board.elements.filter((e) => state.selection.has(e.id));
+    return state.board.elements.filter((e) => state.selection.has(e.id) && e.type !== 'reactionStamp');
   }
 
-  /** Толщина нужна с тулбара и для выделенных линий/фигур и рамок картинок (у текста и липких стикеров её нет). */
+  /** Толщина нужна с тулбара и если каждый выделенный элемент поддерживает толщину. */
   function styleNeedsWidth(source: CtxSource): boolean {
     if (source === 'toolbar') return state.tool !== 'laser'; // у указки только цвет
-    return selectedForStyle().some(
-      (e) =>
-        e.type === 'stroke' ||
-        e.type === 'shape' ||
-        e.type === 'poly' ||
-        e.type === 'solid' ||
-        e.type === 'image' ||
-        (e.type === 'coordinatePlane' && !e.locked) ||
-        (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle()),
-    );
+    const selected = selectedForStyle();
+    return selected.length > 0 && selected.every((e) => supportsStyleWidth(e, canManageTrigCircle()));
   }
 
-  /** Прозрачность — у всего, кроме липких стикеров. */
+  /** Прозрачность — с тулбара, у нового текста и если каждый выделенный элемент поддерживает прозрачность. */
   function styleNeedsOpacity(source: CtxSource): boolean {
-    if (source === 'toolbar' && state.tool === 'laser') return false;
-    return (
-      source === 'toolbar' ||
-      selectedForStyle().some(
-        (e) => e.type !== 'stikyNote' && e.type !== 'coordinatePlane' && e.type !== 'trigonometricCircle',
-      )
-    );
-  }
-
-  /** Скругляются прямоугольники и картинки, выделенные на доске. */
-  function roundable(e: Element): e is ShapeEl | ImageEl {
-    return e.type === 'image' || (e.type === 'shape' && e.shape === 'rect');
+    if (source === 'toolbar') return state.tool !== 'laser';
+    if (editingNewText()) return true;
+    const selected = selectedForStyle();
+    return selected.length > 0 && selected.every(supportsStyleOpacity);
   }
 
   const RADIUS_MAX = 50;
@@ -1641,14 +1765,19 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     p.dataset.kind = 'style';
     p.dataset.selection = `${state.pageId}:${[...state.selection].sort().join(',')}`;
     const selected = selectedForStyle();
+    const caps = selectionCapabilities(selected, {
+      canManageTrig: canManageTrigCircle(),
+      editingId: editing?.el?.id,
+    });
     const table = tableStyleSelection(cp.source);
     p.dataset.table = table?.id ?? '';
-    const hasFill = selected.some((e) => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow');
+    const hasFill = caps.fill;
+    const showLineOpts =
+      (cp.source === 'toolbar' && (state.tool === 'line' || state.tool === 'arrow')) || caps.lineStyle;
+    p.dataset.linePanel = String(showLineOpts);
     const hasCaption = cp.source === 'quick' && editing?.target === 'shape';
     p.dataset.caption = String(hasCaption);
-    const hasSticky =
-      cp.source === 'quick' &&
-      (editing?.target === 'stikyNote' || (selected.length > 0 && selected.every((e) => e.type === 'stikyNote')));
+    const hasSticky = cp.source === 'quick' && (editing?.target === 'stikyNote' || caps.allSticky);
     if (!table && ((!hasFill && !hasSticky) || (!hasCaption && !hasSticky && styleColorTab === 'text')))
       styleColorTab = 'border';
     p.style.setProperty('--ink', currentPanelColor() || 'transparent');
@@ -1673,8 +1802,15 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       row.append(icon, sliderHost, val);
       p.appendChild(row);
     }
+    if (showLineOpts) p.appendChild(buildLineStyleSection(cp.source));
     const sel = cp.source === 'quick' || cp.detached ? selected : [];
-    const round = table ? (tableUI.wholeTableSelected(table) ? table : undefined) : sel.find(roundable);
+    const round = table
+      ? tableUI.wholeTableSelected(table)
+        ? table
+        : undefined
+      : sel.length > 0 && sel.every(supportsCornerRadius)
+        ? (sel[0] as ShapeEl | ImageEl)
+        : undefined;
     if (round) {
       p.appendChild(
         buildRange({
@@ -1805,13 +1941,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
             ? 'Сбросить цвет рамки'
             : table && styleColorTab === 'text'
               ? 'Сбросить цвет текста'
-              : sel.some(
-                    (e) =>
-                      e.type === 'image' ||
-                      e.type === 'shape' ||
-                      (e.type === 'coordinatePlane' && !e.locked) ||
-                      (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle()),
-                  ) &&
+              : sel.length > 0 &&
+                  sel.every((e) => supportsBorderRemoval(e, canManageTrigCircle())) &&
                   styleColorTab === 'border' &&
                   !textColors
                 ? 'Убрать рамку'
@@ -1910,10 +2041,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
             textColors && textColorMode === 'background'
               ? backgroundOpacity(backgroundColor())
               : styleColorTab === 'fill'
-                ? (selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')
-                    ?.fillOpacity ??
-                  selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow')
-                    ?.opacity ??
+                ? (selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line')?.fillOpacity ??
+                  selected.find((e): e is ShapeEl => e.type === 'shape' && e.shape !== 'line')?.opacity ??
                   1)
                 : (state.style.opacity ?? 1),
           format: (v) => `${Math.round(v * 100)}%`,
@@ -2062,7 +2191,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   // ----- Панели кегля и выравнивания текста (из меню выделения) -----
 
   /** Панели, которые не группы инструментов (у групп свои id, с этими не совпадают — см. toolbar.ts). */
-  const PANEL_KINDS = new Set(['style', 'stikyNote', 'font', 'align', 'format', 'list']);
+  const PANEL_KINDS = new Set(['style', 'stikyNote', 'font', 'align', 'format', 'list', 'lineCap', 'filter']);
 
   function buildPanelBody(cp: CtxPanel): void {
     if (cp.kind === 'style') buildStylePanel(cp);
@@ -2071,14 +2200,366 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     else if (cp.kind === 'align') buildAlignPanel(cp);
     else if (cp.kind === 'format') buildFormatPanel(cp);
     else if (cp.kind === 'list') buildListPanel(cp);
+    else if (cp.kind === 'lineCap') buildLineCapPanel(cp);
+    else if (cp.kind === 'filter') buildFilterPanel(cp);
     else buildToolGroupPanel(cp, cp.kind);
+  }
+
+  const LINE_CURVE_TITLES: Record<LineCurve, string> = {
+    straight: 'Прямая / ломаная',
+    ortho: 'Ступенчатая (ортогональная)',
+    curve: 'Плавная кривая',
+  };
+  const LINE_DASH_TITLES: Record<LineDash, string> = {
+    solid: 'Сплошная',
+    dashed: 'Штриховая',
+    dotted: 'Точечная',
+  };
+  const LINE_CAP_TITLES: Record<LineCap, string> = {
+    none: 'Без наконечника',
+    arrow: 'Открытая стрелка',
+    stealth: 'Стрелка с вогнутым основанием',
+    sharp: 'Узкая закрашенная стрелка',
+    triangle: 'Закрашенный треугольник',
+  };
+
+  interface LinePillInst {
+    root: HTMLElement;
+    pill: HTMLElement;
+    pos: Spring;
+  }
+  const linePills = new Set<LinePillInst>();
+  let linePillLoop = false;
+
+  function ensureLinePillLoop(): void {
+    if (linePillLoop) return;
+    linePillLoop = true;
+    register({
+      frame(dt) {
+        for (const it of linePills) step(it.pos, dt);
+      },
+      render() {
+        for (const it of [...linePills]) {
+          const done = !it.root.isConnected || (Math.abs(it.pos.x - it.pos.t) < 0.002 && Math.abs(it.pos.v) < 0.02);
+          if (done) {
+            it.pos.x = it.pos.t;
+            it.pos.v = 0;
+            linePills.delete(it);
+          }
+          it.pill.style.transform = `translateX(${(it.pos.x * 100).toFixed(2)}%)`;
+        }
+      },
+      settled: () => linePills.size === 0,
+    });
+  }
+
+  function currentLineOption<T extends string>(source: CtxSource, read: (el: ShapeEl) => T, fallback: T): T | null {
+    const lines = source === 'toolbar' ? [] : selectedForStyle().filter(isLineShape);
+    if (lines.length === 0) return fallback;
+    const first = read(lines[0]);
+    return lines.every((l) => read(l) === first) ? first : null;
+  }
+
+  function createLineSegGroup<T extends string>(
+    kind: 'curve' | 'dash',
+    label: string,
+    values: readonly T[],
+    icons: Record<T, string>,
+    titles: Record<T, string>,
+    initial: T | null,
+    onPick: (value: T) => void,
+  ): HTMLElement {
+    const group = document.createElement('div');
+    group.className = 'ctx-line-seg';
+    group.dataset.lineGroup = kind;
+    group.setAttribute('role', 'radiogroup');
+    group.setAttribute('aria-label', label);
+    const pill = document.createElement('span');
+    pill.className = 'ctx-line-pill';
+    pill.setAttribute('aria-hidden', 'true');
+    const idx0 = initial ? values.indexOf(initial) : -1;
+    const inst: LinePillInst = { root: group, pill, pos: S(Math.max(0, idx0), 420, 38) };
+    pill.style.width = `calc((100% - 4px) / ${values.length})`;
+    pill.style.transform = `translateX(${Math.max(0, idx0) * 100}%)`;
+    pill.hidden = idx0 < 0;
+    (group as HTMLElement & { __linePill?: LinePillInst }).__linePill = inst;
+    group.appendChild(pill);
+    for (const v of values) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ctx-line-btn' + (v === initial ? ' active' : '');
+      btn.dataset.lineValue = v;
+      btn.title = titles[v];
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-label', titles[v]);
+      btn.setAttribute('aria-checked', String(v === initial));
+      btn.innerHTML = icons[v];
+      btn.addEventListener('click', () => onPick(v));
+      group.appendChild(btn);
+    }
+    return group;
+  }
+
+  function syncLineSegGroup<T extends string>(group: HTMLElement, values: readonly T[], current: T | null): void {
+    const btns = [...group.querySelectorAll<HTMLButtonElement>('.ctx-line-btn')];
+    btns.forEach((btn) => {
+      const active = btn.dataset.lineValue === current;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+    const inst = (group as HTMLElement & { __linePill?: LinePillInst }).__linePill;
+    if (!inst) return;
+    const idx = current ? values.indexOf(current) : -1;
+    if (idx < 0) {
+      inst.pill.hidden = true;
+      linePills.delete(inst);
+      return;
+    }
+    const wasHidden = inst.pill.hidden;
+    inst.pill.hidden = false;
+    const useSpring = !wasHidden && motionEnabled() && !reduceMotion();
+    const useCss = !wasHidden && !useSpring && !uiAnimOff() && !reduceMotion();
+    group.classList.toggle('line-pill-css', useCss);
+    if (useSpring) {
+      ensureLinePillLoop();
+      tune(inst.pos, 420, 38);
+      inst.pos.t = idx;
+      linePills.add(inst);
+      wake();
+    } else {
+      linePills.delete(inst);
+      inst.pos.x = idx;
+      inst.pos.t = idx;
+      inst.pos.v = 0;
+      inst.pill.style.transform = `translateX(${idx * 100}%)`;
+    }
+  }
+
+  function syncLineControls(panel: HTMLElement, source: CtxSource): void {
+    const curveGroup = panel.querySelector<HTMLElement>('[data-line-group="curve"]');
+    if (curveGroup) {
+      syncLineSegGroup(curveGroup, LINE_CURVES, currentLineOption(source, lineCurveOf, state.lineStyle.curve));
+    }
+    const dashGroup = panel.querySelector<HTMLElement>('[data-line-group="dash"]');
+    if (dashGroup) {
+      syncLineSegGroup(dashGroup, LINE_DASHES, currentLineOption(source, lineDashOf, state.lineStyle.dash));
+    }
+  }
+
+  function buildLineStyleSection(source: CtxSource): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'ctx-line-opts';
+    const curve = currentLineOption(source, lineCurveOf, state.lineStyle.curve);
+    const dash = currentLineOption(source, lineDashOf, state.lineStyle.dash);
+    const curveRow = createLineSegGroup(
+      'curve',
+      'Тип изгиба линии',
+      LINE_CURVES,
+      LINE_CURVE_ICONS,
+      LINE_CURVE_TITLES,
+      curve,
+      (value) => {
+        setLineStyle({ curve: value });
+        persistStyle();
+        if (source !== 'toolbar' && state.selection.size > 0) applyStyleToSelection({ lineCurve: value });
+        const sp = panelOf('style');
+        if (sp) syncLineControls(sp.el, sp.source);
+        refresh();
+      },
+    );
+    const dashRow = createLineSegGroup(
+      'dash',
+      'Тип линии',
+      LINE_DASHES,
+      LINE_DASH_ICONS,
+      LINE_DASH_TITLES,
+      dash,
+      (value) => {
+        setLineStyle({ dash: value });
+        persistStyle();
+        if (source !== 'toolbar' && state.selection.size > 0) applyStyleToSelection({ lineDash: value });
+        const sp = panelOf('style');
+        if (sp) syncLineControls(sp.el, sp.source);
+        refresh();
+      },
+    );
+    wrap.append(curveRow, dashRow);
+    return wrap;
+  }
+
+  function syncLineCapPanel(cp: CtxPanel): void {
+    const p = cp.el;
+    const side = lineCapSide;
+    p.dataset.capSide = side;
+    p.setAttribute('aria-label', side === 'start' ? 'Наконечник начала' : 'Наконечник конца');
+    const lines = selectedForStyle().filter(isLineShape);
+    const current: LineCap | null =
+      lines.length > 0 && lines.every((l) => lineCapOf(l, side) === lineCapOf(lines[0], side))
+        ? lineCapOf(lines[0], side)
+        : null;
+    for (const btn of p.querySelectorAll<HTMLButtonElement>('.ctx-line-cap-btn')) {
+      const cap = btn.dataset.cap as LineCap;
+      const active = cap === current;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+      btn.innerHTML = lineCapIcon(cap, side);
+    }
+  }
+
+  function buildLineCapPanel(cp: CtxPanel): void {
+    const p = cp.el;
+    p.classList.add('popup-menu');
+    p.id = 'line-cap-panel';
+    p.dataset.kind = 'lineCap';
+    p.dataset.tipSide = 'top';
+    p.setAttribute('role', 'menu');
+    for (const cap of LINE_CAPS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'qm-btn ctx-line-cap-btn';
+      btn.dataset.cap = cap;
+      btn.title = LINE_CAP_TITLES[cap];
+      btn.setAttribute('role', 'menuitemradio');
+      btn.setAttribute('aria-label', LINE_CAP_TITLES[cap]);
+      btn.addEventListener('click', () => {
+        applyStyleToSelection(lineCapSide === 'start' ? { startCap: cap } : { endCap: cap });
+        closePanel(cp);
+        refresh();
+      });
+      p.appendChild(btn);
+    }
+    syncLineCapPanel(cp);
+  }
+
+  const FILTER_CHECK_ICON = svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>');
+
+  function toggleFilterPanel(): void {
+    const cur = panelOf('filter');
+    if (cur) {
+      closePanel(cur);
+      return;
+    }
+    const selEls = selectedForStyle();
+    const pool = groupSelectionByType(selEls);
+    if (selEls.length < 2 || pool.length === 0) return;
+    filterSession = {
+      pool,
+      active: new Set(pool.map((g) => g.type)),
+      appliedKey: filterSelectionKey(selEls),
+    };
+    openCtxPanel('filter', 'quick');
+  }
+
+  function buildFilterButton(count: number): HTMLButtonElement {
+    const open = ctxOpenFrom('filter', 'quick');
+    const countLabel = formatSelectionCount(count);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'qm-btn qm-filter' + (open ? ' active' : '');
+    btn.dataset.ctx = 'filter';
+    btn.title = 'Фильтр по типам объектов';
+    btn.setAttribute('aria-label', `Фильтр: ${countLabel}`);
+    btn.setAttribute('aria-haspopup', 'menu');
+    btn.setAttribute('aria-controls', 'selection-filter-panel');
+    btn.setAttribute('aria-expanded', String(open));
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'qm-filter-label';
+    titleSpan.textContent = 'Фильтр';
+    const countSpan = document.createElement('span');
+    countSpan.className = 'qm-filter-count';
+    countSpan.textContent = countLabel;
+    const chev = document.createElement('span');
+    chev.className = 'qm-filter-chevron';
+    chev.setAttribute('aria-hidden', 'true');
+    chev.innerHTML = ICONS.chevronDown;
+    btn.append(titleSpan, countSpan, chev);
+    btn.addEventListener('click', (event) => {
+      toggleFilterPanel();
+      if (event.detail === 0) panelOf('filter')?.el.querySelector<HTMLButtonElement>('.qm-filter-item')?.focus();
+    });
+    return btn;
+  }
+
+  function syncFilterPanel(cp: CtxPanel): void {
+    for (const btn of cp.el.querySelectorAll<HTMLButtonElement>('.qm-filter-item')) {
+      const type = btn.dataset.filterType as SelectionFilterType | undefined;
+      const active = !!type && !!filterSession?.active.has(type);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    }
+  }
+
+  function buildFilterPanel(cp: CtxPanel): void {
+    const p = cp.el;
+    p.classList.add('popup-menu');
+    p.id = 'selection-filter-panel';
+    p.dataset.kind = 'filter';
+    p.setAttribute('role', 'menu');
+    p.setAttribute('aria-label', 'Фильтр по типам');
+    const session = filterSession;
+    if (!session) return;
+    const list = document.createElement('div');
+    list.className = 'ctx-scroll qm-filter-list';
+    for (const group of session.pool) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'qm-filter-item';
+      btn.dataset.filterType = group.type;
+      btn.setAttribute('role', 'menuitemcheckbox');
+      btn.title = 'Клик - оставить этот тип; Ctrl или Shift + клик - выбрать несколько';
+      const check = document.createElement('span');
+      check.className = 'qm-filter-check';
+      check.setAttribute('aria-hidden', 'true');
+      check.innerHTML = FILTER_CHECK_ICON;
+      const icon = document.createElement('span');
+      icon.className = 'qm-filter-icon';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.innerHTML = group.icon;
+      const name = document.createElement('span');
+      name.className = 'qm-filter-name';
+      name.textContent = group.label;
+      const qty = document.createElement('span');
+      qty.className = 'qm-filter-qty';
+      qty.textContent = String(group.count);
+      btn.append(check, icon, name, qty);
+      btn.addEventListener('click', (event) => {
+        if (!filterSession) return;
+        const multi = event.ctrlKey || event.metaKey || event.shiftKey;
+        const existingIds = new Set(state.board.elements.map((e) => e.id));
+        if (multi) {
+          const nextActive = toggleFilterType(filterSession.active, group.type);
+          if (
+            nextActive.size === filterSession.active.size &&
+            [...nextActive].every((t) => filterSession!.active.has(t))
+          ) {
+            return;
+          }
+          const nextIds = filterPoolIds(filterSession.pool, nextActive, existingIds);
+          if (nextIds.length === 0) return;
+          filterSession.active = nextActive;
+          filterSession.appliedKey = `${state.pageId}:${[...nextIds].sort().join(',')}`;
+          setSelection(nextIds);
+          syncFilterPanel(cp);
+          positionCtxPanel(cp);
+        } else {
+          const nextIds = filterPoolIds(filterSession.pool, new Set([group.type]), existingIds);
+          if (nextIds.length === 0) return;
+          filterSession = null;
+          closePanel(cp);
+          setSelection(nextIds);
+        }
+      });
+      list.appendChild(btn);
+    }
+    p.appendChild(list);
+    syncFilterPanel(cp);
   }
 
   /** Пересобирает содержимое панели на месте (подсветка выбранного после клика). */
   function rebuildPanel(cp: CtxPanel): void {
     cp.el.textContent = '';
     buildPanelBody(cp);
-    cp.el.prepend(buildCtxBar(cp));
+    if (cp.kind !== 'lineCap' && cp.kind !== 'filter') cp.el.prepend(buildCtxBar(cp));
     cp.baseHeight = 0;
     positionCtxPanel(cp);
   }
@@ -2578,14 +3059,26 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
 
   function syncStylePanelSelection(): void {
     const stylePanel = panelOf('style');
+    if (stylePanel && stylePanel.source === 'quick' && !stylePanel.detached && !ctxAnchor(stylePanel)) {
+      closePanel(stylePanel);
+      return;
+    }
     const selectionKey = `${state.pageId}:${[...state.selection].sort().join(',')}`;
     const captionColor = stylePanel?.source === 'quick' && editing?.target === 'shape';
     const table = tableStyleSelection(stylePanel?.source);
+    const caps = selectionCapabilities(selectedForStyle(), {
+      canManageTrig: canManageTrigCircle(),
+      editingId: editing?.el?.id,
+    });
+    const showLineOpts =
+      !!stylePanel &&
+      ((stylePanel.source === 'toolbar' && (state.tool === 'line' || state.tool === 'arrow')) || caps.lineStyle);
     if (
       stylePanel &&
       (stylePanel.el.dataset.selection !== selectionKey ||
         stylePanel.el.dataset.caption !== String(captionColor) ||
-        stylePanel.el.dataset.table !== (table?.id ?? ''))
+        stylePanel.el.dataset.table !== (table?.id ?? '') ||
+        stylePanel.el.dataset.linePanel !== String(showLineOpts))
     ) {
       styleColorTab = table ? 'fill' : captionColor ? 'text' : 'border';
       if (table || stylePanel.el.dataset.table) textColorMode = 'text';
@@ -2601,6 +3094,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
           return;
         }
       }
+      if (showLineOpts) syncLineControls(stylePanel.el, stylePanel.source);
       updateSwatchActive(stylePanel.el, currentPanelColor());
       stylePanel.el.style.setProperty('--ink', currentPanelColor() || 'transparent');
     }
@@ -2625,9 +3119,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
   function selectedTextLayouts(): TextLayoutStyle[] {
     if (tableUI?.table) return tableUI.textLayouts();
     if (editing && !editing.el) return [editing];
-    return state.board.elements.filter(
-      (el) => state.selection.has(el.id) && (el.type === 'text' || el.type === 'stikyNote' || shapeHoldsText(el)),
-    ) as (TextEl | ShapeEl | StikyNoteEl)[];
+    const selEls = selectedForStyle();
+    if (!selEls.length) return [];
+    const caps = selectionCapabilities(selEls, { canManageTrig: canManageTrigCircle(), editingId: editing?.el?.id });
+    if (!caps.textLayout) return [];
+    return selEls as (TextEl | ShapeEl | StikyNoteEl)[];
   }
 
   function changeTextLayout(patch: TextLayoutStyle): void {
@@ -2858,6 +3354,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     return menu;
   }
 
+  function closeOrphanQuickPanels(): void {
+    for (const cp of [...ctxPanels]) {
+      if (!cp.detached && cp.source === 'quick' && !ctxAnchor(cp)) closePanel(cp);
+    }
+  }
+
   function updateQuickMenu(): void {
     const qm = quickMenuEl();
     // кегль набирают в поле меню — меню не пересобираем, иначе поле пропадёт из-под курсора
@@ -2865,11 +3367,19 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       positionQuickMenu();
       return;
     }
-    const selEls = state.board.elements.filter((e) => state.selection.has(e.id) && e.type !== 'reactionStamp');
+    const selEls = selectedForStyle();
+    const curFilterKey = filterSelectionKey(selEls);
+    if (filterSession && curFilterKey !== filterSession.appliedKey) {
+      filterSession = null;
+      const fp = panelOf('filter');
+      if (fp) closePanel(fp);
+    }
     // при вводе текста меню остаётся (у нового текста — над редактором); у липкого стикера — нет: оформлять нечего
     if (state.view !== 'board' || (selEls.length === 0 && !editingNewText() && editing?.target !== 'stikyNote')) {
       boardFontSelect?.close(true);
+      filterSession = null;
       qm.hidden = true;
+      closeOrphanQuickPanels();
       return;
     }
     const selectionKey = selEls
@@ -2885,6 +3395,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     const previousGraphMenu = qm.querySelector<HTMLDetailsElement>('[data-graph-for][open]');
     qm.textContent = '';
     const formula = selEls.length === 1 && selEls[0].type === 'math' ? selEls[0] : null;
+    const table = tableUI?.table;
+    const showFilter = !editing && !table && (selEls.length >= 2 || (!!filterSession && selEls.length >= 1));
     if (formula && canCopyCurrentBoard()) {
       const menu = mathCopyMenu(formula);
       menu.open = previousCopyMenu?.dataset.elementId === formula.id;
@@ -2893,17 +3405,25 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     // читатель (править доску не может): если автор разрешил — копия картинкой и в чат; реакции и комментарии —
     // кнопками под объектом (src/annot-layer.ts)
     if (!canEditBoard()) {
-      if (canCopyCurrentBoard()) qm.appendChild(copyImageButton());
+      const copyBtn = canCopyCurrentBoard() ? copyImageButton() : null;
       const toChat = sendToChatButton();
+      if (showFilter && (copyBtn || toChat)) qm.appendChild(buildFilterButton(selEls.length));
+      if (copyBtn) qm.appendChild(copyBtn);
       if (toChat) qm.appendChild(toChat);
       if (!qm.hasChildNodes()) {
         qm.hidden = true;
+        closeOrphanQuickPanels();
         return;
       }
       positionQuickMenu();
+      closeOrphanQuickPanels();
+      const fp = panelOf('filter');
+      if (fp) {
+        syncFilterPanel(fp);
+        positionCtxPanel(fp);
+      }
       return;
     }
-    const table = tableUI?.table;
     qm.classList.toggle('qm-table', !!table);
     if (table) {
       const color = tableUI.rangeColor('fill');
@@ -2918,38 +3438,24 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       const format = panelOf('format');
       if (format) syncFormatPanel(format);
       if (!qm.hidden) positionQuickMenu();
+      closeOrphanQuickPanels();
       return;
     }
-    // цвет и толщина — одна кнопка и одна панель; толщина — только для «линейных» элементов и рамок картинок
-    const hasInk = selEls.some(
-      (e) =>
-        e.type === 'stroke' ||
-        e.type === 'shape' ||
-        e.type === 'poly' ||
-        e.type === 'solid' ||
-        e.type === 'image' ||
-        (e.type === 'coordinatePlane' && !e.locked) ||
-        (e.type === 'trigonometricCircle' && !e.locked && canManageTrigCircle()),
-    );
-    // У заблокированной КП/ТО и заданий нет доступной настройки цвета.
-    if (
-      editingNewText() ||
-      editing?.target === 'stikyNote' ||
-      !selEls.every(
-        (e) =>
-          e.type === 'task' ||
-          (e.type === 'coordinatePlane' && e.locked) ||
-          (e.type === 'trigonometricCircle' && (e.locked || !canManageTrigCircle())),
-      )
-    ) {
-      const title =
-        selEls.length > 0 && selEls.every((e) => e.type === 'image')
-          ? 'Рамка и скругление'
-          : selEls.length === 1 && (selEls[0].type === 'coordinatePlane' || selEls[0].type === 'trigonometricCircle')
-            ? 'Цвет и толщина рамки'
-            : hasInk
-              ? 'Цвет и толщина'
-              : 'Цвет';
+    if (showFilter) qm.appendChild(buildFilterButton(selEls.length));
+    const caps = selectionCapabilities(selEls, {
+      canManageTrig: canManageTrigCircle(),
+      editingId: editing?.el?.id,
+    });
+    // цвет и толщина — одна кнопка и одна панель; показывается только если каждый выделенный элемент поддерживает настройку цвета
+    const hasInk = caps.width;
+    if (editingNewText() || editing?.target === 'stikyNote' || caps.color) {
+      const title = caps.allImages
+        ? 'Рамка и скругление'
+        : selEls.length === 1 && (selEls[0].type === 'coordinatePlane' || selEls[0].type === 'trigonometricCircle')
+          ? 'Цвет и толщина рамки'
+          : hasInk
+            ? 'Цвет и толщина'
+            : 'Цвет';
       qm.appendChild(quickColorButton(title, hasInk, editedTextColor() ?? state.style.color));
     }
     if (selEls.length === 1 && selEls[0].type === 'task' && isTeacher() && canEditBoard()) {
@@ -2972,7 +3478,7 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       crop.addEventListener('click', () => startCrop(image));
       qm.appendChild(crop);
     }
-    // жирность, курсив и кегль — у текста и надписей фигур, выравнивание — у надписей
+    // жирность, курсив, кегль и выравнивание — только если каждый выделенный элемент поддерживает эти свойства
     const tp = textProps();
     if (formula && tp) {
       if (canTouchElement(formula)) {
@@ -2982,8 +3488,8 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       if (canManagePlaneGraphs() && canTouchElement(formula)) {
         qm.append(mathGraphControl(formula, previousGraphMenu?.dataset.graphFor === formula.id));
       }
-    } else if (tp && (textTargets().length > 0 || editingNewText() || editing?.target === 'stikyNote')) {
-      if (editing?.target !== 'stikyNote' && !(selEls.length > 0 && selEls.every((e) => e.type === 'stikyNote')))
+    } else if (tp && (editingNewText() || editing?.target === 'stikyNote' || caps.textAlign)) {
+      if (editingNewText() || (editing?.target !== 'stikyNote' && caps.textFormat))
         qm.append(buildFormatButton(), fontSizeControl(tp));
       const format = panelOf('format');
       if (format) syncFormatPanel(format);
@@ -2994,12 +3500,53 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     // при вводе — только оформление: слои, группы и удаление — когда ввод закончат
     if (editing) {
       positionQuickMenu();
+      closeOrphanQuickPanels();
       return;
     }
-    // число сторон основания призмы/пирамиды
-    const sides = new Set<number>();
-    for (const e of selEls) if (e.type === 'solid' && hasBaseSides(e.solid)) sides.add(solidSides(e));
-    if (sides.size > 0) {
+    // наконечники и обмен концов — только если каждый выделенный элемент — линия или стрелка
+    const selectedLines = caps.lineStyle ? (selEls as ShapeEl[]) : [];
+    if (selectedLines.length > 0) {
+      const lineCapOpen = ctxOpenFrom('lineCap', 'quick');
+      const capButton = (side: 'start' | 'end'): HTMLButtonElement => {
+        const kind = side === 'start' ? 'lineStartCap' : 'lineEndCap';
+        const first = lineCapOf(selectedLines[0], side);
+        const cap: LineCap = selectedLines.every((l) => lineCapOf(l, side) === first) ? first : 'none';
+        const title = side === 'start' ? 'Наконечник начала' : 'Наконечник конца';
+        const active = lineCapOpen && lineCapSide === side;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'qm-btn qm-line-cap' + (active ? ' active' : '');
+        btn.dataset.ctx = kind;
+        btn.title = title;
+        btn.setAttribute('aria-label', title);
+        btn.setAttribute('aria-haspopup', 'menu');
+        btn.setAttribute('aria-controls', 'line-cap-panel');
+        btn.setAttribute('aria-expanded', String(active));
+        btn.innerHTML = lineCapIcon(cap, side);
+        btn.addEventListener('click', (event) => {
+          toggleLineCapPanel(side);
+          if (event.detail === 0) panelOf('lineCap')?.el.querySelector('button')?.focus();
+        });
+        return btn;
+      };
+      const swap = document.createElement('button');
+      swap.type = 'button';
+      swap.className = 'qm-btn qm-line-swap';
+      swap.title = 'Поменять местами';
+      swap.setAttribute('aria-label', 'Поменять местами');
+      swap.innerHTML = LINE_SWAP_ICON;
+      swap.addEventListener('click', () => {
+        swapLineCaps();
+        refresh();
+      });
+      qm.append(capButton('start'), swap, capButton('end'));
+      const lineCapPanel = panelOf('lineCap');
+      if (lineCapPanel) syncLineCapPanel(lineCapPanel);
+    }
+    // число сторон основания призмы/пирамиды — только если каждый выделенный элемент поддерживает настройку основания
+    if (caps.solidSides) {
+      const sides = new Set<number>();
+      for (const e of selEls) if (e.type === 'solid') sides.add(solidSides(e));
       const cur = sides.size === 1 ? [...sides][0] : null;
       const box = document.createElement('div');
       box.className = 'qm-sides';
@@ -3087,6 +3634,12 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
       qm.appendChild(del);
     }
     positionQuickMenu();
+    closeOrphanQuickPanels();
+    const fp = panelOf('filter');
+    if (fp) {
+      syncFilterPanel(fp);
+      positionCtxPanel(fp);
+    }
   }
 
   /** Где на экране то, над чем стоит меню: выделенное или (у нового текста) редактор. */
@@ -3129,12 +3682,16 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (x0 === Infinity) return null;
     // ручка поворота у левого верхнего угла чуть выступает над bbox — оставляем ей немного места
     const hasRotateHandle =
-      state.selection.size === 1 &&
-      state.board.elements.some(
-        (e) =>
-          state.selection.has(e.id) &&
-          ((e.type === 'shape' && e.shape !== 'line' && e.shape !== 'arrow') || e.type === 'image'),
-      );
+      state.selection.size >= 2 ||
+      (state.selection.size === 1 &&
+        state.board.elements.some(
+          (e) =>
+            state.selection.has(e.id) &&
+            ((e.type === 'shape' && e.shape !== 'line' && !e.planeId) ||
+              (e.type === 'image' && !e.page) ||
+              e.type === 'math' ||
+              e.type === 'reactionStamp'),
+        ));
     return {
       sx: (x0 - cam.x) * cam.zoom,
       sy: (y0 - cam.y) * cam.zoom,
@@ -3252,8 +3809,11 @@ export function createSelectionMenus(hooks: SelectionMenuHooks) {
     if (!panel || fontEdit) return;
     event.stopPropagation();
     const anchor =
-      (panel.kind === 'format' || panel.kind === 'list') && panel.el.contains(document.activeElement)
-        ? ctxAnchor(panel)
+      (panel.kind === 'format' || panel.kind === 'list' || panel.kind === 'lineCap' || panel.kind === 'filter') &&
+      panel.el.contains(document.activeElement)
+        ? panel.kind === 'lineCap'
+          ? lineCapTrigger(lineCapSide)
+          : ctxAnchor(panel)
         : null;
     closePanel(panel);
     anchor?.focus();

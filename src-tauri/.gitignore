@@ -1,0 +1,3 @@
+# сборка Rust и Tauri (Cargo.lock пока не в репозитории, см. README)
+target/
+gen/

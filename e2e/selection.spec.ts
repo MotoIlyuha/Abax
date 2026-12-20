@@ -605,7 +605,16 @@ test.describe('размер выделения', () => {
       await board.groupTool('shapes', shape);
       await board.drag([{ x: 400, y: 300 }, { x: 520, y: 380 }]);
       const created = (await board.elements())[0];
-      expect(created).toMatchObject({ type: 'shape', shape, x: 400, y: 300, w: 120, h: 80 });
+      expect(created).toMatchObject({
+        type: 'shape',
+        shape: 'line',
+        x: 400,
+        y: 300,
+        w: 120,
+        h: 80,
+        ...(shape === 'arrow' ? { endCap: 'arrow' } : {}),
+      });
+      if (shape === 'line') expect(created.endCap).toBeUndefined();
       expect((await board.state()).selection).toEqual([created.id]);
 
       // тянем начальную ручку за конечную точку: конец остаётся в (520, 380), вектор инвертируется
@@ -647,4 +656,336 @@ test.describe('размер выделения', () => {
       expect(el.y + el.h).toBeCloseTo(380, 1);
     });
   }
+});
+
+test.describe('множественное выделение: фильтр типов, общие инструменты и поворот группы', () => {
+  test('фильтр типов: счётчик, обычный клик и мультивыбор через Ctrl и Shift без перекрытия ПИ и topbar', async ({ board, page }) => {
+    const r = await board.rect(360, 260, 440, 320);
+    await board.groupTool('shapes', 'arrow');
+    await board.drag([{ x: 480, y: 260 }, { x: 560, y: 320 }]);
+    const arrow = (await board.elements()).find(e => e.type === 'shape' && e.shape === 'line')!;
+
+    await board.tool('t');
+    await board.click({ x: 360, y: 380 });
+    await page.keyboard.type('Текст');
+    await page.keyboard.press('Enter');
+    const txt = (await board.elements()).find(e => e.type === 'text')!;
+
+    await board.tool('n');
+    await board.click({ x: 520, y: 400 });
+    await page.keyboard.type('Стикер');
+    await page.keyboard.press('Enter');
+    const sticky = (await board.elements()).find(e => e.type === 'stikyNote')!;
+
+    // Для одного объекта фильтра нет
+    await board.tool('v');
+    await board.click({ x: 400, y: 290 });
+    await expect(board.quickMenu.locator('.qm-filter')).toHaveCount(0);
+
+    // Выделяем все 4 объекта: кнопка фильтра в начале меню со склонением
+    await page.keyboard.press('Control+a');
+    const filterBtn = board.quickMenu.locator('.qm-filter');
+    await expect(filterBtn).toBeVisible();
+    await expect(filterBtn).toContainText('Фильтр');
+    await expect(filterBtn).toContainText('4 объекта');
+
+    await filterBtn.click();
+    const panel = page.locator('#selection-filter-panel');
+    await expect(panel).toBeVisible();
+
+    // Прямоугольник и стрелка объединены в одну группу «Фигура» (2)
+    const items = panel.locator('.qm-filter-item');
+    await expect(items).toHaveCount(3);
+    await expect(panel.locator('[data-filter-type="shape"]')).toContainText('Фигура');
+    await expect(panel.locator('[data-filter-type="shape"] .qm-filter-qty')).toHaveText('2');
+    await expect(panel.locator('[data-filter-type="text"]')).toContainText('Текст');
+    await expect(panel.locator('[data-filter-type="text"] .qm-filter-qty')).toHaveText('1');
+    await expect(panel.locator('[data-filter-type="stikyNote"]')).toContainText('Липкий стикер');
+    await expect(panel.locator('[data-filter-type="stikyNote"] .qm-filter-qty')).toHaveText('1');
+
+    // Не перекрывает topbar и панель инструментов
+    const [panelBox, topbarBox, toolbarBox] = await Promise.all([
+      panel.boundingBox(),
+      page.locator('#topbar').boundingBox(),
+      page.locator('#toolbar').boundingBox(),
+    ]);
+    expect(panelBox).toBeTruthy();
+    if (topbarBox) expect(panelBox!.y).toBeGreaterThanOrEqual(topbarBox.y + topbarBox.height - 1);
+    if (toolbarBox) {
+      const overlapsToolbar =
+        panelBox!.x < toolbarBox.x + toolbarBox.width &&
+        panelBox!.x + panelBox!.width > toolbarBox.x &&
+        panelBox!.y < toolbarBox.y + toolbarBox.height &&
+        panelBox!.y + panelBox!.height > toolbarBox.y;
+      expect(overlapsToolbar).toBe(false);
+    }
+
+    // Ctrl+клик снимает «Липкий стикер», меню остаётся открытым
+    await panel.locator('[data-filter-type="stikyNote"]').click({ modifiers: ['Control'] });
+    await expect(panel).toBeVisible();
+    await expect(panel.locator('[data-filter-type="stikyNote"]')).toHaveAttribute('aria-checked', 'false');
+    expect((await board.state()).selection.sort()).toEqual([r.id, arrow.id, txt.id].sort());
+    await expect(filterBtn).toContainText('3 объекта');
+
+    // Shift+клик снимает «Текст» — остаются только фигуры
+    await panel.locator('[data-filter-type="text"]').click({ modifiers: ['Shift'] });
+    await expect(panel).toBeVisible();
+    expect((await board.state()).selection.sort()).toEqual([r.id, arrow.id].sort());
+
+    // Последний оставшийся тип снять нельзя
+    await panel.locator('[data-filter-type="shape"]').click({ modifiers: ['Control'] });
+    expect((await board.state()).selection.sort()).toEqual([r.id, arrow.id].sort());
+    await expect(panel.locator('[data-filter-type="shape"]')).toHaveAttribute('aria-checked', 'true');
+
+    // Shift+клик возвращает «Липкий стикер» в мультивыбор
+    await panel.locator('[data-filter-type="stikyNote"]').click({ modifiers: ['Shift'] });
+    expect((await board.state()).selection.sort()).toEqual([r.id, arrow.id, sticky.id].sort());
+
+    // Обычный клик оставляет только выбранный тип и закрывает список
+    await panel.locator('[data-filter-type="shape"]').click();
+    await expect(panel).toHaveCount(0);
+    expect((await board.state()).selection.sort()).toEqual([r.id, arrow.id].sort());
+    await expect(filterBtn).toContainText('2 объекта');
+
+    // Внешнее изменение выделения корректно сбрасывает фильтр
+    await board.click({ x: 850, y: 650 });
+    expect((await board.state()).selection).toEqual([]);
+    await expect(board.quickMenu).toBeHidden();
+  });
+
+  test('контекстное меню и ЦТ показывают только общие инструменты (.every)', async ({ board, page }) => {
+    await board.rect(360, 260, 460, 340);
+    await board.tool('t');
+    await board.click({ x: 520, y: 280 });
+    await page.keyboard.type('Привет');
+    await page.keyboard.press('Enter');
+
+    // Прямоугольник + текст: ЦТ без толщины, без скругления и без вкладок Рамка/Заливка; текстовых кнопок форматирования нет
+    await page.keyboard.press('Control+a');
+    const styleBtn = board.quickMenu.locator('.qm-style');
+    await expect(styleBtn).toBeVisible();
+    await expect(styleBtn).toHaveAttribute('aria-label', 'Цвет');
+    await expect(board.quickMenu.locator('.qm-format-toggle')).toHaveCount(0);
+    await expect(board.quickMenu.locator('.qm-font')).toHaveCount(0);
+    await expect(board.quickMenu.locator('.qm-align')).toHaveCount(0);
+
+    await styleBtn.click();
+    const stylePanel = page.locator('.ctx-panel[data-kind="style"]');
+    await expect(stylePanel).toBeVisible();
+    await expect(stylePanel.locator('.ctx-width')).toHaveCount(0);
+    await expect(stylePanel.locator('.ctx-radius')).toHaveCount(0);
+    await expect(stylePanel.locator('.ctx-color-tabs')).toHaveCount(0);
+    await expect(stylePanel.locator('.ctx-opacity')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    // Добавляем таблицу к выделению: снимаем фокус таблицы кликом мимо, затем выделяем все 3 объекта — ЦТ исчезает полностью
+    await board.tool('j');
+    await board.click({ x: 660, y: 260 });
+    await board.tool('v');
+    await board.click({ x: 100, y: 650 });
+    await page.keyboard.press('Control+a');
+    expect((await board.state()).selection).toHaveLength(3);
+    await expect(board.quickMenu.locator('.qm-style')).toHaveCount(0);
+    await expect(byTip(board.quickMenu, 'Удалить (Del)')).toBeVisible();
+    await expect(byTip(board.quickMenu, 'Сгруппировать (Ctrl+G)')).toBeVisible();
+  });
+
+  test('счётчик сторон основания qm-sides показывается только если все выделенные объекты — тела с настраиваемым основанием', async ({ board, page }) => {
+    await board.groupTool('solids', 'prism');
+    await board.drag([{ x: 350, y: 280 }, { x: 430, y: 360 }]);
+    await board.groupTool('solids', 'pyramid');
+    await board.drag([{ x: 480, y: 280 }, { x: 560, y: 360 }]);
+
+    // Призма + пирамида: qm-sides есть
+    await board.tool('v');
+    await page.keyboard.press('Control+a');
+    await expect(board.quickMenu.locator('.qm-sides')).toBeVisible();
+
+    // Добавляем куб: qm-sides исчезает
+    await board.groupTool('solids', 'cube');
+    await board.drag([{ x: 610, y: 280 }, { x: 690, y: 360 }]);
+    await board.tool('v');
+    await page.keyboard.press('Control+a');
+    await expect(board.quickMenu.locator('.qm-sides')).toHaveCount(0);
+  });
+
+  test('поворот группы поворачивает фигуры и стрелки вокруг общего центра одним шагом Undo/Redo и сохраняется', async ({ board, page }) => {
+    // Прямоугольник (400..460, 300..360) и стрелка (540, 300) -> (600, 360)
+    await board.rect(400, 300, 460, 360);
+    await board.groupTool('shapes', 'arrow');
+    await board.drag([{ x: 540, y: 300 }, { x: 600, y: 360 }]);
+    await board.tool('v');
+    await page.keyboard.press('Control+a');
+
+    const before = await board.elements();
+    const beforeRect = before.find(e => e.shape === 'rect')!;
+    const beforeArrow = before.find(e => e.shape === 'line')!;
+
+    // Ручка поворота общей рамки: (x0 - 4 - 13, y0 - 4 - 13); центр группы ≈ (500, 330)
+    const cx = 500;
+    const cy = 330;
+    const hx = 400 - 17;
+    const hy = 300 - 17;
+    // Поворачиваем вектор (hx - cx, hy - cy) на +90° по часовой: (dx, dy) => (-dy, dx)
+    const dx = hx - cx;
+    const dy = hy - cy;
+    const endX = cx - dy;
+    const endY = cy + dx;
+
+    await board.drag([{ x: hx, y: hy }, { x: cx, y: cy - 120 }, { x: endX, y: endY }], { steps: 10 });
+
+    const after = await board.elements();
+    const afterRect = after.find(e => e.id === beforeRect.id)!;
+    const afterArrow = after.find(e => e.id === beforeArrow.id)!;
+
+    // Прямоугольник повернулся на 90° (сработал магнит к 45°/90°)
+    expect(afterRect.rot).toBeCloseTo(Math.PI / 2, 2);
+    // Стрелка повернулась по концам без поля rot: вектор (60, 60) повернулся на +90° в (-60, 60)
+    expect(afterArrow.rot).toBeUndefined();
+    expect(afterArrow.w).toBeCloseTo(-beforeArrow.h, 1);
+    expect(afterArrow.h).toBeCloseTo(beforeArrow.w, 1);
+    // Жёсткий поворот вокруг общего центра: относительный вектор от центра прямоугольника до начала стрелки повернулся на +90°
+    const relX0 = beforeArrow.x - (beforeRect.x + beforeRect.w / 2);
+    const relY0 = beforeArrow.y - (beforeRect.y + beforeRect.h / 2);
+    const relX1 = afterArrow.x - (afterRect.x + afterRect.w / 2);
+    const relY1 = afterArrow.y - (afterRect.y + afterRect.h / 2);
+    expect(relX1).toBeCloseTo(-relY0, 1);
+    expect(relY1).toBeCloseTo(relX0, 1);
+
+    // Сохранение и перезагрузка
+    await expect.poll(async () => (await board.state()).dirty).toBe(false);
+    await page.reload();
+    await board.ready();
+    const reloaded = await board.elements();
+    expect(reloaded.find(e => e.id === beforeRect.id)!.rot).toBeCloseTo(Math.PI / 2, 1);
+    expect(reloaded.find(e => e.id === beforeArrow.id)!.x).toBeCloseTo(afterArrow.x, 1);
+
+    // После перезагрузки повторим поворот с Shift (15°) и проверим один шаг Undo/Redo
+    await board.tool('v');
+    await page.keyboard.press('Control+a');
+    const preShift = await board.elements();
+    const preShiftRect = preShift.find(e => e.id === beforeRect.id)!;
+    const box2 = await page.evaluate(() => {
+      const els = (window as any).__doska.state.board.elements;
+      // берём фактический AABB через уже известные габариты повернутых объектов
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const e of els) {
+        if (e.shape === 'line') {
+          x0 = Math.min(x0, e.x, e.x + e.w); x1 = Math.max(x1, e.x, e.x + e.w);
+          y0 = Math.min(y0, e.y, e.y + e.h); y1 = Math.max(y1, e.y, e.y + e.h);
+        } else {
+          x0 = Math.min(x0, e.x); x1 = Math.max(x1, e.x + e.w);
+          y0 = Math.min(y0, e.y); y1 = Math.max(y1, e.y + e.h);
+        }
+      }
+      return { x0, y0, x1, y1 };
+    });
+    const cx2 = (box2.x0 + box2.x1) / 2;
+    const cy2 = (box2.y0 + box2.y1) / 2;
+    const hx2 = box2.x0 - 17;
+    const hy2 = box2.y0 - 17;
+    const ang15 = Math.PI / 12;
+    const dx2 = hx2 - cx2;
+    const dy2 = hy2 - cy2;
+    await board.drag(
+      [{ x: hx2, y: hy2 }, { x: cx2 + dx2 * Math.cos(ang15) - dy2 * Math.sin(ang15), y: cy2 + dx2 * Math.sin(ang15) + dy2 * Math.cos(ang15) }],
+      { modifiers: ['Shift'], steps: 8 },
+    );
+    const shiftedRect = (await board.elements()).find(e => e.id === beforeRect.id)!;
+    expect(shiftedRect.rot).toBeCloseTo(preShiftRect.rot + ang15, 1);
+
+    // Один шаг Undo возвращает исходное положение до Shift-поворота
+    await page.keyboard.press('Control+z');
+    expect((await board.elements()).find(e => e.id === beforeRect.id)!.rot).toBeCloseTo(preShiftRect.rot, 2);
+    await page.keyboard.press('Control+y');
+    expect((await board.elements()).find(e => e.id === beforeRect.id)!.rot).toBeCloseTo(shiftedRect.rot, 2);
+  });
+
+  test('ортогональная линия сохраняет форму при повороте группы и остаётся редактируемой после загрузки', async ({ board, page }) => {
+    await board.rect(400, 300, 460, 360);
+    await board.tool('l');
+    await board.drag([{ x: 540, y: 300 }, { x: 600, y: 360 }]);
+    await byTip(board.quickMenu, 'Цвет и толщина').click();
+    await page.locator('.ctx-panel[data-kind="style"]').getByRole('radio', { name: 'Ступенчатая (ортогональная)' }).click();
+    await board.tool('v');
+    await board.click({ x: 800, y: 650 });
+    await page.keyboard.press('Control+a');
+    const before = (await board.elements()).find(e => e.shape === 'line')!;
+    const angle = Math.PI / 4;
+    const rotate = (x: number, y: number) => ({
+      x: 500 + (x - 500) * Math.cos(angle) - (y - 330) * Math.sin(angle),
+      y: 330 + (x - 500) * Math.sin(angle) + (y - 330) * Math.cos(angle),
+    });
+    await board.drag([{ x: 383, y: 283 }, rotate(383, 283)], { steps: 10 });
+    const after = (await board.elements()).find(e => e.id === before.id)!;
+    expect(after.orthoAngle).toBeCloseTo(angle, 2);
+    expect(after.pts).toHaveLength(2);
+    for (const [i, p] of [rotate(570, 300), rotate(570, 360)].entries()) {
+      expect(after.x + after.pts[i].x).toBeCloseTo(p.x, 0);
+      expect(after.y + after.pts[i].y).toBeCloseTo(p.y, 0);
+    }
+    await page.keyboard.press('Control+z');
+    expect((await board.elements()).find(e => e.id === before.id)!.pts).toBeUndefined();
+    await page.keyboard.press('Control+y');
+    await expect.poll(async () => (await board.state()).dirty).toBe(false);
+    await page.reload();
+    await board.ready();
+    const loaded = (await board.elements()).find(e => e.id === before.id)!;
+    expect(loaded.orthoAngle).toBeCloseTo(angle, 2);
+    expect(loaded.pts).toEqual(after.pts);
+    await board.tool('v');
+    const mid = rotate(555, 300);
+    await board.click(mid);
+    await board.drag([mid, { x: mid.x - 20 * Math.sin(angle), y: mid.y + 20 * Math.cos(angle) }]);
+    expect((await board.elements()).find(e => e.id === before.id)!.pts).not.toEqual(after.pts);
+  });
+
+  test('неповорачиваемые элементы остаются на месте, а группа без поворачиваемых не создаёт шаг Undo', async ({ board, page }) => {
+    const r = await board.rect(360, 260, 440, 320);
+    await board.tool('t');
+    await board.click({ x: 500, y: 280 });
+    await page.keyboard.type('Неподвижный');
+    await page.keyboard.press('Enter');
+    const txt = (await board.elements()).find(e => e.type === 'text')!;
+
+    await board.tool('v');
+    await page.keyboard.press('Control+a');
+
+    // Общий bbox содержит rect (360..440, 260..320) и text (с 500, 280)
+    const hx = 360 - 17;
+    const hy = 260 - 17;
+    await board.drag([{ x: hx, y: hy }, { x: 500, y: 150 }, { x: 640, y: 240 }], { steps: 10 });
+
+    const afterMix = await board.elements();
+    const afterRect = afterMix.find(e => e.id === r.id)!;
+    const afterTxt = afterMix.find(e => e.id === txt.id)!;
+    expect(afterRect.rot).toBeTruthy();
+    expect(afterTxt).toMatchObject({ x: txt.x, y: txt.y, text: txt.text });
+
+    // Удаляем прямоугольник и добавляем липкий стикер: остаются только неповорачиваемые элементы (текст + стикер)
+    await board.click({ x: 900, y: 650 });
+    await page.keyboard.press('Control+z'); // откатываем поворот
+    await board.click({ x: 400, y: 290 });
+    await page.keyboard.press('Delete');
+
+    await board.tool('n');
+    await board.click({ x: 650, y: 360 });
+    await page.keyboard.type('Стикер');
+    await page.keyboard.press('Enter');
+    const beforeNonRot = await board.elements();
+    expect(beforeNonRot).toHaveLength(2);
+
+    await board.tool('v');
+    await page.keyboard.press('Control+a');
+    // Тянем ручку поворота общей рамки
+    const minX = Math.min(...beforeNonRot.map(e => e.x));
+    const minY = Math.min(...beforeNonRot.map(e => e.y));
+    await board.drag([{ x: minX - 17, y: minY - 17 }, { x: minX + 200, y: minY - 120 }], { steps: 8 });
+
+    // Элементы не изменились
+    expect(await board.elements()).toEqual(beforeNonRot);
+    // И лишний шаг Undo не создался: Ctrl+Z сразу отменяет добавление стикера
+    await page.keyboard.press('Control+z');
+    expect(await board.count()).toBe(1);
+  });
 });

@@ -2,8 +2,10 @@ import { fontFamily, listMarker } from './text-layout-style';
 import { fitPlaneFrame, mathToBoard, resizeCoordinatePlane } from './coordinate-plane';
 import { fitTrigCircleFrame, resizeTrigonometricCircle } from './trigonometric-circle';
 import { fromPlane, isPlaneContent, planeById } from './coordinate-plane-content';
+import { isElementLocked } from './element-lock';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
+import { applyLineHandle, lineAABB, lineHandles, lineHitTest, lineNodes, lineWithNodes, orthoPoints } from './line';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
 import { widthAt } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
@@ -266,9 +268,10 @@ export function elementAABB(el: Element): AABB {
     }
     case 'shape': {
       const s = el as ShapeEl;
+      if (s.shape === 'line') return lineAABB(s);
       const x0 = Math.min(s.x, s.x + s.w), y0 = Math.min(s.y, s.y + s.h);
       const x1 = Math.max(s.x, s.x + s.w), y1 = Math.max(s.y, s.y + s.h);
-      if (s.shape !== 'line' && s.shape !== 'arrow' && s.rot) {
+      if (s.rot) {
         // bbox повёрнутого прямоугольника: поворачиваем углы вокруг центра
         const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
         const cos = Math.cos(s.rot), sin = Math.sin(s.rot);
@@ -403,8 +406,7 @@ export function hitTest(el: Element, x: number, y: number, tol: number): boolean
     }
     case 'shape': {
       const s = el as ShapeEl;
-      if (s.shape === 'line' || s.shape === 'arrow')
-        return distToSeg(x, y, s.x, s.y, s.x + s.w, s.y + s.h) <= tol + s.width;
+      if (s.shape === 'line') return lineHitTest(s, x, y, tol);
       const lx0 = Math.min(s.x, s.x + s.w), ly0 = Math.min(s.y, s.y + s.h);
       const lx1 = Math.max(s.x, s.x + s.w), ly1 = Math.max(s.y, s.y + s.h);
       let px = x, py = y;
@@ -533,12 +535,7 @@ export function elementHandles(el: Element, zoom: number): HandlePos[] {
   switch (el.type) {
     case 'shape': {
       const s = el as ShapeEl;
-      if (s.shape === 'line' || s.shape === 'arrow') {
-        return [
-          { h: { kind: 'end', i: 0 }, x: s.x, y: s.y },
-          { h: { kind: 'end', i: 1 }, x: s.x + s.w, y: s.y + s.h },
-        ];
-      }
+      if (s.shape === 'line') return lineHandles(s, zoom);
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
       const rot = s.rot ?? 0;
       const cos = Math.cos(rot), sin = Math.sin(rot);
@@ -676,9 +673,8 @@ function applyResizeMods(
 export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, rotateAngle?: number): Element {
   if (el.type === 'shape') {
     const s = el as ShapeEl;
-    if (h.kind === 'end') {
-      if (h.i === 0) return { ...s, x: pt.x, y: pt.y, w: s.x + s.w - pt.x, h: s.y + s.h - pt.y };
-      return { ...s, w: pt.x - s.x, h: pt.y - s.y };
+    if (s.shape === 'line' && (h.kind === 'end' || h.kind === 'node' || h.kind === 'segment')) {
+      return applyLineHandle(s, h, pt);
     }
     if (h.kind === 'rotate') {
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
@@ -797,17 +793,83 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
 /** Отступ рамки выделения от габаритов, px экрана (как у одиночного элемента). */
 export const SELECTION_PAD_PX = 4;
 
-/** Ручки общего прямоугольника выделения: углы и середины сторон, без поворота. */
-export function boxHandles(box: AABB, zoom: number, padPx = SELECTION_PAD_PX): HandlePos[] {
+/** Ручки общего прямоугольника выделения: углы и середины сторон, при withRotate — и ручка поворота. */
+export function boxHandles(box: AABB, zoom: number, padPx = SELECTION_PAD_PX, withRotate = false): HandlePos[] {
   const pad = padPx / zoom;
   const x0 = box.x0 - pad, y0 = box.y0 - pad, x1 = box.x1 + pad, y1 = box.y1 + pad;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const dirs: [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
-  return dirs.map(([dx, dy]) => ({
+  const out: HandlePos[] = dirs.map(([dx, dy]) => ({
     h: { kind: 'resize' as const, dx: dx as -1 | 0 | 1, dy: dy as -1 | 0 | 1 },
     x: dx < 0 ? x0 : dx > 0 ? x1 : cx,
     y: dy < 0 ? y0 : dy > 0 ? y1 : cy,
   }));
+  if (withRotate) {
+    out.push({
+      h: { kind: 'rotate' },
+      x: x0 - ROT_HANDLE_OFF_PX / zoom,
+      y: y0 - ROT_HANDLE_OFF_PX / zoom,
+    });
+  }
+  return out;
+}
+
+/** Можно ли повернуть элемент в составе множественного выделения. */
+export function canRotateInGroup(el: Element): boolean {
+  if (isElementLocked(el)) return false;
+  switch (el.type) {
+    case 'shape':
+      return !el.planeId;
+    case 'image':
+      return !el.page;
+    case 'math':
+    case 'reactionStamp':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function normalizeRotation(ang: number): number | undefined {
+  let a = ang;
+  while (a > Math.PI) a -= 2 * Math.PI;
+  while (a <= -Math.PI) a += 2 * Math.PI;
+  return Math.abs(a) < 0.002 ? undefined : a;
+}
+
+/**
+ * Поворачивает элемент вокруг точки (cx, cy) на угол delta (в радианах, по часовой на холсте).
+ * Неповорачиваемые элементы возвращаются без изменений по исходной ссылке.
+ */
+export function rotateElementAround(el: Element, cx: number, cy: number, delta: number): Element {
+  if (!canRotateInGroup(el)) return el;
+  if (Math.abs(delta) < 1e-9) return el;
+  const cos = Math.cos(delta);
+  const sin = Math.sin(delta);
+  const rotPt = (px: number, py: number) => ({
+    x: cx + (px - cx) * cos - (py - cy) * sin,
+    y: cy + (px - cx) * sin + (py - cy) * cos,
+  });
+  if (el.type === 'shape' && el.shape === 'line') {
+    const ortho = el.lineCurve === 'ortho';
+    const nodes = (ortho ? orthoPoints(el) : lineNodes(el)).map(p => rotPt(p.x, p.y));
+    const next = lineWithNodes(el, nodes);
+    if (ortho) {
+      const angle = Math.atan2(Math.sin((el.orthoAngle ?? 0) + delta), Math.cos((el.orthoAngle ?? 0) + delta));
+      if (Math.abs(angle) < 1e-10) delete next.orthoAngle;
+      else next.orthoAngle = angle;
+    }
+    return next;
+  }
+  if (el.type === 'shape' || el.type === 'image' || el.type === 'math' || el.type === 'reactionStamp') {
+    const c = rotPt(el.x + el.w / 2, el.y + el.h / 2);
+    const rot = normalizeRotation((el.rot ?? 0) + delta);
+    const next = { ...el, x: c.x - el.w / 2, y: c.y - el.h / 2 };
+    if (rot === undefined) delete next.rot;
+    else next.rot = rot;
+    return next;
+  }
+  return el;
 }
 
 /** Новый прямоугольник выделения после перетаскивания ручки: края и модификаторы как у элемента. */
@@ -849,6 +911,7 @@ export function scaleElement(el: Element, from: AABB, to: AABB): Element {
       const nw = el.w * sx, nh = el.h * sy;
       const ncx = mx(el.x + el.w / 2), ncy = my(el.y + el.h / 2);
       const next: ShapeEl = { ...el, x: ncx - nw / 2, y: ncy - nh / 2, w: nw, h: nh };
+      if (el.pts) next.pts = el.pts.map(p => ({ x: p.x * sx, y: p.y * sy }));
       if (el.textSize) next.textSize = Math.max(1, el.textSize * sy);
       if (el.radius) next.radius = el.radius * Math.min(sx, sy);
       return next;
