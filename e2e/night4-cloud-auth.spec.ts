@@ -283,7 +283,7 @@ test.describe('вход через облако (dev-провайдеры)', () 
     await expect(page.locator('.ps-method[data-provider="email"] .ps-link')).toHaveText('Привязать');
     await page.locator('.ps-logout').click();
     await expect(page.locator('.ps-providers [data-provider]')).toHaveCount(3);
-    expect(await me(page)).toMatchObject({ isAnonymous: true });
+    await expect.poll(async () => await me(page)).toMatchObject({ isAnonymous: true });
     // профиль устройства после выхода остаётся
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('doska.profile')!).name)).toBe('Тестовый Google');
     await page.context().close();

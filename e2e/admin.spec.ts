@@ -2,7 +2,7 @@ import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { expect, test as base, type Page } from '@playwright/test';
 import { build, preview } from 'vite';
-import { signSession } from '../server/auth';
+import { SESSION_TTL_MS, sessionId, signSession } from '../server/auth';
 import { memoryMailer } from '../server/mailer';
 import { createUser } from '../server/users';
 import { closeApps, makeApp, proj, putProject } from '../tests/server/helpers';
@@ -30,6 +30,7 @@ const test = base.extend<{ admin: { origin: string; mailer: ReturnType<typeof me
       const user = createUser(app.db, app.clock.t, { display_name: 'Анна Волкова', tg_id: '98' });
       app.db.prepare("UPDATE users SET plan = 'tutor', plan_expires_at = ?, email = 'anna@abax.test' WHERE id = ?").run(app.clock.t - 1, user.id);
       const token = signSession(app.app.opts.jwtSecret, user.id, app.clock.t);
+      app.db.prepare('INSERT INTO device_sessions VALUES(?,?,?,?,?,?,?,0)').run(sessionId(token), user.id, 'Test', 'Telegram', app.clock.t, app.clock.t, app.clock.t + SESSION_TTL_MS);
       expect((await putProject(app, token, proj('admin-e2e-board'))).status).toBe(200);
       app.db.prepare("INSERT INTO public_aliases (alias, project_id, owner_id, state, created_at, updated_at) VALUES ('old-abax', 'admin-e2e-board', ?, 'active', 1, 1)").run(user.id);
       const insert = app.db.prepare("INSERT INTO payments (id, user_id, plan, days, amount, status, provider, created_at, resolved_at) VALUES (?, ?, 'pro', 30, 399, ?, 'yookassa', ?, ?)");

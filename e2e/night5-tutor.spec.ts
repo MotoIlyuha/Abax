@@ -142,4 +142,5 @@ test('домен кабинета и основная доска использ�
   await expect.poll(() => page.evaluate(() => localStorage.getItem('doska.session'))).toBeTruthy();
   const boardToken = await page.evaluate(() => localStorage.getItem('doska.session')!);
   expect((await call(a, 'GET', '/api/me', undefined, { token: boardToken })).body.user.id).toBe(tutorId);
+  await context.unrouteAll({ behavior: 'ignoreErrors' });
 });
