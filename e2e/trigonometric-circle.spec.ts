@@ -137,7 +137,9 @@ test('создание, перетаскивание точки P через +X,
   expect(modelRequests).toEqual([]);
 });
 
-test('блокировка, дочерние штрихи/маркер, палитра, дублирование, экспорт/импорт и скрытие инструмента', async ({ page }) => {
+test('блокировка, дочерние штрихи/маркер, палитра, дублирование, экспорт/импорт и скрытие инструмента', async ({
+  page,
+}) => {
   const { board, modelRequests } = await openBoard(page);
   await trigTool(page).click();
   await board.click({ x: 600, y: 420 });

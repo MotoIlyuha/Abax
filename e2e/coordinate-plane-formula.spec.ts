@@ -63,7 +63,9 @@ test('клавиатурная формула, размещение, истор�
   const source = await enterFormula(board, 'y=ax^2', 325, 360);
   await expectGraphButtonSize(board);
   await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
-  await expect(board.quickMenu.getByRole('button', { name: 'Добавить на существующую координатную плоскость' })).toHaveCount(0);
+  await expect(
+    board.quickMenu.getByRole('button', { name: 'Добавить на существующую координатную плоскость' }),
+  ).toHaveCount(0);
   const graphOptions = board.quickMenu.locator('.qm-math-graph-options');
   await expect(graphOptions).toBeVisible();
   expect((await graphOptions.boundingBox())!.y).toBeLessThan((await board.quickMenu.boundingBox())!.y);
@@ -114,7 +116,9 @@ test('выбор существующей КП, Escape, несколько гр�
   const plane = (await board.elements()).find((element) => element.type === 'coordinatePlane')!;
   await enterFormula(board, 'y=a/x', 280, 490);
   await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
-  await expect(board.quickMenu.getByRole('button', { name: 'Добавить на существующую координатную плоскость' })).toBeVisible();
+  await expect(
+    board.quickMenu.getByRole('button', { name: 'Добавить на существующую координатную плоскость' }),
+  ).toBeVisible();
   await board.quickMenu.getByRole('button', { name: 'Действия с графиком' }).click();
   await pickExisting(board);
   const guide = page.locator('.formula-graph-guide');
