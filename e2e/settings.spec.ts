@@ -658,3 +658,29 @@ test.describe('настройка панели инструментов', () => 
     await expect(row(page, 'select').locator('.tbe-key')).toHaveText('V');
   });
 });
+
+test('профессиональные инструменты из боковой панели можно скрывать и возвращать', async ({ page, board }) => {
+  await page.locator('#btn-more-tools').click();
+  const panel = page.getByRole('complementary', { name: 'Инструменты' });
+  await panel.getByRole('button', { name: 'Убрать все инструменты' }).click();
+  await panel.getByRole('button', { name: 'Добавить все инструменты' }).click();
+  await page.keyboard.press('Escape');
+  await openToolbarSettings(page);
+  const group = editor(page).locator('.tbe-group[data-group="professional-solids"]');
+  const preview = editor(page).locator('[data-preview-group="professional-solids"]');
+  const plane = page.locator('#toolbar [data-tool="coordinatePlane"]');
+  await expect(preview).toHaveCount(1);
+  await group.locator('.tbe-group-head .tbe-hide').click();
+  await expect(preview).toHaveCount(0);
+  await expect(page.locator('#btn-professional-solids')).toHaveCount(0);
+  await row(page, 'coordinatePlane').locator('.tbe-hide').click();
+  await expect(plane).toHaveCount(0);
+  await page.reload();
+  await board.ready();
+  await expect(plane).toHaveCount(0);
+  await openToolbarSettings(page);
+  await group.locator('.tbe-group-head .tbe-show').click();
+  await row(page, 'coordinatePlane').locator('.tbe-show').click();
+  await expect(preview).toHaveCount(1);
+  await expect(plane).toHaveCount(1);
+});

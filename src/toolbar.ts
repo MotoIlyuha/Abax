@@ -116,6 +116,8 @@ export interface ToolbarConfig {
   /** Границы перед ячейками видимой панели. */
   dividers?: ToolbarDivider[];
   presets?: number;
+  /** Наборы, уже учтённые в раскладке. У старых раскладок поле отсутствует. */
+  professionalSets?: string[];
   /** Кнопки панели по порядку: инструменты и группы. */
   items: ToolbarItem[];
   /** Убранное с панели. Скрытые инструменты по-прежнему включаются горячей клавишей. */
@@ -245,6 +247,14 @@ export function sanitizeToolbar(raw: unknown): ToolbarConfig {
   const seen = new Set<ToolId>();
   const groupIds = new Set<string>();
   const cfg: ToolbarConfig = { items: [], hidden: [], keys: {} };
+  if (Array.isArray(r.professionalSets)) {
+    const sets = r.professionalSets;
+    cfg.professionalSets = Object.keys(PROFESSIONAL_TOOLS).filter(id => sets.includes(id));
+    // Не возвращаем отключённые наборы при восстановлении недостающих кнопок.
+    for (const [id, def] of Object.entries(PROFESSIONAL_TOOLS)) {
+      if (!sets.includes(id)) for (const tool of def.tools) seen.add(tool);
+    }
+  }
   const readList = (v: unknown, out: ToolbarItem[]) => {
     if (!Array.isArray(v)) return;
     for (const it of v as Record<string, unknown>[]) {
@@ -509,10 +519,8 @@ let current: ToolbarConfig = defaultToolbar();
 const listeners = new Set<() => void>();
 
 export function toolbarConfig(): ToolbarConfig {
-  return current;
+  return visibleToolbar();
 }
-
-const professionalIds: ReadonlySet<ToolId> = new Set(Object.values(PROFESSIONAL_TOOLS).flatMap(({ tools }): readonly ToolId[] => tools));
 
 /** Видимые профессиональные наборы в сохранённой раскладке до персонализации. */
 export function legacyProfessionalTools(config = current): string[] {
@@ -522,10 +530,28 @@ export function legacyProfessionalTools(config = current): string[] {
     .map(([id]) => id);
 }
 
-/** Персональный островок добавляется к раскладке устройства только для показа на доске. */
+/** При смене наборов сохраняем положение и видимость уже настроенных инструментов. */
 export function visibleToolbar(config = current): ToolbarConfig {
   const prefs = professionalPreferences();
   if (!prefs) return config;
+  const sets = Object.entries(PROFESSIONAL_TOOLS);
+  const enabled = sets.filter(([id]) => prefs.tools.includes(id));
+  const previous = config.professionalSets;
+  const added = enabled.filter(([id]) => !previous?.includes(id));
+  const removed = sets.filter(([id]) => !previous || (previous.includes(id) && !prefs.tools.includes(id)));
+  if (!added.length && !removed.length) return config;
+
+  const discard = new Set<ToolId>();
+  for (const [, def] of removed) for (const tool of def.tools) discard.add(tool);
+  function keep(row: ToolbarItem): ToolbarItem | null {
+    if (row.type === 'tool') return discard.has(row.id) ? null : row;
+    const tools = row.tools.filter(tool => !discard.has(tool));
+    if (tools.length === row.tools.length) return row;
+    if (!tools.length) return null;
+    const separators = row.separators?.map(index => row.tools.slice(0, index).filter(tool => !discard.has(tool)).length);
+    return { ...row, tools, separators: [...new Set(separators)].filter(index => index > 0 && index < tools.length) };
+  }
+  const hidden = config.hidden.map(keep).filter(item => item !== null);
   const items: ToolbarItem[] = [];
   const dividers: ToolbarDivider[] = [];
   let divider: ToolbarDivider['type'] | undefined;
@@ -534,26 +560,25 @@ export function visibleToolbar(config = current): ToolbarConfig {
       if (divider !== 'island') divider = row.type;
       continue;
     }
-    let item: ToolbarItem = row;
-    if (row.type === 'tool') {
-      if (professionalIds.has(row.id)) continue;
-    } else {
-      const tools = row.tools.filter(tool => !professionalIds.has(tool));
-      if (!tools.length) continue;
-      const separators = row.separators?.map(index => row.tools.slice(0, index).filter(tool => !professionalIds.has(tool)).length);
-      item = { ...row, tools, separators: [...new Set(separators)].filter(index => index > 0 && index < tools.length) };
-    }
+    const item = keep(row);
+    if (!item) continue;
     if (divider && items.length) dividers.push({ type: divider, before: items.length });
     items.push(item);
     divider = undefined;
   }
-  const enabled = Object.entries(PROFESSIONAL_TOOLS).filter(([id]) => prefs.tools.includes(id));
-  if (enabled.length && items.length) dividers.push({ type: 'island', before: items.length });
-  for (const [id, def] of enabled) {
-    if (def.tools.length === 1) items.push({ type: 'tool', id: def.tools[0] });
-    else items.push({ type: 'group', id: 'professional-' + id, name: def.label, tools: [...def.tools] });
+  if (added.length && items.length && !previous?.some(id => prefs.tools.includes(id))) {
+    dividers.push({ type: 'island', before: items.length });
   }
-  return { ...config, items, dividers };
+  for (const [id, def] of added) {
+    if (def.tools.length === 1) items.push({ type: 'tool', id: def.tools[0] });
+    else {
+      const layout = { ...config, items, hidden };
+      const preferred = 'professional-' + id;
+      const groupId = allGroups(layout).some(g => g.id === preferred) ? newGroupId(layout) : preferred;
+      items.push({ type: 'group', id: groupId, name: def.label, tools: [...def.tools] });
+    }
+  }
+  return { ...config, items, hidden, dividers, professionalSets: enabled.map(([id]) => id) };
 }
 
 export function restoreToolbar(): void {

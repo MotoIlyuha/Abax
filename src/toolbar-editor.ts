@@ -15,7 +15,7 @@ import { professionalPreferences } from './pro-tools-preferences';
 import {
   type EntryRef, type ToolbarConfig, type ToolbarGroup, type ToolbarList, type ToolbarRow, type ToolbarDivider,
   GROUP_NAME_MAX, groupColumns, groupMaxColumns, groupPresets, groupSupportsPresets, addGroup, combineTools, defaultToolbar, keyLabel, keyProblem, moveEntry, nextGroupName,
-  removeToolbarDivider, renameGroup, toolbarRows, setEntryHidden, setToolKey, setToolbarConfig, toolDef, toolbarConfig, ungroup, visibleToolbar,
+  removeToolbarDivider, renameGroup, toolbarRows, setEntryHidden, setToolKey, setToolbarConfig, toolDef, toolbarConfig, ungroup,
 } from './toolbar';
 
 const HINT = 'Перетащите инструмент на другой - получится группа. Клик по клавише - назначить новую.';
@@ -44,14 +44,15 @@ export function renderToolbarEditor(host: HTMLElement, toolbarDetachSetting: () 
   let settings: { id: string | null; trigger: HTMLButtonElement; panel: HTMLElement } | null = null;
   let scrolls: OverlayScroll[] = [];
 
-  const groupById = (id: string) => [...toolbarConfig().items, ...toolbarConfig().hidden]
-    .find((item): item is ToolbarGroup => item.type === 'group' && item.id === id);
+  const groupById = (id: string) => {
+    const { items, hidden } = toolbarConfig();
+    return [...items, ...hidden].find((item): item is ToolbarGroup => item.type === 'group' && item.id === id);
+  };
   const destroyScrolls = () => {
     for (const scroll of scrolls) scroll.destroy();
     scrolls = [];
   };
-  const preview = createToolbarEditorPreview(root, id => visibleToolbar().items
-    .find((item): item is ToolbarGroup => item.type === 'group' && item.id === id) ?? groupById(id), positionOverlays);
+  const preview = createToolbarEditorPreview(root, groupById, positionOverlays);
   const drag = createToolbarEditorDrag(root, {
     start: () => closeSettingsMenu(false, true),
     drop: dropEntry,
@@ -86,7 +87,7 @@ export function renderToolbarEditor(host: HTMLElement, toolbarDetachSetting: () 
   function setStatus(text: string, error = false): void {
     status = text;
     statusError = error;
-    const s = root.querySelector<HTMLElement>('.tbe-status');
+    const s = root.querySelector<HTMLElement>('.tbe-status[role=status]');
     if (s) {
       s.textContent = text;
       s.classList.toggle('error', error);
@@ -123,10 +124,10 @@ export function renderToolbarEditor(host: HTMLElement, toolbarDetachSetting: () 
     st.setAttribute('role', 'status');
     root.append(top);
     if (professionalPreferences()) {
-      root.append(el('div', 'tbe-status', 'Состав профессионального островка меняется в боковой панели «Инструменты».'));
+      root.append(el('div', 'tbe-status', 'Профессиональные наборы можно добавить или убрать в боковой панели «Инструменты».'));
     }
     root.append(workspace, st);
-    preview.renderToolbar(visibleToolbar(cfg));
+    preview.renderToolbar(cfg);
 
     root.querySelectorAll<HTMLElement>('.tbe-list').forEach((l, i) => { l.scrollTop = scroll[i] ?? 0; });
     if (focusAfter) {
@@ -300,7 +301,7 @@ export function renderToolbarEditor(host: HTMLElement, toolbarDetachSetting: () 
     panel.setAttribute('aria-label', 'Настройки панели инструментов');
     const presets = stepperRow('Пресеты цвета', toolbarConfig().presets ?? 0, 0, 3, count => {
       setToolbarConfig({ ...toolbarConfig(), presets: count });
-      preview.renderToolbar(visibleToolbar());
+      preview.renderToolbar(toolbarConfig());
     });
     panel.append(presets, toolbarDetachSetting(), action('Сбросить', 'tbe-menu-reset', '', resetToolbar));
     trigger.setAttribute('aria-expanded', 'true');
@@ -514,7 +515,7 @@ export function renderToolbarEditor(host: HTMLElement, toolbarDetachSetting: () 
     const current = toolbarConfig();
     const source = create ? withDivider(current, create) : current;
     const next = moveEntry(source, ref, drop);
-    if (next !== toolbarConfig()) commit(next);
+    if (next !== current) commit(next);
   }
 
   draw();
