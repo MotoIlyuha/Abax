@@ -22,6 +22,7 @@ import { attractAttention } from './attention';
 import { createIconButton, type IconButton } from './icon-button';
 import { closeIconPicker, iconPickerOpen } from './icon-picker';
 import { claimMenu, closeMenu, openMenu, releaseMenu } from './menu-motion';
+import { BAR_LAYOUT_EVENT, collectBarObstacles, placeRectAvoidingObstacles, viewportRect } from './floating-bounds';
 import { clientId } from './identity';
 import { COMMENT_ICON } from './icons';
 
@@ -544,14 +545,24 @@ function placeMenu(): void {
   const a = menuAnchor.getBoundingClientRect();
   const w = menu.offsetWidth, h = menu.offsetHeight;
   const m = 8;
-  let left = a.left + a.width / 2 - w / 2;
-  let top = a.bottom + 6;
-  if (top + h > window.innerHeight - m && a.top - 6 - h >= m) top = a.top - 6 - h;
-  left = Math.max(m, Math.min(left, window.innerWidth - w - m));
-  top = Math.max(m, Math.min(top, window.innerHeight - h - m));
-  menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  const vp = viewportRect();
+  const cx = a.left + a.width / 2 - w / 2;
+  const placed = placeRectAvoidingObstacles({
+    bounds: { left: m, top: m, right: vp.width - m, bottom: vp.height - m },
+    obstacles: collectBarObstacles(vp, m, undefined, menu),
+    width: w,
+    height: h,
+    minHeight: 40,
+    candidates: [
+      { x: cx, y: a.bottom + 6 },
+      { x: cx, y: a.top - 6 - h },
+    ],
+  });
+  menu.style.maxHeight = `${Math.max(40, placed.maxHeight)}px`;
+  menu.style.left = `${placed.left}px`;
+  menu.style.top = `${placed.top}px`;
 }
+document.addEventListener(BAR_LAYOUT_EVENT, placeMenu);
 
 function refreshReactionsMenu(): void {
   if (!menu || !menuFor) return;
