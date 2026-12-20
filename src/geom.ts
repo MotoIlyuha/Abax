@@ -2,9 +2,10 @@ import { fontFamily, listMarker } from './text-layout-style';
 import { fitPlaneFrame, mathToBoard, resizeCoordinatePlane } from './coordinate-plane';
 import { fitTrigCircleFrame, resizeTrigonometricCircle } from './trigonometric-circle';
 import { fromPlane, isPlaneContent, planeById } from './coordinate-plane-content';
+import { isElementLocked } from './element-lock';
 import type { TextLayoutStyle } from './types';
 import type { Camera, Element, Guide, Handle, HandlePos, ImageEl, PolyEl, Pt, ShapeEl, StrokeEl, TextAlign, TextEl, TextVAlign } from './types';
-import { applyLineHandle, lineAABB, lineHandles, lineHitTest } from './line';
+import { applyLineHandle, lineAABB, lineHandles, lineHitTest, lineNodes, lineWithNodes } from './line';
 import { applySolidParam, solidGeometry, solidHandles } from './solid';
 import { widthAt } from './stroke';
 import { styledSegments, type TextStyle } from './text-runs';
@@ -792,17 +793,76 @@ export function applyHandle(el: Element, h: Handle, pt: Pt, mods?: ResizeMods, r
 /** Отступ рамки выделения от габаритов, px экрана (как у одиночного элемента). */
 export const SELECTION_PAD_PX = 4;
 
-/** Ручки общего прямоугольника выделения: углы и середины сторон, без поворота. */
-export function boxHandles(box: AABB, zoom: number, padPx = SELECTION_PAD_PX): HandlePos[] {
+/** Ручки общего прямоугольника выделения: углы и середины сторон, при withRotate — и ручка поворота. */
+export function boxHandles(box: AABB, zoom: number, padPx = SELECTION_PAD_PX, withRotate = false): HandlePos[] {
   const pad = padPx / zoom;
   const x0 = box.x0 - pad, y0 = box.y0 - pad, x1 = box.x1 + pad, y1 = box.y1 + pad;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const dirs: [number, number][] = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]];
-  return dirs.map(([dx, dy]) => ({
+  const out: HandlePos[] = dirs.map(([dx, dy]) => ({
     h: { kind: 'resize' as const, dx: dx as -1 | 0 | 1, dy: dy as -1 | 0 | 1 },
     x: dx < 0 ? x0 : dx > 0 ? x1 : cx,
     y: dy < 0 ? y0 : dy > 0 ? y1 : cy,
   }));
+  if (withRotate) {
+    out.push({
+      h: { kind: 'rotate' },
+      x: x0 - ROT_HANDLE_OFF_PX / zoom,
+      y: y0 - ROT_HANDLE_OFF_PX / zoom,
+    });
+  }
+  return out;
+}
+
+/** Можно ли повернуть элемент в составе множественного выделения. */
+export function canRotateInGroup(el: Element): boolean {
+  if (isElementLocked(el)) return false;
+  switch (el.type) {
+    case 'shape':
+      return !el.planeId;
+    case 'image':
+      return !el.page;
+    case 'math':
+    case 'reactionStamp':
+      return true;
+    default:
+      return false;
+  }
+}
+
+function normalizeRotation(ang: number): number | undefined {
+  let a = ang;
+  while (a > Math.PI) a -= 2 * Math.PI;
+  while (a <= -Math.PI) a += 2 * Math.PI;
+  return Math.abs(a) < 0.002 ? undefined : a;
+}
+
+/**
+ * Поворачивает элемент вокруг точки (cx, cy) на угол delta (в радианах, по часовой на холсте).
+ * Неповорачиваемые элементы возвращаются без изменений по исходной ссылке.
+ */
+export function rotateElementAround(el: Element, cx: number, cy: number, delta: number): Element {
+  if (!canRotateInGroup(el)) return el;
+  if (Math.abs(delta) < 1e-9) return el;
+  const cos = Math.cos(delta);
+  const sin = Math.sin(delta);
+  const rotPt = (px: number, py: number) => ({
+    x: cx + (px - cx) * cos - (py - cy) * sin,
+    y: cy + (px - cx) * sin + (py - cy) * cos,
+  });
+  if (el.type === 'shape' && el.shape === 'line') {
+    const nodes = lineNodes(el).map(p => rotPt(p.x, p.y));
+    return lineWithNodes(el, nodes);
+  }
+  if (el.type === 'shape' || el.type === 'image' || el.type === 'math' || el.type === 'reactionStamp') {
+    const c = rotPt(el.x + el.w / 2, el.y + el.h / 2);
+    const rot = normalizeRotation((el.rot ?? 0) + delta);
+    const next = { ...el, x: c.x - el.w / 2, y: c.y - el.h / 2 };
+    if (rot === undefined) delete next.rot;
+    else next.rot = rot;
+    return next;
+  }
+  return el;
 }
 
 /** Новый прямоугольник выделения после перетаскивания ручки: края и модификаторы как у элемента. */
