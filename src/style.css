@@ -131,6 +131,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; }
 body {
+  --desktop-titlebar-height: 40px;
+  --desktop-top: 0px;
   --bottombar-bottom: 12px;
   --pages-tray-gap: 10px;
   font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
@@ -143,7 +145,7 @@ body {
 #topbar {
   position: absolute;
   z-index: 10;
-  top: 12px;
+  top: calc(12px + var(--desktop-top));
   left: 12px;
   right: 12px;
   display: flex;
@@ -177,43 +179,38 @@ body.hide-undo-redo .undo-group { display: none; }
 /* группа уезжает под плашки слева (src/topbar-hide.ts): только пока движется */
 .topbar-sliding { position: relative; z-index: -1; }
 #grid-mode[hidden] { display: none; }
-#desktop-titlebar:not([hidden]) {
-  --desktop-titlebar-trigger-height: 12px;
+body:has(#desktop-titlebar:not([hidden]):not([data-autohide])) {
+  --desktop-top: var(--desktop-titlebar-height);
+  padding-top: var(--desktop-top);
+}
+#desktop-titlebar {
   position: fixed;
   inset: 0 0 auto;
-  height: var(--desktop-titlebar-trigger-height);
-  z-index: 2147483647;
+  height: var(--desktop-titlebar-height);
+  z-index: 2147483646;
 }
-#desktop-titlebar[data-mouse-hover] { height: 40px; }
+#desktop-titlebar[data-autohide]:not([data-mouse-hover]):not(:has(:focus-visible)):not(:has(:popover-open)) {
+  height: 8px;
+}
 .desktop-titlebar-content {
   display: flex;
   align-items: stretch;
-  box-sizing: border-box;
-  height: 40px;
-  padding-top: var(--desktop-titlebar-trigger-height);
+  height: var(--desktop-titlebar-height);
   background: var(--panel, #fff);
   color: var(--fg, #20242b);
   box-shadow: var(--shadow);
+  transition: opacity 180ms ease, visibility 180ms;
+}
+#desktop-titlebar[data-autohide]:not([data-mouse-hover]):not(:has(:focus-visible)):not(:has(:popover-open)) .desktop-titlebar-content {
   visibility: hidden;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 180ms ease, visibility 180ms;
 }
-#desktop-titlebar[data-mouse-hover] .desktop-titlebar-content {
-  visibility: visible;
-  pointer-events: auto;
-  opacity: 1;
-}
-/* Системная область заголовка поддерживает перетаскивание и разворачивание двойным щелчком. */
-#desktop-titlebar[data-mouse-hover] .desktop-titlebar-caption {
+.desktop-titlebar-drag {
+  flex: 1;
+  min-width: 64px;
   -webkit-app-region: drag;
   app-region: drag;
-}
-.desktop-titlebar-caption {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  padding-inline: 14px;
   user-select: none;
 }
 body.no-ui-anim .desktop-titlebar-content { transition: none; }
@@ -224,19 +221,75 @@ body.no-ui-anim .desktop-titlebar-content { transition: none; }
   display: grid;
   place-items: center;
   position: relative;
-  width: 46px;
   border: 0;
-  border-radius: 0;
   background: transparent;
   color: inherit;
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
+.desktop-titlebar-content button[data-window-action] {
+  flex: 0 0 46px;
+  border-radius: 0;
+}
+#desktop-projects:not([hidden]), #desktop-tabs { display: flex; min-width: 0; align-items: stretch; }
+#desktop-tabs { overflow: auto hidden; scrollbar-width: none; }
+#desktop-projects > button { flex: 0 0 40px; }
+#desktop-projects button svg { width: 18px; height: 18px; }
+.desktop-tab {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  max-width: 176px;
+  min-width: 0;
+  margin: 4px 2px;
+  border-radius: 7px;
+  background: var(--bg);
+}
+.desktop-tab:has([aria-current="true"]) { background: var(--accent-soft); }
+.desktop-tab .desktop-tab-open {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding-inline: 8px 2px;
+  min-width: 0;
+  font: inherit;
+  border-radius: 7px 0 0 7px;
+}
+.desktop-tab-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.desktop-tab-icon { flex: none; display: grid; place-items: center; }
+.desktop-tab-icon img { width: 18px; height: 18px; object-fit: contain; }
+.desktop-tab .desktop-tab-close { flex: 0 0 28px; border-radius: 0 7px 7px 0; font-size: 16px; }
+#desktop-tab-menu {
+  position: fixed;
+  inset: 0 auto auto 0;
+  margin: 0;
+  width: min(260px, calc(100vw - 16px));
+  max-height: min(360px, calc(100vh - 48px));
+  overflow: auto;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  box-shadow: var(--shadow);
+}
+#desktop-tab-menu button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  border-radius: 6px;
+  font: inherit;
+}
+#desktop-tab-menu button:focus-visible { background: var(--hover); }
 .desktop-titlebar-content button:hover { background: rgb(127 127 127 / 18%); }
 .desktop-titlebar-content [data-window-action="close"]:hover { background: #c42b1c; color: white; }
-.desktop-titlebar-content button::before,
-.desktop-titlebar-content button::after { content: ''; box-sizing: border-box; }
-.desktop-titlebar-content button::after { position: absolute; }
+.desktop-titlebar-content [data-window-action]::before,
+.desktop-titlebar-content [data-window-action]::after { content: ''; box-sizing: border-box; }
+.desktop-titlebar-content [data-window-action]::after { position: absolute; }
 .desktop-titlebar-content [data-window-action="minimize"]::before { width: 10px; border-top: 1px solid; }
 .desktop-titlebar-content [data-window-action="maximize"]::before { width: 10px; height: 10px; border: 1px solid; }
 .desktop-titlebar-content [data-maximized="true"]::before { transform: translate(-1px, 1px); }
@@ -1998,7 +2051,7 @@ body.no-ui-anim #toast.show { animation: none; }
 /* сообщение совместной работы (#collab-notice) выглядит так же */
 #update-card, #collab-notice {
   position: fixed;
-  top: 58px;
+  top: calc(58px + var(--desktop-top));
   right: 16px;
   z-index: 75;
   width: 340px;
@@ -2368,7 +2421,7 @@ body.tbe-grabbing, body.tbe-grabbing * { cursor: grabbing !important; }
   position: fixed;
   left: 0;
   right: 0;
-  top: 0;
+  top: var(--desktop-top);
   bottom: 0;
   background: var(--bg);
   z-index: 40;
@@ -3372,7 +3425,7 @@ body.no-ui-anim #btn-settings svg { transition: none; }
 /* ---- просмотр по ссылке ---- */
 #link-banner {
   position: absolute;
-  top: 12px;
+  top: calc(12px + var(--desktop-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 7;
@@ -5227,7 +5280,7 @@ body.no-ui-anim .collab-edge-pointer, body.no-ui-anim .collab-edge-pointer .ep-l
 /* «Позвать всех сюда» на скрытой странице: открыть её и позвать */
 .summon-popover {
   position: fixed;
-  top: 56px;
+  top: calc(56px + var(--desktop-top));
   right: 16px;
   z-index: 75;
   display: flex;
@@ -5257,7 +5310,7 @@ body.no-ui-anim .collab-edge-pointer, body.no-ui-anim .collab-edge-pointer .ep-l
 /* автор с автопереходом на скрытой странице: участники остались на предыдущей */
 #follow-hidden-badge {
   position: absolute;
-  top: 72px;
+  top: calc(72px + var(--desktop-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 5;
@@ -5307,7 +5360,7 @@ body.no-ui-anim .collab-edge-pointer, body.no-ui-anim .collab-edge-pointer .ep-l
   text-overflow: ellipsis;
 }
 #follow-banner .follow-wait { color: var(--muted); padding-right: 8px; }
-body.following #follow-hidden-badge { top: 112px; }
+body.following #follow-hidden-badge { top: calc(112px + var(--desktop-top)); }
 
 /* ----- Ночь №5, TASK-07: «Комната заполнена», все страницы скрыты, входящие приглашения ----- */
 /* все страницы скрыты автором: холст закрыт баннером, панели нет */
@@ -6407,7 +6460,7 @@ body.no-ui-anim :is(.pv-row, .pv-row-icon, .hist-btn, .hist-entry, .hist-dot, .h
   padding-right: max(0px, calc(var(--side-panel-shift) - var(--side-panel-tuck)));
 }
 .tasks-button {
-  position: fixed; z-index: 11; top: 72px; left: calc(12px + var(--left-panel-shift));
+  position: fixed; z-index: 11; top: calc(72px + var(--desktop-top)); left: calc(12px + var(--left-panel-shift));
   overflow: visible; border-color: #ffe8cc; color: #b54c05;
   background: linear-gradient(145deg, var(--tutor-soft), var(--panel));
 }
@@ -6471,7 +6524,7 @@ body.no-motion .notify-btn.sp-merged { transition: background-color .15s ease, c
 .notify-btn.sp-merged :is(.nb-badge, .nb-moon) { visibility: hidden !important; }
 
 #side-panel:not(.drawer) {
-  position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: var(--side-panel-w);
+  position: fixed; z-index: 60; top: calc(12px + var(--desktop-top)); right: 12px; bottom: 12px; width: var(--side-panel-w);
   border-radius: 16px;
 }
 #side-panel {
@@ -7497,9 +7550,9 @@ body.no-ui-anim #plans-dialog, body.no-ui-anim #plans-dialog * { transition: non
 .ps-tier-status { flex: 1; min-width: 0; color: var(--fg-tertiary); font-size: 13px; }
 
 /* Кабинет репетитора */
-body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
+body.tutor-mode > :not(#tutor-root):not(#startup):not(#desktop-titlebar) { display:none !important; }
 .home-tutor,#tutor-return,.board-return { color:inherit; font-family:inherit;font-size:13px;font-weight:600;line-height:1.2; text-decoration:none; padding:8px 12px; border-radius:10px; background:#e5efe9; color:#214f44; }
-#tutor-root { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #f4f5ef)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #fffefa)); --tu-ink:var(--tu-tg-text-color, #1f332d); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #52675e)); --tu-line:var(--tu-tg-section-separator-color, #cfdbd1); --tu-accent:var(--tu-tg-button-color, #235e4e); --tu-on:var(--tu-tg-button-text-color, #fff); --tu-tint:var(--tu-tg-secondary-bg-color, #e0ece1); position:fixed; inset:0; display:grid; grid-template-columns:212px minmax(0,1fr); color:var(--tu-ink); background:var(--tu-bg); font:15px/1.45 system-ui,sans-serif; user-select:text; padding:max(env(safe-area-inset-top),calc(var(--t-safe-top,0px) + var(--t-content-top,0px))) max(env(safe-area-inset-right),calc(var(--t-safe-right,0px) + var(--t-content-right,0px))) max(env(safe-area-inset-bottom),calc(var(--t-safe-bottom,0px) + var(--t-content-bottom,0px))) max(env(safe-area-inset-left),calc(var(--t-safe-left,0px) + var(--t-content-left,0px))); }
+#tutor-root { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #f4f5ef)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #fffefa)); --tu-ink:var(--tu-tg-text-color, #1f332d); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #52675e)); --tu-line:var(--tu-tg-section-separator-color, #cfdbd1); --tu-accent:var(--tu-tg-button-color, #235e4e); --tu-on:var(--tu-tg-button-text-color, #fff); --tu-tint:var(--tu-tg-secondary-bg-color, #e0ece1); position:fixed; inset:var(--desktop-top) 0 0; display:grid; grid-template-columns:212px minmax(0,1fr); color:var(--tu-ink); background:var(--tu-bg); font:15px/1.45 system-ui,sans-serif; user-select:text; padding:max(env(safe-area-inset-top),calc(var(--t-safe-top,0px) + var(--t-content-top,0px))) max(env(safe-area-inset-right),calc(var(--t-safe-right,0px) + var(--t-content-right,0px))) max(env(safe-area-inset-bottom),calc(var(--t-safe-bottom,0px) + var(--t-content-bottom,0px))) max(env(safe-area-inset-left),calc(var(--t-safe-left,0px) + var(--t-content-left,0px))); }
 #tutor-root[hidden],#tutor-root [hidden] { display:none !important; }
 #tutor-root[data-scheme="dark"] { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #17211e)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #21302a)); --tu-ink:var(--tu-tg-text-color, #ecf2e9); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #bdcfc1)); --tu-line:var(--tu-tg-section-separator-color, #42594d); --tu-accent:var(--tu-tg-button-color, #add1bb); --tu-on:var(--tu-tg-button-text-color, #18291f); --tu-tint:var(--tu-tg-secondary-bg-color, #35483d); color-scheme:dark; }
 @media(prefers-color-scheme:dark){ #tutor-root:not([data-scheme="light"]) { --tu-bg:var(--tu-tg-secondary-bg-color, var(--tu-tg-bg-color, #17211e)); --tu-card:var(--tu-tg-section-bg-color, var(--tu-tg-bg-color, #21302a)); --tu-ink:var(--tu-tg-text-color, #ecf2e9); --tu-muted:var(--tu-tg-subtitle-text-color, var(--tu-tg-hint-color, #bdcfc1)); --tu-line:var(--tu-tg-section-separator-color, #42594d); --tu-accent:var(--tu-tg-button-color, #add1bb); --tu-on:var(--tu-tg-button-text-color, #18291f); --tu-tint:var(--tu-tg-secondary-bg-color, #35483d); color-scheme:dark; } }
@@ -7690,7 +7743,7 @@ body.tutor-mode > :not(#tutor-root):not(#startup) { display:none !important; }
 @media(max-width:720px) { .tu-charts,.tu-summary{grid-template-columns:1fr;} .tu-kpi,.tu-chart,.tu-ranking{padding:14px;} .tu-rank{font-size:13px;} }
 
 
-#tutor-return,.board-return { position:fixed; z-index:11; top:72px; display:inline-flex; align-items:center; gap:7px; border:1px solid var(--border); background:var(--panel); color:var(--fg); pointer-events:auto; app-region:no-drag; white-space:nowrap; box-shadow:var(--shadow); }
+#tutor-return,.board-return { position:fixed; z-index:11; top:calc(72px + var(--desktop-top)); display:inline-flex; align-items:center; gap:7px; border:1px solid var(--border); background:var(--panel); color:var(--fg); pointer-events:auto; app-region:no-drag; white-space:nowrap; box-shadow:var(--shadow); }
 :is(#tutor-return,.board-return)[hidden] { display:none; }
 :is(#tutor-return,.board-return) svg { flex:none; }
 .board-return { cursor: pointer; }

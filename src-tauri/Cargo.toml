@@ -1,6 +1,6 @@
 [package]
 name = "abax-webview2"
-version = "2.25.0"
+version = "2.26.0"
 description = "Abax: экспериментальная сборка на Tauri v2 и системном WebView2"
 edition = "2021"
 rust-version = "1.77.2"

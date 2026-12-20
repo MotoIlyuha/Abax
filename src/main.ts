@@ -1,5 +1,6 @@
 // Мост для сборки Tauri должен быть первым: storage.ts читает window.doskaAPI при загрузке модуля.
 import './desktop/tauri-bridge';
+import { desktopStartsOnHome, initDesktopTitlebar } from './desktop/titlebar';
 import { confirmDevice, watchDeviceSession } from './devices';
 import { isTokenShaped } from './access';
 import { initPanelGrips } from './panel-grip';
@@ -226,7 +227,7 @@ async function boot(): Promise<void> {
       metas = [projectMeta(project), ...metas];
     }
     state.projects = metas;
-    openProject(project, last.pageId, 'board');
+    openProject(project, last.pageId, !tutorPid && desktopStartsOnHome() ? 'home' : 'board');
   }
 
   initRenderer(canvas);
@@ -307,6 +308,7 @@ function startOnboarding(outcome: AuthOutcome | null): void {
 // Метка в документе общая даже для копий скрипта, загруженных по разным адресам.
 if (!document.documentElement.hasAttribute('data-abax-started')) {
   document.documentElement.setAttribute('data-abax-started', '');
+  initDesktopTitlebar();
   void boot().then(() => {
     // Дождаться отрисовки холста, прежде чем открывать готовый интерфейс.
     requestAnimationFrame(() => requestAnimationFrame(() => {

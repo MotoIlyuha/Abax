@@ -19,14 +19,6 @@ if (process.argv.includes('--abax-window-titlebar')) {
         void ipcRenderer.invoke('window:control', button.dataset.windowAction);
       });
     }
-    titlebar.addEventListener('pointerover', (event) => {
-      if (event.pointerType === 'mouse') titlebar.setAttribute('data-mouse-hover', '');
-    });
-    document.addEventListener('pointermove', (event) => {
-      if (event.pointerType === 'mouse' && event.clientY >= 40) {
-        titlebar.removeAttribute('data-mouse-hover');
-      }
-    });
     titlebar.hidden = false;
   }, { once: true });
 }

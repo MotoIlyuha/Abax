@@ -34,7 +34,12 @@
   </div>
   <div id="desktop-titlebar" hidden>
     <div class="desktop-titlebar-content">
-      <span class="desktop-titlebar-caption">Abax</span>
+      <nav id="desktop-projects" aria-label="Открытые проекты" hidden>
+        <button id="desktop-home" type="button" aria-label="Домой" title="Домой"></button>
+        <div id="desktop-tabs" role="group" aria-label="Вкладки проектов"></div>
+        <button id="desktop-add-project" type="button" aria-label="Добавить вкладку" title="Добавить вкладку" aria-haspopup="menu"></button>
+      </nav>
+      <div class="desktop-titlebar-drag" aria-hidden="true"></div>
       <button type="button" data-window-action="minimize" aria-label="Свернуть окно" title="Свернуть окно"></button>
       <button type="button" data-window-action="maximize" aria-label="Развернуть окно" title="Развернуть окно"></button>
       <button type="button" data-window-action="close" aria-label="Закрыть окно" title="Закрыть окно"></button>

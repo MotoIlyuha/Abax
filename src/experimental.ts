@@ -8,6 +8,8 @@ import {
   DEFAULT_ICON_COLORS, iconColors, logoDataUrl, logoSrc, sameColors, saveIconColors, type IconColors,
 } from './app-icon';
 
+import { desktopTitlebar, desktopTitlebarAutohides, setDesktopTitlebarAutohide } from './desktop/titlebar';
+
 const KEY = 'doska.experiments';
 const RECURSION_KEY = 'doska.recursionDiscovered';
 let recursionSeen = false;
@@ -53,6 +55,17 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: s
 export function renderExperimental(host: HTMLElement, deps: ExperimentalDeps): void {
   const box = el('div', 'sd-experimental');
   box.appendChild(el('p', 'sd-exp-intro', 'Возможности в разработке: они могут меняться и работать не везде.'));
+
+  if (desktopTitlebar()) {
+    const row = el('label', 'sd-exp-plan');
+    row.append(el('span', 'sd-exp-plan-name', 'Заголовок окна'));
+    const mode = el('select', 'sd-exp-plan-select');
+    mode.append(new Option('Всегда видна', 'always'), new Option('Автоскрытие', 'auto'));
+    mode.value = desktopTitlebarAutohides() ? 'auto' : 'always';
+    mode.addEventListener('change', () => setDesktopTitlebarAutohide(mode.value === 'auto'));
+    row.append(mode);
+    box.append(row);
+  }
 
   // ----- цвета иконки приложения -----
   box.appendChild(el('div', 'ctx-label', 'Цвета иконки приложения'));

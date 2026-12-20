@@ -193,12 +193,7 @@ export function wireTitlebar(doc: Document, invoke: Invoke, listen: Listen | und
       void call(invoke, 'window_control', { action: button.dataset.windowAction }).catch(() => {});
     });
   }
-  titlebar.addEventListener('pointerover', (event) => {
-    if (event.pointerType === 'mouse') titlebar.setAttribute('data-mouse-hover', '');
-  });
-  doc.addEventListener('pointermove', (event) => {
-    if (event.pointerType === 'mouse' && event.clientY >= 40) titlebar.removeAttribute('data-mouse-hover');
-  });
+  titlebar.querySelector('.desktop-titlebar-drag')?.setAttribute('data-tauri-drag-region', '');
   titlebar.hidden = false;
   return true;
 }
