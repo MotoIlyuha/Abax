@@ -184,7 +184,7 @@ describe('методы window.doskaAPI', () => {
 
 describe('титульная панель', () => {
   it('кнопки шлют window_control, состояние «развернуто» берётся у Rust и обновляется событием', async () => {
-    document.body.innerHTML = `<div id="desktop-titlebar" hidden><button data-window-action="minimize"></button><button data-window-action="maximize"></button></div>`;
+    document.body.innerHTML = `<div id="desktop-titlebar" hidden><div class="desktop-titlebar-drag"></div><button data-window-action="minimize"></button><button data-window-action="maximize"></button></div>`;
     let onMaximized: ((event: { payload: unknown }) => void) | undefined;
     const invoke = vi.fn<Invoke>(async (_cmd, args) => (args?.action === 'status' ? true : null));
     const listen = vi.fn(async (_name: string, handler: (event: { payload: unknown }) => void) => {
@@ -194,6 +194,8 @@ describe('титульная панель', () => {
     const bar = document.getElementById('desktop-titlebar')!;
     const maximize = bar.querySelector<HTMLElement>('[data-window-action="maximize"]')!;
     expect(bar.hidden).toBe(false);
+    expect(bar.querySelector('.desktop-titlebar-drag')?.hasAttribute('data-tauri-drag-region')).toBe(true);
+    expect(bar.querySelector('[data-window-action][data-tauri-drag-region]')).toBeNull();
     await vi.waitFor(() => expect(maximize.getAttribute('aria-label')).toBe('Восстановить размер окна'));
     onMaximized?.({ payload: false });
     expect(maximize.getAttribute('aria-label')).toBe('Развернуть окно');

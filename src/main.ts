@@ -1,5 +1,6 @@
 // Мост для сборки Tauri должен быть первым: storage.ts читает window.doskaAPI при загрузке модуля.
 import './desktop/tauri-bridge';
+import { desktopStartsOnHome, initDesktopTitlebar } from './desktop/titlebar';
 import { confirmDevice, watchDeviceSession } from './devices';
 import { isTokenShaped } from './access';
 import { initPanelGrips } from './panel-grip';
@@ -140,8 +141,8 @@ async function boot(): Promise<void> {
     return { ownerId: me.user.id, limit: me.limitsEnforced ? PLAN_LIMITS[me.plan].maxProjects : Infinity };
   };
   const cloud = initCloudSync({
-    onRemoteProjects: remote => {
-      state.projects = mergeRemoteMetas(state.projects, remote);
+    onRemoteProjects: (remote, unavailable) => {
+      state.projects = mergeRemoteMetas(state.projects.filter(p => !unavailable.has(p.id)), remote);
       document.dispatchEvent(new CustomEvent('doska:projects-changed'));
     },
     // открыта нетронутая стартовая доска, а в облаке есть проекты — открыть самый свежий (SPEC_NIGHT5 §2.1)
@@ -226,7 +227,7 @@ async function boot(): Promise<void> {
       metas = [projectMeta(project), ...metas];
     }
     state.projects = metas;
-    openProject(project, last.pageId, 'board');
+    openProject(project, last.pageId, !tutorPid && desktopStartsOnHome() ? 'home' : 'board');
   }
 
   initRenderer(canvas);
@@ -307,6 +308,7 @@ function startOnboarding(outcome: AuthOutcome | null): void {
 // Метка в документе общая даже для копий скрипта, загруженных по разным адресам.
 if (!document.documentElement.hasAttribute('data-abax-started')) {
   document.documentElement.setAttribute('data-abax-started', '');
+  initDesktopTitlebar();
   void boot().then(() => {
     // Дождаться отрисовки холста, прежде чем открывать готовый интерфейс.
     requestAnimationFrame(() => requestAnimationFrame(() => {

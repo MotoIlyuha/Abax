@@ -316,6 +316,27 @@ describe('начальная синхронизация', () => {
     expect(getSyncedRev('mine1')).toBe(1);
   });
 
+  it('облачный проект убирается из каталога при подтверждённом удалении, но не при сбое сети', async () => {
+    const a = make();
+    await a.c.save(proj('remote'));
+    await a.c.flush();
+    otherDevice();
+    const seen = vi.fn();
+    const { c } = make(memStorage(), { onRemoteProjects: seen });
+    await c.syncAll();
+    expect(c.remoteOnly().map(m => m.id)).toEqual(['remote']);
+
+    api = createApiClient({ base: 'http://127.0.0.1:1' });
+    expect(await c.openFresh('remote')).toBeNull();
+    expect(c.remoteOnly().map(m => m.id)).toEqual(['remote']);
+    expect(seen).toHaveBeenCalledTimes(1);
+
+    api = createApiClient({ base: app.base });
+    app.db.exec("DELETE FROM projects WHERE id = 'remote'");
+    expect(await c.openFresh('remote')).toBeNull();
+    expect(seen).toHaveBeenLastCalledWith([], new Set(['remote']));
+  });
+
   it('уже синхронизированное и без правок не отправляется заново', async () => {
     const { c } = make();
     await c.save(proj('a'));

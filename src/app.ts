@@ -1,3 +1,4 @@
+import { mountProjectTabs } from './desktop/project-tabs';
 import { persistStyle, restoreStyle, restoreSettings, persistSettings } from './board-preferences';
 import { finishLocalPlanePlayback, graphExportSnapshot } from './coordinate-plane-playback';
 import { finishLocalTrigPlayback, trigExportSnapshot } from './trigonometric-circle-playback';
@@ -9,7 +10,7 @@ import { renderLocalResourceSettings } from './math/model-settings';
 import { readTableClipboard, writeTableClipboard, pasteRange } from './tables/clipboard';
 import { changeCells, wholeTable } from './tables/model';
 import { openOnboarding } from './onboarding';
-import { confirmCallExit, initBoardCalls, callSections } from './board-call';
+import { initBoardCalls, callSections } from './board-call';
 import { initTopbarFit, topbarFit } from './topbar-fit';
 import { analyticsAvailable, renderAnalyticsSettings } from './analytics-consent';
 import { startCrop } from './crop';
@@ -22,7 +23,7 @@ import { publicInfoLink } from './public-info';
 import { attachOverlayScroll } from './overlay-scroll';
 import { openDrawer, type Drawer } from './drawer';
 import { createStackPanel } from './stack-panel';
-import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canManageTrigCircle, canAddPageTo, projectPlan } from './state';
+import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canManageTrigCircle, canAddPageTo, projectPlan } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
 import { isNativeApp, sharePng } from './native';
@@ -1826,6 +1827,7 @@ function syncThumbViewport(): void {
 
 /** Список страниц сверяется с проектом: карточки переиспользуются, а не пересоздаются. */
 function renderPages(): void {
+  syncDesktopTabs?.();
   // карточку тащат: список сверится с проектом, когда её отпустят
   if (reordering()) return;
   try {
@@ -2820,7 +2822,7 @@ function wireTopbar(): void {
     const action = target.closest<HTMLButtonElement>('button[data-action]')?.dataset.action;
     if (!action) return;
     setMenuOpen(false);
-    if (action === 'home' && confirmCallExit()) void (async () => { finishLocalPlanePlayback(); finishLocalTrigPlayback(); await saveNow(); setView('home'); })();
+    if (action === 'home') void boardProjects.goHome().catch(() => showToast('Не удалось сохранить проект'));
     if (action === 'tutor') openTutor();
     if (action === 'import') void importDocument();
     if (action === 'image') void insertImage();
@@ -3589,6 +3591,7 @@ const READER_TOOLS = new Set<ToolId>(['select', 'pan', 'laser', 'fadePen', 'flas
 const POINTER_KINDS = new Set<ToolId>(['laser', 'fadePen', 'flash']);
 /** Инструмент гостя до того, как ему оставили только чтение. */
 let toolBeforeReader: ToolId | null = null;
+let syncDesktopTabs: (() => void) | undefined;
 
 function refresh(): void {
   if (stikyNotePickup && (state.view !== 'board' || state.tool !== 'stikyNote' || !canEditBoard()
@@ -3679,6 +3682,7 @@ function refresh(): void {
   topPageName?.set(state.board.name);
 
   syncHome(() => closeSidePanel(true));
+  syncDesktopTabs?.();
 
   const key = pagesKey();
   if (key !== lastPagesKey) {
@@ -3727,6 +3731,19 @@ function initSubscriptionUi(): void {
 
 export function initApp(c: HTMLCanvasElement): void {
   const quotaPreview = document.body.classList.contains('quota-board-view');
+  if (!quotaPreview) {
+    syncDesktopTabs = mountProjectTabs({
+      state: () => ({
+        projects: state.projects,
+        active: state.view === 'board' ? state.project.id : null,
+        available: !state.linkMode && state.collabRole !== 'guest',
+      }),
+      home: boardProjects.goHome,
+      open: boardProjects.openProjectTab,
+      create: boardProjects.newProjectHandler,
+      error: () => showToast('Не удалось переключить проект'),
+    });
+  }
   // страницу скрыли под гостем: открытый редактор текста закрывается без сохранения (SPEC_NIGHT5 §7)
   onCancelInteraction(() => {
     cancelStikyNotePickup();
@@ -3735,7 +3752,10 @@ export function initApp(c: HTMLCanvasElement): void {
   // пришли приглашения по почте — домашний экран показывает их сразу
   onIncomingInvites(() => { if (state.view === 'home') renderHome(); });
   // облако нашло проекты, которых нет на устройстве: показываем их на главном экране
-  document.addEventListener('doska:projects-changed', () => { if (state.view === 'home') renderHome(); });
+  document.addEventListener('doska:projects-changed', () => {
+    syncDesktopTabs?.();
+    if (state.view === 'home') renderHome();
+  });
   // вернулись на вкладку: с другого устройства пришла более новая версия открытого проекта (SPEC_NIGHT5 §2.3)
   document.addEventListener('doska:cloud-fresh', ev => {
     const project = (ev as CustomEvent<{ project: Project }>).detail?.project;

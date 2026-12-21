@@ -82,12 +82,14 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   // ----- Сохранение -----
 
   let saveTimer = 0;
+  let pendingSave: Promise<unknown> | undefined;
   function cancelSave(): void {
     clearTimeout(saveTimer);
   }
 
   async function saveNow(): Promise<void> {
     cancelSave();
+    while (pendingSave) await pendingSave;
     // просмотр по ссылке ничего не записывает: в проекте зрителя нет скрытых страниц и ответов
     if (state.linkMode) {
       state.dirty = false;
@@ -96,10 +98,13 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     if (!state.dirty) return;
     state.dirty = false;
     try {
-      await storage.save(state.project);
+      pendingSave = storage.save(state.project);
+      await pendingSave;
     } catch (error) {
       state.dirty = true;
       throw error;
+    } finally {
+      pendingSave = undefined;
     }
     const meta = projectMeta(state.project);
     state.projects = [meta, ...state.projects.filter((m) => m.id !== meta.id)];
@@ -357,31 +362,62 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     return p;
   }
 
-  async function openProjectHandler(project: Project, pageId?: string): Promise<void> {
-    if (project.id !== state.project.id && !confirmCallExit()) return;
-    finishLocalPlanePlayback();
-    finishLocalTrigPlayback();
-    await saveNow();
+  function stillOnProject(): () => boolean {
+    const { project, view, linkMode, collabRole } = state;
+    return () =>
+      state.project.id === project.id &&
+      state.view === view &&
+      state.linkMode === linkMode &&
+      state.collabRole === collabRole;
+  }
+
+  async function saveBeforeNavigation(current: () => boolean): Promise<boolean> {
+    do {
+      finishLocalPlanePlayback();
+      finishLocalTrigPlayback();
+      await saveNow();
+      if (!current()) return false;
+    } while (state.dirty);
     saveCamera();
-    if (project.id !== state.project.id) rememberOpenProject();
-    openProject(project, pageId);
+    return true;
+  }
+
+  async function goHome(): Promise<boolean> {
+    if (state.view === 'home') return true;
+    if (!confirmCallExit() || !(await saveBeforeNavigation(stillOnProject()))) return false;
+    setView('home');
+    return true;
+  }
+
+  async function openProjectHandler(project: Project, pageId?: string, available = () => true): Promise<boolean> {
+    const source = state.project;
+    const sameProject = project.id === source.id;
+    if (!sameProject && !confirmCallExit()) return false;
+    const current = stillOnProject();
+    if (!(await saveBeforeNavigation(() => current() && available()))) return false;
+    if (!sameProject) rememberOpenProject();
+    openProject(project === source ? state.project : project, pageId);
     if (!state.linkMode) localStorage.setItem('doska.last', JSON.stringify({ pid: project.id, pageId: realPageId() }));
     refresh();
     if (!restoreCamera()) fitContent();
+    return true;
   }
 
   /** Открыть выбранную при входе доску на последней просмотренной странице. */
   async function openRecentProject(id: string): Promise<boolean> {
-    await openFromHome(id, openedMap()[id]?.page);
-    return state.project.id === id;
+    return openFromHome(id, openedMap()[id]?.page);
   }
 
   /** Открывает проект с домашней (на заданной странице или первой). */
-  async function openFromHome(projectId: string, pageId?: string): Promise<void> {
+  async function openFromHome(projectId: string, pageId?: string, available = () => true): Promise<boolean> {
     // свой проект с учётом облака: на сервере версия могла стать новее (правки с другого устройства или учеников в комнате)
+    const current = stillOnProject();
+    if (!available()) return false;
     const p = state.project.id === projectId ? state.project : await openFresh(projectId);
-    if (p) await openProjectHandler(p, pageId);
-    else showToast('Не удалось открыть проект');
+    if (!current() || !available()) return false;
+    if (p) return openProjectHandler(p, pageId, available);
+    showToast('Не удалось открыть проект');
+    return false;
   }
 
   /**
@@ -427,7 +463,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
         return;
       cancelSave();
       state.dirty = false;
-      await openProjectHandler(p);
+      if (!(await openProjectHandler(p))) return;
       await cloud.removeLocal(sid);
       clearStarter(sid);
       homeProjects.delete(sid);
@@ -576,17 +612,20 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       requestUpgrade('projects');
       return;
     }
-    finishLocalPlanePlayback();
-    finishLocalTrigPlayback();
-    await saveNow();
-    saveCamera();
-    rememberOpenProject();
+    const current = stillOnProject();
+    if (!(await saveBeforeNavigation(current))) return;
     const blank = blankProject(v.name);
     const p: Project = { ...blank, pages: [{ ...blank.pages[0], name: v.page }], ownerPlan: userPlan() };
     if (v.icon) p.icon = v.icon;
     await storage.save(p);
-    await removeClearedStarter(p).catch(() => undefined);
+    if (current()) await removeClearedStarter(p).catch(() => undefined);
     state.projects = [projectMeta(p), ...state.projects];
+    // Пока записывался новый проект, на прежней доске могли появиться правки.
+    if (!current() || !(await saveBeforeNavigation(current))) {
+      document.dispatchEvent(new CustomEvent('doska:projects-changed'));
+      return;
+    }
+    rememberOpenProject();
     openProject(p);
     refresh();
     fitContent();
@@ -640,6 +679,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       fitContent();
     }
     renderHome();
+    document.dispatchEvent(new CustomEvent('doska:projects-changed'));
   }
 
   async function renameProjectHandler(id: string, name: string): Promise<void> {
@@ -655,6 +695,7 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
     }
     renderHome();
     renderPages();
+    document.dispatchEvent(new CustomEvent('doska:projects-changed'));
   }
 
   /**
@@ -1728,6 +1769,10 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
   }
 
   return {
+    goHome,
+    newProjectHandler,
+    openProjectTab: (id: string) =>
+      openFromHome(id, openedMap()[id]?.page, () => state.projects.some((m) => m.id === id)),
     saveNow,
     scheduleSave,
     wireProjectPersistence,
