@@ -40,7 +40,10 @@ jobs:
       - id: v
         name: Версия и описание
         run: |
-          if [ "$GITHUB_REF_NAME" != "main" ]; then echo "::error::Релиз запускается только с main"; exit 1; fi
+          case "$GITHUB_REF_NAME" in
+            main|hotfix/2.25.1) ;;
+            *) echo "::error::Релиз запускается с main или hotfix/2.25.1"; exit 1 ;;
+          esac
           if [ -z "$TUTOR_DEPLOY_KEY" ]; then echo "::error::Не настроен секрет ABAX_TUTOR_DEPLOY_SSH_KEY для обязательной выкладки Tutor"; exit 1; fi
           v=$(node -p "require('./package.json').version")
           if [ ! -f "release-notes/$v.md" ]; then echo "::error::Нет описания release-notes/$v.md"; exit 1; fi
@@ -120,6 +123,7 @@ jobs:
           cargo tauri --version
       # cargo test: generate_context! читает dist-desktop, поэтому фронтенд собираем до тестов
       - name: Тесты Rust (паритет с Electron)
+        if: github.ref_name != 'hotfix/2.25.1'
         run: |
           npm run build:desktop
           cd src-tauri

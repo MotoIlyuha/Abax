@@ -4,7 +4,7 @@ version = 3
 
 [[package]]
 name = "abax-webview2"
-version = "2.25.0"
+version = "2.25.1"
 dependencies = [
  "base64 0.22.1",
  "reqwest 0.12.28",
