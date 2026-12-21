@@ -3,7 +3,7 @@ import { DRAW_SERIES_TIP, TIPS, tipAvailable, type Tip, type TipAction, type Tip
 import { createToggleSwitch } from './toggle-switch';
 import { S, atRest, reduceMotion, register, snap, step, tune, uiAnimOff, wake } from './motion';
 import { createCornerConfirmation } from './analytics-cookie';
-import { isNativeApp } from './native';
+import { isNativeApp, isTauriApp } from './native';
 import type { SectionView } from './settings-dialog';
 
 const DISABLED_KEY = 'abax.tips-disabled';
@@ -369,7 +369,8 @@ export function initTips(hooks: TipsHooks): {
   // iPadOS в настольном режиме выдаёт себя за Mac, но сообщает о мультитаче.
   const mobile = isNativeApp() || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const deviceTips = TIPS.filter(tip => !tip.platform || tip.platform === (mobile ? 'mobile' : 'desktop'));
+  const deviceTips = TIPS.filter(tip => (!tip.platform || tip.platform === (mobile ? 'mobile' : 'desktop'))
+    && (!isTauriApp() || tip.id !== 'present'));
   const sessionTips = sessionTipOrder(deviceTips);
   const studied = new Set(deviceTips.filter(tip => storedFlag('localStorage', STUDIED_PREFIX + tip.id)).map(tip => tip.id));
   const tried = new Set<string>();

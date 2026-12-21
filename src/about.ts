@@ -4,6 +4,7 @@ import { logoSrc } from './app-icon';
 import { renderUpdateSettings } from './update-notice';
 import { REPO_URL } from './updates';
 import { publicInfoUrl } from './public-info';
+import { isTauriApp } from './native';
 
 const FEATURES = [
   'перо, маркер, фигуры, текст и лазерная указка',
@@ -114,7 +115,10 @@ export function renderAbout(host: HTMLElement, onLogoHold?: () => void): void {
 
   box.appendChild(el('div', 'ctx-label', 'Возможности'));
   const list = el('ul', 'sd-about-features');
-  for (const f of FEATURES) list.appendChild(el('li', '', f));
+  for (const f of FEATURES) {
+    if (isTauriApp() && f === 'окно демонстрации для видеозвонка') continue;
+    list.appendChild(el('li', '', f));
+  }
   box.appendChild(list);
   renderUpdateSettings(box);
 

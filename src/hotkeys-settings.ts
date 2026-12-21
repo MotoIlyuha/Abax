@@ -5,7 +5,7 @@
 import type { BoardSettings, PageKeyMod } from './types';
 import type { SectionView } from './settings-dialog';
 import { state } from './state';
-import { isNativeApp } from './native';
+import { isNativeApp, isTauriApp } from './native';
 import { TOOL_DEFS, toolbarConfig } from './toolbar';
 import { BACK_ARROW_ICON, ICON_ARROW, ICONS, MOUSE_ACTION_ICONS } from './icons';
 import {
@@ -329,7 +329,12 @@ export function renderHotkeysSettings(host: HTMLElement, opts: HotkeysOptions): 
         grid.appendChild(row);
       }
       block.appendChild(grid);
-      if (g.note) block.appendChild(el('div', 'hk-sub hk-note', macKeys(g.note)));
+      if (g.note) {
+        const note = isTauriApp()
+          ? g.note.replace(' - ни гости, ни окно демонстрации, - а', ', гости его не видят, а')
+          : g.note;
+        block.appendChild(el('div', 'hk-sub hk-note', macKeys(note)));
+      }
       root.appendChild(block);
     }
   }
