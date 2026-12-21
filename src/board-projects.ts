@@ -612,17 +612,20 @@ export function createBoardProjects(hooks: BoardProjectHooks) {
       requestUpgrade('projects');
       return;
     }
-    finishLocalPlanePlayback();
-    finishLocalTrigPlayback();
-    await saveNow();
-    saveCamera();
-    rememberOpenProject();
+    const current = stillOnProject();
+    if (!(await saveBeforeNavigation(current))) return;
     const blank = blankProject(v.name);
     const p: Project = { ...blank, pages: [{ ...blank.pages[0], name: v.page }], ownerPlan: userPlan() };
     if (v.icon) p.icon = v.icon;
     await storage.save(p);
-    await removeClearedStarter(p).catch(() => undefined);
+    if (current()) await removeClearedStarter(p).catch(() => undefined);
     state.projects = [projectMeta(p), ...state.projects];
+    // Пока записывался новый проект, на прежней доске могли появиться правки.
+    if (!current() || !(await saveBeforeNavigation(current))) {
+      document.dispatchEvent(new CustomEvent('doska:projects-changed'));
+      return;
+    }
+    rememberOpenProject();
     openProject(p);
     refresh();
     fitContent();

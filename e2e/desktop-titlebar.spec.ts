@@ -23,12 +23,16 @@ async function open(page: Page, desktop: boolean): Promise<Board> {
   return board;
 }
 
-async function create(page: Page, name: string): Promise<void> {
+async function submitProject(page: Page, name: string): Promise<void> {
   await titlebar(page).getByRole('button', { name: 'Добавить вкладку' }).click();
   await menu(page).getByRole('menuitem', { name: 'Создать проект' }).click();
   await expect(titlebar(page).locator('#desktop-projects')).toBeHidden();
   await page.getByLabel('Название проекта', { exact: true }).last().fill(name);
   await page.locator('#project-dialog .pd-create').click();
+}
+
+async function create(page: Page, name: string): Promise<void> {
+  await submitProject(page, name);
   await expect(titlebar(page).getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'true');
 }
 
@@ -117,7 +121,7 @@ test('в браузере заголовок и его настройка скр
   await expect(page.getByLabel('Заголовок окна')).toHaveCount(0);
 });
 
-test('при смене вкладки сохраняются правки, сделанные во время записи проекта', async ({ page }) => {
+async function mockStorage(page: Page): Promise<void> {
   await page.addInitScript(() => {
     type SavedProject = { id: string; name: string; createdAt: number; updatedAt: number; pages: unknown[] };
     const projects = new Map<string, SavedProject>();
@@ -143,7 +147,32 @@ test('при смене вкладки сохраняются правки, сд
       pickImage: async () => null,
     };
   });
+}
 
+test('создание проекта через плюс сохраняет штрих на прежней доске во время записи', async ({ page }) => {
+  await mockStorage(page);
+  const board = await open(page, true);
+  await create(page, 'Доска два');
+  await board.tool('p');
+  await page.evaluate(() => {
+    (window as Window & { holdWrite?: boolean }).holdWrite = true;
+  });
+  await submitProject(page, 'Доска три');
+  await page.waitForFunction(() => !!(window as Window & { finishWrite?: () => void }).finishWrite);
+  await board.drag([
+    { x: 220, y: 180 },
+    { x: 320, y: 210 },
+  ]);
+  expect(await board.elements()).toHaveLength(1);
+  await page.evaluate(() => (window as Window & { finishWrite?: () => void }).finishWrite?.());
+  await expect(tabs(page).nth(2)).toHaveAttribute('aria-current', 'true');
+  await tabs(page).nth(1).click();
+  await expect(tabs(page).nth(1)).toHaveAttribute('aria-current', 'true');
+  expect(await board.elements()).toHaveLength(1);
+});
+
+test('при смене вкладки сохраняются правки, сделанные во время записи проекта', async ({ page }) => {
+  await mockStorage(page);
   const board = await open(page, true);
   await create(page, 'Доска два');
   await board.tool('p');
