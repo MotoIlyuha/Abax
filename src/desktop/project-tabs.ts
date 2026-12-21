@@ -100,8 +100,25 @@ export function mountProjectTabs(actions: TabActions): (() => void) | undefined 
     });
   }
 
-  function openMenu(anchor: HTMLButtonElement, label: string, entries: [string, () => void][]): void {
+  function closeContextMenu(target: EventTarget | null): void {
+    if (menu.popover !== 'manual' || !menu.matches(':popover-open')) return;
+    if (target instanceof Node && menu.contains(target)) return;
+    menu.hidePopover();
+  }
+
+  document.addEventListener('pointerdown', (event) => closeContextMenu(event.target), true);
+  menu.addEventListener('focusout', (event) => closeContextMenu(event.relatedTarget));
+  window.addEventListener('blur', () => closeContextMenu(null));
+
+  function openMenu(
+    anchor: HTMLButtonElement,
+    label: string,
+    entries: [string, () => void][],
+    popover: 'auto' | 'manual' = 'auto',
+  ): void {
     if (menu.matches(':popover-open')) menu.hidePopover();
+    // В ранних Chromium отпускание ПКМ автоматически закрывает только что открытый popover.
+    menu.popover = popover;
     menu.setAttribute('aria-label', label);
     menu.replaceChildren(
       ...entries.map(([text, run]) => {
@@ -231,7 +248,7 @@ export function mountProjectTabs(actions: TabActions): (() => void) | undefined 
           const entries: [string, () => void][] = [['Закрыть', () => closeTabs([id])]];
           if (ids.length > 1) entries.push(['Закрыть другие', () => closeTabs(ids.filter((other) => other !== id))]);
           if (index < ids.length - 1) entries.push(['Закрыть справа', () => closeTabs(ids.slice(index + 1))]);
-          openMenu(open, name, entries);
+          openMenu(open, name, entries, 'manual');
         };
         tab.oncontextmenu = (event) => {
           event.preventDefault();

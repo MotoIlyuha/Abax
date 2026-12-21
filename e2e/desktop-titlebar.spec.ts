@@ -70,8 +70,21 @@ test('вкладки сохраняют порядок, переключают �
   await expect(tabs(page).nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(tabs(page).nth(2)).toHaveAttribute('aria-label', 'Доска три');
 
-  await tabs(page).first().click({ button: 'right' });
-  await expect(menu(page).getByRole('menuitem', { name: 'Закрыть', exact: true })).toBeFocused();
+  const firstTab = tabs(page).first();
+  const closeItem = menu(page).getByRole('menuitem', { name: 'Закрыть', exact: true });
+  await firstTab.click({ button: 'right' });
+  await expect(closeItem).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu(page)).toHaveCount(0);
+  await expect(firstTab).toBeFocused();
+
+  await firstTab.click({ button: 'right' });
+  await expect(closeItem).toBeFocused();
+  await titlebar(page).getByRole('button', { name: 'Свернуть окно' }).click();
+  await expect(menu(page)).toHaveCount(0);
+
+  await firstTab.press('Shift+F10');
+  await expect(closeItem).toBeFocused();
   await page.keyboard.press('End');
   await expect(menu(page).getByRole('menuitem', { name: 'Закрыть справа' })).toBeFocused();
   await page.keyboard.press('Enter');
