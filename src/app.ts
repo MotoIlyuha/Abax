@@ -25,7 +25,7 @@ import { createStackPanel } from './stack-panel';
 import { state, update, onChange, onToolPick, undo, redo, canUndo, canRedo, setTool, setGrid, setCoordLabels, pickTool, setStikyNoteColor, addElement, replaceElements, pushHistory, uid, setSettings, setView, switchPage, addPage, deletePage, renamePage, setSelection, movePage, selectInserted, parseZoomPercent, addDraft, deleteDraft, onDraft, realPageId, canCopyCurrentBoard, canManageTrigCircle, canAddPageTo, projectPlan } from './state';
 import { readClipboardText, type PastedText } from './paste-text';
 import { doskaApi } from './storage';
-import { isNativeApp, sharePng } from './native';
+import { isNativeApp, isTauriApp, sharePng } from './native';
 import { RELEASES_URL, openDesktopApp } from './desktop-app';
 import { bankTaskHeight, renderScene, contentBBox, imageEpoch, imagesLoaded, linkView, mathPicture, presentCanvas, renderNow, refreshBoardFonts, advanceRecursion, onBoardFrame } from './renderer';
 import { readClipboardFormula } from './math/clipboard';
@@ -517,6 +517,7 @@ function boardMenuSettings(): HTMLElement[] {
     onChange: closePagesOnPick => { setSettings({ closePagesOnPick }); persistSettings(); },
   });
   closePages.dataset.tipSetting = 'closePagesOnPick';
+  if (isTauriApp()) return [boardSwitchGroup('Список страниц', [closePages])];
   const showPresent = createToggleSwitch({
     className, label: 'Показывать кнопку «Демонстрация экрана»', icon: ICONS.present,
     checked: state.settings.showPresentInMenu,
@@ -2712,8 +2713,8 @@ function wireTopbar(): void {
   // сервер совместной работы живёт в main-процессе Electron: в браузере и на Android раздавать нечем
   if (!doskaApi && isNativeApp()) document.getElementById('btn-share')!.style.display = 'none';
   document.body.classList.toggle('web-build', !doskaApi);
-  // окно демонстрации — второе окно браузера, в приложении для Android его не открыть
-  if (isNativeApp()) document.getElementById('btn-present')!.style.display = 'none';
+  // Окно демонстрации недоступно в Android и Tauri.
+  if (isNativeApp() || isTauriApp()) document.getElementById('btn-present')!.style.display = 'none';
 
   const menuButton = document.getElementById('btn-home') as HTMLButtonElement;
   menuButton.title = 'Меню';
@@ -2741,7 +2742,7 @@ function wireTopbar(): void {
     ${section('interactions', 'Взаимодействия', INTERACTIONS_ICON, '')}
     ${new URLSearchParams(location.search).get('route') === 'board' && isTeacher() ? menuItem('task', 'Добавить задание', ICONS.task) : ''}
     ${menuItem('settings', 'Настройки', ICONS.settings)}<hr>
-    ${!isNativeApp() ? menuItem('present', 'Демонстрация экрана', ICONS.present, '<span class="view-check" aria-hidden="true" hidden>✓</span>') : ''}
+    ${!isNativeApp() && !isTauriApp() ? menuItem('present', 'Демонстрация экрана', ICONS.present, '<span class="view-check" aria-hidden="true" hidden>✓</span>') : ''}
     ${!doskaApi && !isNativeApp() ? menuItem('app', 'Открыть в приложении', ICONS.openApp) : ''}`;
   document.body.append(menu);
   const presentMenuItem = menu.querySelector<HTMLElement>('[data-action="present"]');
@@ -3012,7 +3013,7 @@ function tipContext(input: TipInput): TipContext {
     coordinates: board && state.board.grid === 'coord',
     trigCircleTool: edit && hasVisibleTool('trigonometricCircle'),
     mainMenu: state.linkMode === null,
-    present: board && state.linkMode === null && state.settings.showPresentInMenu && !isNativeApp() && (!!doskaApi || input.mouse),
+    present: board && state.linkMode === null && state.settings.showPresentInMenu && !isNativeApp() && !isTauriApp() && (!!doskaApi || input.mouse),
   };
 }
 
@@ -3528,6 +3529,7 @@ function openZoomInput(label: HTMLElement, onDone: () => void, host?: HTMLElemen
 
 /** Окно демонстрации: открыть или закрыть. */
 export function togglePresent(): void {
+  if (isTauriApp()) return;
   if (presentOpen()) { closePresent(); return; }
   if (!openPresent()) alert('Не удалось открыть окно демонстрации: разрешите всплывающие окна для этой страницы');
 }

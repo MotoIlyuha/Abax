@@ -7,6 +7,11 @@ export function isNativeApp(): boolean {
   return Capacitor.isNativePlatform();
 }
 
+/** В Tauri окно демонстрации пока не поддерживается. */
+export function isTauriApp(): boolean {
+  return typeof (window as Window & { __TAURI__?: { core?: { invoke?: unknown } } }).__TAURI__?.core?.invoke === 'function';
+}
+
 /** PNG — в системное меню «Поделиться»: сохранить в файлы, галерею или отправить. */
 export async function sharePng(dataUrl: string, name: string): Promise<void> {
   const [{ Filesystem, Directory }, { Share }] = await Promise.all([
