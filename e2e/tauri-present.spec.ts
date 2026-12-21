@@ -28,8 +28,9 @@ for (const savedChoice of [true, false]) {
     await dialog.getByRole('button', { name: 'О проекте', exact: true }).click();
     await expect(dialog.locator('.sd-about-features')).not.toContainText('окно демонстрации');
     await dialog.getByRole('button', { name: 'Горячие клавиши', exact: true }).click();
-    await expect(dialog.locator('.hk-note')).not.toContainText('окно демонстрации');
-    await expect(dialog.locator('.hk-note').first()).toContainText('Черновик видите только вы, гости его не видят, а при выходе');
+    const draftNote = dialog.locator('.hk-note').filter({ hasText: 'Черновик видите только вы' });
+    await expect(draftNote).not.toContainText('окно демонстрации');
+    await expect(draftNote).toContainText('Черновик видите только вы, гости его не видят, а при выходе');
 
     await page.reload();
     await board.ready();
