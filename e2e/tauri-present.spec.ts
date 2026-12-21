@@ -6,8 +6,9 @@ for (const savedChoice of [true, false]) {
     // Признак Tauri доступен до запуска приложения, как в WebView2.
     await page.addInitScript(choice => {
       (window as Window & { __TAURI__?: unknown }).__TAURI__ = { core: { invoke: async () => null } };
-      if (!localStorage.getItem('doska.settings')) {
+      if (!sessionStorage.getItem('test-present-seeded')) {
         localStorage.setItem('doska.settings', JSON.stringify({ toolbarPos: 'left', showPresentInMenu: choice }));
+        sessionStorage.setItem('test-present-seeded', '1');
       }
     }, savedChoice);
     const board = new Board(page);
@@ -28,10 +29,13 @@ for (const savedChoice of [true, false]) {
     await expect(dialog.locator('.sd-about-features')).not.toContainText('окно демонстрации');
     await dialog.getByRole('button', { name: 'Горячие клавиши', exact: true }).click();
     await expect(dialog.locator('.hk-note')).not.toContainText('окно демонстрации');
+    await expect(dialog.locator('.hk-note').first()).toContainText('Черновик видите только вы, гости его не видят, а при выходе');
 
     await page.reload();
     await board.ready();
     await expect(page.locator('#main-menu [data-action="present"]')).toHaveCount(0);
     expect((await board.state()).settings.showPresentInMenu).toBe(savedChoice);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('doska.settings') ?? '{}').showPresentInMenu))
+      .toBe(savedChoice);
   });
 }

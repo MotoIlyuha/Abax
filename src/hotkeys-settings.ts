@@ -330,7 +330,9 @@ export function renderHotkeysSettings(host: HTMLElement, opts: HotkeysOptions): 
       }
       block.appendChild(grid);
       if (g.note) {
-        const note = isTauriApp() ? g.note.replace(' - ни гости, ни окно демонстрации, -', '') : g.note;
+        const note = isTauriApp()
+          ? g.note.replace(' - ни гости, ни окно демонстрации, - а', ', гости его не видят, а')
+          : g.note;
         block.appendChild(el('div', 'hk-sub hk-note', macKeys(note)));
       }
       root.appendChild(block);
